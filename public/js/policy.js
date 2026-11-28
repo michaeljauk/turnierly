@@ -293,10 +293,11 @@ function forgetMatch(entries, matchId) {
 /**
  * The queued undos of the match behind `queue[start]` that no queued result entry between
  * covers. Each queued result entry of the match covers the first undo behind it that no other
- * entry covers yet, as the room takes back the newest entry first. An undo already narrowed to a
- * discarded entry (`target`, see `abandonEntry`) is bound to that entry: it neither rests on
- * `queue[start]` nor uses up a result entry, so it is skipped.
- * @template {{ command: { type: string, matchId?: string }, target?: string }} E
+ * entry covers yet, as the room takes back the newest entry first. An undo already bound to one
+ * entry is skipped: it neither rests on `queue[start]` nor uses up a result entry. Bound are an
+ * undo narrowed to a discarded entry (`target`, see `abandonEntry`) and an undo released to that
+ * entry's stored version (`entryVersion` on its command, see `releaseTarget`).
+ * @template {{ command: { type: string, matchId?: string, entryVersion?: number }, target?: string }} E
  * @param {E[]} queue
  * @param {number} start
  * @returns {E[]}
@@ -306,12 +307,23 @@ function uncoveredUndos(queue, start) {
   const uncovered = [];
   let own = 0;
   for (const e of queue.slice(start + 1)) {
-    if (e.command.matchId !== matchId || e.target !== undefined) continue;
+    if (e.command.matchId !== matchId || boundUndo(e)) continue;
     if (e.command.type !== "undo") own += 1;
     else if (own > 0) own -= 1;
     else uncovered.push(e);
   }
   return uncovered;
+}
+
+/**
+ * True for a queued undo that is bound to one entry: narrowed to a discarded entry (`target`) or
+ * released to that entry's stored version (`entryVersion` on the command, `releaseTarget`).
+ * @param {{ command: { type: string, entryVersion?: number }, target?: string }} e
+ */
+function boundUndo(e) {
+  return (
+    e.target !== undefined || (e.command.type === "undo" && e.command.entryVersion !== undefined)
+  );
 }
 
 /**
@@ -321,7 +333,8 @@ function uncoveredUndos(queue, start) {
  * still in force: it forgets all of them (`forgetMatch`). The undo button of the match stays off
  * until the phone has a new own entry of the match (`canUndo`). The queued undos of the match
  * behind `entry` that no newer queued result entry of the match covers rested on the forgotten
- * entries: they leave the queue unsent (`dropped`). Entries of other matches stay as they are.
+ * entries: they leave the queue unsent (`dropped`). An undo bound to one entry (`boundUndo`)
+ * stays: it names its entry itself. Entries of other matches stay as they are.
  *
  * If `entry` is no longer in the queue, another tab of the phone already handled it (its answer
  * or its discard): nothing changes, so a late answer or a stale button in this tab does not
@@ -348,8 +361,8 @@ export function abandonUndo(entries, queue, entry) {
  * (`how` "discarded") or that the room refused for good (`how` "refused"). The entry leaves the
  * queue. When no queued undo of the match rests on it, nothing else changes. An undo rests on it
  * when it waits behind it and no newer queued result entry of the match covers it
- * (`uncoveredUndos`): the helper meant to take back this entry, not the confirmed one before it.
- * Then the phone forgets its own entries of the match, as after a discarded undo
+ * (`uncoveredUndos`; an undo bound to one entry, `boundUndo`, never rests on it): the helper
+ * meant to take back this entry, not the confirmed one before it. Then the phone forgets its own entries of the match, as after a discarded undo
  * (`abandonUndo`), and:
  * - discarded: the room may have stored the entry. The first undo that rests on it stays, with
  *   `target` set to the entry's client id and `after` naming only that client id. It leaves
@@ -389,16 +402,19 @@ export function abandonEntry(entries, queue, entry, how) {
  * version, plus result entries in the queue (their version comes with the answer), minus the
  * undos already in the queue. An undo narrowed to a discarded entry (`target`) names that entry,
  * not one of these, so it does not count. Once a stored answer for that entry arrives (another
- * tab's late answer), the undo is no longer narrowed (`releaseTarget`) and counts.
+ * tab's late answer), the undo is bound to the entry's version (`releaseTarget`): it counts while
+ * that version is an own entry, and no longer once the phone forgot it.
  * @param {Record<string, number[]>} entries
- * @param {{ command: { type: string, matchId?: string }, target?: string }[]} queue
+ * @param {{ command: { type: string, matchId?: string, entryVersion?: number }, target?: string }[]} queue
  * @param {string} matchId
  */
 export function canUndo(entries, queue, matchId) {
-  let own = (entries[matchId] ?? []).length;
+  const known = entries[matchId] ?? [];
+  let own = known.length;
   for (const { command, target } of queue) {
     if (command.matchId !== matchId || target !== undefined) continue;
-    own += command.type === "undo" ? -1 : 1;
+    if (command.type !== "undo") own += 1;
+    else if (command.entryVersion === undefined || known.includes(command.entryVersion)) own -= 1;
   }
   return own > 0;
 }
@@ -467,22 +483,26 @@ export function noteNotSent(list, dropped) {
  */
 
 /**
- * The queue after a stored answer recorded the version of the result entry `clientId` as an own
- * entry: an undo narrowed to that entry (`target`, see `abandonEntry`) loses its `target`. The
- * entry is now a known own entry, so the undo counts against the own entries for the Undo button
- * (`canUndo`) and leaves with the entry's version (`outgoing`), like any other undo. A late
- * answer from another tab gets here: the entry left this queue when the helper discarded it.
- * @template {{ target?: string }} E
+ * The queue after a stored answer recorded `version` for the result entry `clientId` as an own
+ * entry: an undo narrowed to that entry (`target`, see `abandonEntry`) loses its `target` and
+ * keeps the entry's version as `entryVersion` on its command. The entry is now a known own
+ * entry, so the undo counts against the own entries for the Undo button (`canUndo`) and leaves
+ * with that version (`outgoing` keeps it). The undo stays bound to that entry: a later discard or
+ * refusal of another entry of the match neither drops it nor counts it as resting there
+ * (`uncoveredUndos`), and the room takes back only the entry with that version. A late answer
+ * from another tab gets here: the entry left this queue when the helper discarded it.
+ * @template {{ command: object, target?: string }} E
  * @param {E[]} queue
  * @param {string} clientId
+ * @param {number} version
  * @returns {E[]}
  */
-function releaseTarget(queue, clientId) {
+function releaseTarget(queue, clientId, version) {
   if (!queue.some((e) => e.target === clientId)) return queue;
   return queue.map((e) => {
     if (e.target !== clientId) return e;
     const { target: _target, ...rest } = e;
-    return /** @type {E} */ (rest);
+    return /** @type {E} */ ({ ...rest, command: { ...rest.command, entryVersion: version } });
   });
 }
 
@@ -490,8 +510,8 @@ function releaseTarget(queue, clientId) {
  * The queue state after the answer to `entry`, sent as `command` (`sentCommand`). Pass the state
  * as stored now, not as it was before the request: another tab may have changed it meanwhile.
  * - "sent": the entry leaves the queue, `entries` records the answer (`recordAnswer`). When it
- *   records the version of a result entry, an undo narrowed to that entry loses its `target`
- *   (`releaseTarget`).
+ *   records the version of a result entry, an undo narrowed to that entry is bound to that
+ *   version instead (`releaseTarget`).
  * - "retry": the entry stays. A server error (`countsAsServerError`) counts one try; at
  *   `MAX_SERVER_TRIES` the queue gives up on the entry (`stuck`) until the helper sends it again
  *   or discards it. The other retry answers do not count.
@@ -524,8 +544,9 @@ export function applyAnswer(state, entry, command, status, body) {
   if (outcome === "sent") {
     const rest = state.queue.filter((e) => e.clientId !== entry.clientId);
     const entries = recordAnswer(state.entries, command, body ?? {});
-    const stored = command.type !== "undo" && entries !== state.entries;
-    const queue = stored ? releaseTarget(rest, entry.clientId) : rest;
+    const version = storedVersion(body ?? {});
+    const stored = command.type !== "undo" && entries !== state.entries && version !== undefined;
+    const queue = stored ? releaseTarget(rest, entry.clientId, version) : rest;
     return { ...result, state: { ...state, queue, entries } };
   }
   const next =

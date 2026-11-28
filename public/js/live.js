@@ -64,6 +64,12 @@ export function connectLive(options) {
     options.onSnapshot(snapshot);
   };
 
+  /** The state after a poll that got an answer: the poll says nothing about the socket. */
+  const pollState = () => {
+    if (!socket) return "offline";
+    return socket.readyState === WebSocket.OPEN ? "online" : "connecting";
+  };
+
   async function poll() {
     try {
       const res = await fetch(options.pollPath, {
@@ -77,7 +83,8 @@ export function connectLive(options) {
         return;
       }
       if (res.status === 200) accept(await res.json());
-      if (res.status === 200 || res.status === 304) status(socket ? "online" : "offline");
+      // "online" only with an open socket: a new socket after a lost one may hang in CONNECTING.
+      if (res.status === 200 || res.status === 304) status(pollState());
     } catch {
       status("offline");
     }

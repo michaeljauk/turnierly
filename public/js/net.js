@@ -4,15 +4,19 @@
 /**
  * A helper command waits at most this long for its answer. On a network without uplink a request
  * can hang for minutes; after the deadline the queue counts the try as "no network" (status 0)
- * and sends the entry again later. The room runs a resend once (client id), so a command that
- * arrived despite the timeout is not stored twice.
+ * and sends the entry again later. The room records the client id of a command that changed the
+ * state, so a resend of a stored command is not stored twice. A command that the room refused or
+ * that changed nothing records no client id: if its answer was lost, the resend runs again
+ * against the state at that time.
  */
 export const COMMAND_TIMEOUT_MS = 15_000;
 
 /**
  * JSON request. Answers `{ status, body }`; a network failure answers status 0 with the code
  * "network", a request that got no full answer within `timeoutMs` status 0 with the code
- * "timeout". Without `timeoutMs` the request waits as long as the browser does.
+ * "timeout". Without `timeoutMs` the request waits as long as the browser does. The deadline
+ * uses `AbortController` and `setTimeout`, not `AbortSignal.timeout`, which Safari has only since
+ * version 16. It never rejects: any failure answers status 0.
  * @param {string} path
  * @param {unknown} [body] sent as JSON; without it the request is a GET
  * @param {string} [method]
@@ -20,9 +24,16 @@ export const COMMAND_TIMEOUT_MS = 15_000;
  * @returns {Promise<{ status: number, body: any }>}
  */
 export async function requestJson(path, body, method, options = {}) {
-  const send = options.fetch ?? fetch;
-  const signal = options.timeoutMs ? AbortSignal.timeout(options.timeoutMs) : undefined;
+  /** @type {AbortSignal | undefined} */
+  let signal;
+  let timer;
   try {
+    const send = options.fetch ?? fetch;
+    if (options.timeoutMs) {
+      const controller = new AbortController();
+      signal = controller.signal;
+      timer = setTimeout(() => controller.abort(), options.timeoutMs);
+    }
     const res = await send(path, {
       method: method ?? (body === undefined ? "GET" : "POST"),
       headers: body === undefined ? {} : { "content-type": "application/json" },
@@ -43,6 +54,8 @@ export async function requestJson(path, body, method, options = {}) {
   } catch {
     const code = signal?.aborted ? "timeout" : "network";
     return { status: 0, body: { ok: false, code, message: code } };
+  } finally {
+    clearTimeout(timer);
   }
 }
 

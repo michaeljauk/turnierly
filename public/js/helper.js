@@ -1,8 +1,9 @@
 // The helper page (/h/<token>): result entry on a phone. Goals are deltas, so two helpers never
 // lose a goal. Without network, entries go into a queue in localStorage and leave in order when
-// the network is back. Every entry carries a client id: the room runs a resend once. Every entry
-// also carries `after`, the client ids of the entries of its match that wait before it: the room
-// does not count those as a conflict for an absolute correction or an undo.
+// the network is back. Every entry carries a client id: the room stores a resend of a stored
+// entry once (a refused entry keeps no client id, see docs/api.md). Every entry also carries
+// `after`, the client ids of the entries of its match that wait before it: the room does not
+// count those as a conflict for an absolute correction or an undo.
 
 import {
   api,
@@ -317,6 +318,14 @@ async function flush() {
       }
       render();
     }
+  } catch {
+    // An unexpected error (a browser API the page relies on is missing, storage fails) must not
+    // stop the queue: it counts as a try without network, and the queue tries again later.
+    lastTry = { status: 0, code: "network" };
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(flush, retryDelay(attempts));
+    attempts += 1;
+    showLink();
   } finally {
     sending = false;
     render();

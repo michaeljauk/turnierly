@@ -43,7 +43,11 @@ Clients send nothing but the text message `ping`, which gets `pong` (keep-alive 
 cannot send protocol pings). Any other message closes the socket with `1008`. Reconnect after a
 close and compare `version`. The pages send `ping` every 30 seconds; without any message within
 10 seconds after a ping they treat the socket as lost, because on a network without uplink an
-open socket sees no close: they show the connection as connecting, poll, and reconnect.
+open socket sees no close: they show the connection as connecting, poll, and reconnect. A poll
+that gets an answer shows the connection as live only while a socket is open; while the new
+socket still connects, it stays connecting. The reconnect wait starts again at 1 to 2 seconds
+after each socket that opens, so on a path that keeps the socket open but drops the `pong`, a page
+reconnects about every 42 seconds and its state changes between live and connecting.
 
 Close codes:
 
@@ -294,8 +298,11 @@ when another entry of the match is discarded or refused later, the narrowed undo
 queue, and it does not count against the page's own entries for the undo button. If a stored
 answer (`200`) for the discarded entry arrives later, because another tab of the phone still had
 a request for it in flight, the page records the entry's version as an own entry and the undo is
-no longer narrowed: it counts against the page's own entries for the undo button and leaves with
-that entry's `entryVersion`, so the button does not allow a second undo for the same entry.
+no longer narrowed: it is bound to that version, counts against the page's own entries for the
+undo button and leaves with that entry's `entryVersion`, so the button does not allow a second
+undo for the same entry. The undo stays bound to that version: when another entry of the match
+is discarded or refused later, the undo stays in the queue and is not counted as resting on that
+entry. The room takes it back only when that version is still the newest entry of the match.
 
 The page lists the undos it did not send in a "not sent" list. The list stays in localStorage per
 helper link, with the last 20 entries, and every tab of the phone shows it. It stays on the page
@@ -321,7 +328,8 @@ has started: `409 dependentStarted`.
 **Client ids.** Any command may carry `clientId` (8 to 64 letters, digits, `-` or `_`). The room
 stores the ids of the commands it stored. A command with a known id is not run again; the answer
 is `changed: false` with `data: { "duplicate": true, "version": <version the command got> }`.
-A refused command does not take its id.
+A refused command, and a command that changed nothing (`changed: false`), does not take its id:
+a resend of such a command runs again against the state at that time.
 The helper page uses this for its offline queue: a resend after a lost answer counts once. This
 holds while fewer than 5000 commands of the tournament were stored after the first send: the room
 keeps client ids for 5000 versions. A tournament day has a few hundred commands, so this covers it
@@ -348,11 +356,17 @@ of their match links to that block. The queued count says that entries wait for 
 until a try gets an answer; after a server answer that the queue retries it says that entries
 are sent again, and after `stateInvalid` it says, like the notice, that entries wait until the
 organisers have repaired the tournament. A try that gets no answer within 15 seconds counts as a
-try without network; the room runs a resend once, so a command that arrived despite the timeout
-is not stored twice. The connection state in the header shows offline while the browser is
-offline or the last try got no answer, also when the live connection still looks open. When
-another tab of the phone sent the queue, the tab drops its own failed try, so an idle tab does
-not keep showing offline.
+try without network, and the queue sends the entry again later. If the room stored the command,
+the resend counts once (client id), so the command is not stored twice. If the room refused the
+command or it changed nothing, the room did not keep its client id: when that answer was lost,
+the resend runs again against the state at that time, for example a goal refused while the match
+was paused is stored once the match is live again. The connection state in the header shows
+offline while the browser is offline or the last try got no answer, also when the live connection
+still looks open. When the shared queue has no entry left that the queue sends on its own
+(another tab sent it, or its entries were discarded or wait as not sent), a tab drops its own
+failed try, so an idle tab does not keep showing offline. While entries still wait, also when
+another tab sends them, the tab keeps its failed try until no entry waits or its own next try
+gets an answer that the queue accepts.
 
 ## Helpers
 
