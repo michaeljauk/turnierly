@@ -1,0 +1,692 @@
+import { type Context, Hono } from "hono";
+import { getCookie } from "hono/cookie";
+import { sha256Hex } from "../auth/crypto";
+import { readSession, SESSION_COOKIE, type SessionUser } from "../auth/session";
+import { type AppEnv, room } from "../http";
+import { messagesFor } from "../i18n";
+import {
+  Document,
+  formatDate,
+  notFound,
+  type PageContext,
+  pageContext,
+  renderPage,
+  scriptJson,
+} from "../pages/layout";
+
+/**
+ * Server-rendered pages. Each page is a frame plus the room's snapshot as JSON; the modules in
+ * `public/js/` render the plan in the browser and keep it live over the WebSocket.
+ */
+export const pages = new Hono<AppEnv>();
+
+const HELPER_TOKEN = /^[A-Za-z0-9_-]{22}$/;
+
+/** Path and query of the request, for the language switch. */
+const pathOf = (c: Context<AppEnv>): string => {
+  const url = new URL(c.req.url);
+  return `${url.pathname}${url.search}`;
+};
+
+/** A link inside the site that keeps the language. */
+const href = (ctx: PageContext, path: string): string =>
+  ctx.locale === "de" ? path : `${path}${path.includes("?") ? "&" : "?"}lang=en`;
+
+function Brand(props: { ctx: PageContext; to: string }) {
+  return (
+    <a class="brand" href={href(props.ctx, props.to)}>
+      <svg class="brand-mark" width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
+        <rect x="2" y="2" width="28" height="28" rx="7" fill="currentColor" />
+        <path d="M9 11h14M16 11v13" stroke="#fff" stroke-width="3" stroke-linecap="round" />
+      </svg>
+      <span>turnierly</span>
+    </a>
+  );
+}
+
+function OrganiserBar(props: { ctx: PageContext; user: SessionUser }) {
+  const { ctx, user } = props;
+  return (
+    <header class="topbar">
+      <div class="topbar-inner">
+        <Brand ctx={ctx} to="/admin" />
+        <span class="topbar-user">{ctx.f(ctx.t.auth.signedInAs, { name: user.displayName })}</span>
+        <button type="button" class="button ghost" data-action="logout">
+          {ctx.t.auth.logout}
+        </button>
+      </div>
+    </header>
+  );
+}
+
+/** The signed-in organiser, or a redirect to the login page. */
+async function organiser(c: Context<AppEnv>): Promise<SessionUser | Response> {
+  const user = await readSession(c.env, getCookie(c, SESSION_COOKIE));
+  if (user) return user;
+  const next = encodeURIComponent(pathOf(c));
+  const lang = c.req.query("lang") === "en" ? "&lang=en" : "";
+  return c.redirect(`/login?next=${next}${lang}`, 302);
+}
+
+pages.get("/", (c) => {
+  const ctx = pageContext(c);
+  const app = messagesFor(ctx.locale).app;
+  return renderPage(
+    c,
+    <Document ctx={ctx} title={app.name} langSwitch path={pathOf(c)}>
+      <main id="main" class="page narrow home">
+        <h1>{app.name}</h1>
+        <p class="lead">{app.tagline}</p>
+        <p>{ctx.t.home.intro}</p>
+        <p class="actions">
+          <a class="button" href={href(ctx, "/login")}>
+            {ctx.t.home.organiserLogin}
+          </a>
+          <a class="button ghost" href={href(ctx, "/setup")}>
+            {ctx.t.home.setupLink}
+          </a>
+        </p>
+      </main>
+    </Document>,
+    { cache: "no-cache" },
+  );
+});
+
+pages.get("/setup", async (c) => {
+  const ctx = pageContext(c);
+  const done = await c.env.DB.prepare("SELECT 1 AS done FROM setup WHERE id = 1").first();
+  const open = Boolean(c.env.SETUP_TOKEN) && done === null;
+  return renderPage(
+    c,
+    <Document ctx={ctx} title={ctx.t.auth.setupTitle} script="auth.js" langSwitch path={pathOf(c)}>
+      <main id="main" class="page narrow">
+        <Brand ctx={ctx} to="/" />
+        <h1>{ctx.t.auth.setupTitle}</h1>
+        {open ? (
+          <form class="card form" data-auth="setup">
+            <p>{ctx.t.auth.setupIntro}</p>
+            <label>
+              {ctx.t.auth.setupToken}
+              <input name="token" type="password" required autocomplete="off" />
+            </label>
+            <label>
+              {ctx.t.auth.displayName}
+              <input name="displayName" required maxlength={80} autocomplete="name" />
+            </label>
+            <label>
+              {ctx.t.auth.orgName}
+              <input name="orgName" required maxlength={120} />
+            </label>
+            <button class="button" type="submit">
+              {ctx.t.auth.setupSubmit}
+            </button>
+            <p class="form-status" role="status" aria-live="polite" />
+          </form>
+        ) : (
+          <p class="card">
+            {ctx.t.auth.setupClosed} <a href={href(ctx, "/login")}>{ctx.t.auth.loginTitle}</a>
+          </p>
+        )}
+      </main>
+    </Document>,
+  );
+});
+
+pages.get("/login", (c) => {
+  const ctx = pageContext(c);
+  return renderPage(
+    c,
+    <Document ctx={ctx} title={ctx.t.auth.loginTitle} script="auth.js" langSwitch path={pathOf(c)}>
+      <main id="main" class="page narrow">
+        <Brand ctx={ctx} to="/" />
+        <h1>{ctx.t.auth.loginTitle}</h1>
+        <form class="card form" data-auth="login">
+          <p>{ctx.t.auth.loginIntro}</p>
+          <button class="button" type="submit">
+            {ctx.t.auth.loginSubmit}
+          </button>
+          <p class="form-status" role="status" aria-live="polite" />
+        </form>
+      </main>
+    </Document>,
+  );
+});
+
+pages.get("/invite/:token", (c) => {
+  const ctx = pageContext(c);
+  return renderPage(
+    c,
+    <Document ctx={ctx} title={ctx.t.auth.inviteTitle} script="auth.js" langSwitch path={pathOf(c)}>
+      <main id="main" class="page narrow">
+        <Brand ctx={ctx} to="/" />
+        <h1>{ctx.t.auth.inviteTitle}</h1>
+        <form class="card form" data-auth="invite">
+          <p>{ctx.t.auth.inviteIntro}</p>
+          <label>
+            {ctx.t.auth.displayName}
+            <input name="displayName" required maxlength={80} autocomplete="name" />
+          </label>
+          <button class="button" type="submit">
+            {ctx.t.auth.inviteSubmit}
+          </button>
+          <p class="form-status" role="status" aria-live="polite" />
+        </form>
+      </main>
+    </Document>,
+  );
+});
+
+interface TournamentRow {
+  slug: string;
+  name: string;
+  date: string;
+  venue: string | null;
+  visibility: "draft" | "public";
+}
+
+pages.get("/admin", async (c) => {
+  const user = await organiser(c);
+  if (user instanceof Response) return user;
+  const ctx = pageContext(c);
+  const rows = await c.env.DB.prepare(
+    `SELECT slug, name, starts_on AS date, venue, visibility FROM tournaments
+     WHERE org_id = ? ORDER BY starts_on DESC, slug`,
+  )
+    .bind(user.orgId)
+    .all<TournamentRow>();
+  const t = ctx.t.admin;
+  return renderPage(
+    c,
+    <Document ctx={ctx} title={t.title} script="admin-list.js" langSwitch path={pathOf(c)}>
+      <OrganiserBar ctx={ctx} user={user} />
+      <main id="main" class="page">
+        <h1>{t.title}</h1>
+        {rows.results.length === 0 ? (
+          <p class="muted">{t.empty}</p>
+        ) : (
+          <div class="table-wrap card">
+            <table class="data">
+              <thead>
+                <tr>
+                  <th scope="col">{t.name}</th>
+                  <th scope="col">{t.date}</th>
+                  <th scope="col">{t.venue}</th>
+                  <th scope="col">{t.visibility}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.results.map((r) => (
+                  <tr>
+                    <td>
+                      <a href={href(ctx, `/admin/t/${r.slug}`)}>{r.name}</a>
+                    </td>
+                    <td>{formatDate(ctx.locale, r.date)}</td>
+                    <td>{r.venue ?? ""}</td>
+                    <td>
+                      <span class={`badge ${r.visibility}`}>
+                        {r.visibility === "public" ? t.public : t.draft}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <section class="card form" aria-labelledby="new-title">
+          <h2 id="new-title">{t.newTitle}</h2>
+          <form data-form="create" class="grid-form">
+            <label>
+              {t.name}
+              <input name="name" required maxlength={120} />
+            </label>
+            <label>
+              {t.slug}
+              <input
+                name="slug"
+                required
+                pattern="[a-z0-9](?:[a-z0-9\-]{0,62}[a-z0-9])?"
+                maxlength={64}
+              />
+              <small class="hint">{t.slugHint}</small>
+            </label>
+            <label>
+              {t.date}
+              <input name="date" type="date" required />
+            </label>
+            <label>
+              {t.startTime}
+              <input name="time" type="time" required value="09:00" />
+            </label>
+            <label>
+              {t.venue}
+              <input name="venue" maxlength={120} />
+            </label>
+            <div class="form-actions">
+              <button class="button" type="submit">
+                {t.create}
+              </button>
+              <p class="form-status" role="status" aria-live="polite" />
+            </div>
+          </form>
+        </section>
+        {user.role === "admin" ? (
+          <section class="card form" aria-labelledby="invite-title">
+            <h2 id="invite-title">{t.inviteTitle}</h2>
+            <form data-form="invite" class="grid-form">
+              <label>
+                {t.inviteRole}
+                <select name="role">
+                  <option value="organiser">{t.roleOrganiser}</option>
+                  <option value="admin">{t.roleAdmin}</option>
+                </select>
+              </label>
+              <div class="form-actions">
+                <button class="button ghost" type="submit">
+                  {t.inviteCreate}
+                </button>
+                <p class="hint">{t.inviteHint}</p>
+                <p class="form-status" role="status" aria-live="polite" />
+              </div>
+            </form>
+          </section>
+        ) : null}
+      </main>
+    </Document>,
+  );
+});
+
+pages.get("/admin/t/:slug", async (c) => {
+  const user = await organiser(c);
+  if (user instanceof Response) return user;
+  const ctx = pageContext(c);
+  const row = await c.env.DB.prepare(
+    "SELECT id, name FROM tournaments WHERE slug = ? AND org_id = ?",
+  )
+    .bind(c.req.param("slug"), user.orgId)
+    .first<{ id: string; name: string }>();
+  if (!row) return notFound(c, ctx);
+  const snapshot = await room(c.env, row.id).adminSnapshot();
+  if (snapshot.status !== 200) return notFound(c, ctx);
+  const s = ctx.t.steps;
+  const steps = [
+    ["settings", s.settings],
+    ["teams", s.teams],
+    ["groups", s.groups],
+    ["schedule", s.schedule],
+    ["finals", s.finals],
+    ["helpers", s.helpers],
+    ["results", s.results],
+    ["decisions", s.decisions],
+    ["publish", s.publish],
+    ["audit", s.audit],
+  ] as const;
+  const requested = c.req.query("step");
+  const current = steps.some(([id]) => id === requested) ? requested : "settings";
+  return renderPage(
+    c,
+    <Document
+      ctx={ctx}
+      title={row.name}
+      script="admin.js"
+      data={{
+        "turnierly-snapshot": scriptJson(snapshot.body),
+        "turnierly-page": JSON.stringify({ slug: c.req.param("slug"), role: user.role }),
+      }}
+      langSwitch
+      path={pathOf(c)}
+    >
+      <OrganiserBar ctx={ctx} user={user} />
+      <main id="main" class="page wizard">
+        <p class="crumbs">
+          <a href={href(ctx, "/admin")}>{ctx.t.admin.allTournaments}</a>
+        </p>
+        <h1 data-slot="name">{row.name}</h1>
+        <p class="status-line">
+          <span data-slot="visibility" />
+          <span data-slot="connection" class="connection" role="status" aria-live="polite" />
+        </p>
+        <nav class="steps" aria-label={s.label}>
+          <ol>
+            {steps.map(([id, label]) => (
+              <li>
+                <a
+                  href={href(ctx, `/admin/t/${c.req.param("slug")}?step=${id}`)}
+                  data-step={id}
+                  aria-current={id === current ? "step" : undefined}
+                >
+                  {label}
+                </a>
+              </li>
+            ))}
+          </ol>
+        </nav>
+        <div class="notice" data-slot="notice" role="alert" hidden />
+        <section class="step card" data-slot="step" data-step-current={current} aria-live="polite">
+          <p class="muted">{ctx.t.common.loading}</p>
+        </section>
+        <noscript>
+          <p>{ctx.t.common.noScript}</p>
+        </noscript>
+      </main>
+    </Document>,
+  );
+});
+
+/** The helper page. No login: the token in the address is the access. */
+pages.get("/h/:token", async (c) => {
+  const ctx = pageContext(c);
+  const token = c.req.param("token");
+  if (!HELPER_TOKEN.test(token)) return notFound(c, ctx);
+  const link = await c.env.DB.prepare(
+    "SELECT tournament_id FROM helper_links WHERE token_hash = ? AND revoked_at IS NULL",
+  )
+    .bind(await sha256Hex(token))
+    .first<{ tournament_id: string }>();
+  if (!link) return notFound(c, ctx);
+  const snapshot = await room(c.env, link.tournament_id).publicSnapshot();
+  if (snapshot.status !== 200) return notFound(c, ctx);
+  const t = ctx.t.helper;
+  return renderPage(
+    c,
+    <Document
+      ctx={ctx}
+      title={t.title}
+      bodyClass="helper"
+      script="helper.js"
+      data={{ "turnierly-snapshot": scriptJson(snapshot.body) }}
+      langSwitch
+      path={pathOf(c)}
+    >
+      <header class="helper-bar">
+        <div>
+          <h1>{t.title}</h1>
+          <p class="helper-name" data-slot="name" />
+        </div>
+        <p class="connection" data-slot="connection" role="status" aria-live="polite" />
+      </header>
+      <div class="offline-banner" data-slot="offline" role="status" hidden>
+        {t.offlineBanner}
+      </div>
+      <main id="main" class="page helper-main">
+        <p class="hint">{t.intro}</p>
+        <label class="field-filter">
+          {t.field}
+          <select data-slot="field-filter">
+            <option value="">{t.allFields}</option>
+          </select>
+        </label>
+        <div class="notice" data-slot="notice" role="alert" hidden />
+        <p class="queue" data-slot="queue" role="status" aria-live="polite" hidden />
+        <div data-slot="matches">
+          <p class="muted">{ctx.t.common.loading}</p>
+        </div>
+        <noscript>
+          <p>{ctx.t.common.noScript}</p>
+        </noscript>
+      </main>
+    </Document>,
+  );
+});
+
+interface PublicRow {
+  id: string;
+  name: string;
+  date: string;
+  venue: string | null;
+}
+
+/** A public tournament and its snapshot, or null for an unknown or draft one. */
+async function publicTournament(c: Context<AppEnv>) {
+  const row = await c.env.DB.prepare(
+    "SELECT id, name, starts_on AS date, venue FROM tournaments WHERE slug = ? AND visibility = 'public'",
+  )
+    .bind(c.req.param("slug"))
+    .first<PublicRow>();
+  if (!row) return null;
+  const snapshot = await room(c.env, row.id).publicSnapshot();
+  if (snapshot.status !== 200) return null;
+  return { row, snapshot };
+}
+
+function TournamentHeader(props: { ctx: PageContext; row: PublicRow; level?: "h1" | "p" }) {
+  const { ctx, row } = props;
+  const Title = props.level ?? "h1";
+  return (
+    <header class="plan-header">
+      <div class="plan-title">
+        <Title class="plan-name" data-slot="name">
+          {row.name}
+        </Title>
+        <p class="plan-meta">
+          <span data-slot="date">{formatDate(ctx.locale, row.date)}</span>
+          {row.venue ? <span data-slot="venue">{row.venue}</span> : <span data-slot="venue" />}
+        </p>
+      </div>
+      <div class="sponsor" data-slot="sponsor" hidden />
+      <p class="connection" data-slot="connection" role="status" aria-live="polite" />
+    </header>
+  );
+}
+
+pages.get("/t/:slug", async (c) => {
+  const ctx = pageContext(c);
+  const found = await publicTournament(c);
+  if (!found) return notFound(c, ctx);
+  const { row, snapshot } = found;
+  const t = ctx.t.plan;
+  const hidden = snapshot.hideRanking === true;
+  const slug = c.req.param("slug");
+  return renderPage(
+    c,
+    <Document
+      ctx={ctx}
+      title={row.name}
+      bodyClass="plan"
+      script="public.js"
+      data={{ "turnierly-snapshot": scriptJson(snapshot.body) }}
+      langSwitch
+      path={pathOf(c)}
+    >
+      <main id="main" class="page">
+        <TournamentHeader ctx={ctx} row={row} />
+        <form class="filters" data-slot="filters" aria-label={t.filter}>
+          <label>
+            {t.group}
+            <select name="group">
+              <option value="">{t.allGroups}</option>
+            </select>
+          </label>
+          <label>
+            {t.team}
+            <select name="team">
+              <option value="">{t.allTeams}</option>
+            </select>
+          </label>
+        </form>
+        <div class="plan-grid">
+          <section aria-labelledby="live-title" class="block">
+            <h2 id="live-title">{t.liveNow}</h2>
+            <div data-slot="live" />
+          </section>
+          <section aria-labelledby="next-title" class="block">
+            <h2 id="next-title">{t.next}</h2>
+            <div data-slot="next" />
+          </section>
+          <section aria-labelledby="results-title" class="block">
+            <h2 id="results-title">{t.results}</h2>
+            <div data-slot="recent" />
+          </section>
+          {hidden ? (
+            <section class="block" aria-labelledby="tables-title">
+              <h2 id="tables-title">{t.tables}</h2>
+              <p class="muted" data-slot="ranking-hidden">
+                {t.rankingHidden}
+              </p>
+            </section>
+          ) : (
+            <>
+              <section aria-labelledby="tables-title" class="block" data-section="tables">
+                <h2 id="tables-title">{t.tables}</h2>
+                <div data-slot="tables" />
+              </section>
+              <section aria-labelledby="ranking-title" class="block" data-section="ranking">
+                <h2 id="ranking-title">{t.finalRanking}</h2>
+                <div data-slot="ranking" />
+              </section>
+            </>
+          )}
+          <section aria-labelledby="schedule-title" class="block wide">
+            <h2 id="schedule-title">{t.schedule}</h2>
+            <div data-slot="schedule" />
+          </section>
+        </div>
+        <aside class="block qr-block" aria-labelledby="qr-title">
+          <h2 id="qr-title">{t.qrTitle}</h2>
+          <div data-slot="qr" class="qr" />
+          <p class="hint">{t.qrHint}</p>
+          <p class="links">
+            <a href={href(ctx, `/t/${slug}/tv`)}>{t.tvLink}</a>
+            <a href={href(ctx, `/t/${slug}/print`)}>{t.printLink}</a>
+          </p>
+        </aside>
+        <noscript>
+          <p>{ctx.t.common.noScript}</p>
+        </noscript>
+      </main>
+    </Document>,
+    { cache: "no-cache" },
+  );
+});
+
+pages.get("/t/:slug/tv", async (c) => {
+  const ctx = pageContext(c);
+  const found = await publicTournament(c);
+  if (!found) return notFound(c, ctx);
+  const { row, snapshot } = found;
+  const t = ctx.t.plan;
+  const full = c.req.query("ansicht") === "voll";
+  const hidden = snapshot.hideRanking === true;
+  return renderPage(
+    c,
+    <Document
+      ctx={ctx}
+      title={row.name}
+      bodyClass={`tv ${full ? "tv-full" : "tv-split"}`}
+      styles={["/css/tv.css"]}
+      script="tv.js"
+      data={{ "turnierly-snapshot": scriptJson(snapshot.body) }}
+    >
+      <main id="main" class="tv-screen">
+        <TournamentHeader ctx={ctx} row={row} />
+        {full ? (
+          <div class="tv-body">
+            <section class="tv-panel tv-plan" aria-label={t.schedule}>
+              <div data-slot="schedule" />
+            </section>
+          </div>
+        ) : (
+          <div class="tv-body">
+            <section class="tv-panel tv-tables" aria-labelledby="tv-tables">
+              <h2 id="tv-tables">{hidden ? t.schedule : t.tables}</h2>
+              {hidden ? <div data-slot="schedule" /> : <div data-slot="tables" />}
+            </section>
+            <section class="tv-panel tv-side">
+              <h2>{t.liveNow}</h2>
+              <div data-slot="live" />
+              <h2>{t.next}</h2>
+              <div data-slot="next" />
+              <h2>{t.results}</h2>
+              <div data-slot="recent" />
+            </section>
+          </div>
+        )}
+      </main>
+    </Document>,
+    { cache: "no-cache" },
+  );
+});
+
+pages.get("/t/:slug/print", async (c) => {
+  const ctx = pageContext(c);
+  const found = await publicTournament(c);
+  if (!found) return notFound(c, ctx);
+  const { row, snapshot } = found;
+  const t = ctx.t.plan;
+  const hidden = snapshot.hideRanking === true;
+  return renderPage(
+    c,
+    <Document
+      ctx={ctx}
+      title={`${row.name} - ${t.printTitle}`}
+      bodyClass="print"
+      styles={["/css/print.css"]}
+      script="print.js"
+      data={{ "turnierly-snapshot": scriptJson(snapshot.body) }}
+    >
+      <main id="main" class="print-page">
+        <p class="screen-only">
+          <button type="button" class="button" data-action="print">
+            {ctx.t.common.print}
+          </button>
+        </p>
+        <TournamentHeader ctx={ctx} row={row} />
+        <section aria-labelledby="print-schedule">
+          <h2 id="print-schedule">{t.schedule}</h2>
+          <div data-slot="schedule" />
+        </section>
+        {hidden ? null : (
+          <section aria-labelledby="print-tables" data-section="tables">
+            <h2 id="print-tables">{t.tables}</h2>
+            <div data-slot="tables" />
+          </section>
+        )}
+        <aside class="print-qr">
+          <div data-slot="qr" class="qr" />
+          <p>{t.qrHint}</p>
+        </aside>
+      </main>
+    </Document>,
+    { cache: "no-cache" },
+  );
+});
+
+const EMBED_VIEWS = ["table", "matches", "next"] as const;
+
+pages.get("/t/:slug/embed", async (c) => {
+  const ctx = pageContext(c);
+  const found = await publicTournament(c);
+  if (!found) return notFound(c, ctx);
+  const { row, snapshot } = found;
+  const requested = c.req.query("view");
+  const view = EMBED_VIEWS.find((v) => v === requested) ?? "matches";
+  const group = (c.req.query("group") ?? "").slice(0, 64);
+  const hidden = snapshot.hideRanking === true;
+  return renderPage(
+    c,
+    <Document
+      ctx={ctx}
+      title={row.name}
+      bodyClass={`embed embed-${view}`}
+      script="embed.js"
+      data={{
+        "turnierly-snapshot": scriptJson(snapshot.body),
+        "turnierly-page": JSON.stringify({ view, group }),
+      }}
+    >
+      <main id="main" class="embed-main">
+        <p class="embed-title">
+          <a href={href(ctx, `/t/${c.req.param("slug")}`)} target="_blank" rel="noopener">
+            {row.name}
+          </a>
+        </p>
+        {view === "table" && hidden ? (
+          <p class="muted">{ctx.t.plan.rankingHidden}</p>
+        ) : (
+          <div data-slot="embed" />
+        )}
+      </main>
+    </Document>,
+    { frameAncestors: "*", cache: "no-cache" },
+  );
+});

@@ -10,6 +10,7 @@ import {
   applyAdminCommand,
   applyResultCommand,
   applyUndo,
+  clientIdSchema,
   type Command,
   CommandError,
   commandSchema,
@@ -26,6 +27,8 @@ export interface RoomResponse {
   status: number;
   body: string;
   version?: number;
+  /** Public snapshots: the organiser hides the ranking. Pages leave the ranking sections out. */
+  hideRanking?: boolean;
 }
 
 export const slugSchema = z
@@ -64,7 +67,28 @@ interface Doc {
 }
 
 /** Commands that write to D1 as well. They run with the room's input closed. */
-const EXTERNAL = new Set(["setVisibility", "rotateHelperLink", "revokeHelperLink"]);
+const EXTERNAL = new Set([
+  "setVisibility",
+  "rotateHelperLink",
+  "revokeHelperLink",
+  "updateDetails",
+]);
+
+/** How many client ids the room keeps for deduplication, counted in versions. */
+const CLIENT_ID_WINDOW = 5000;
+
+/** The client id of a raw command, if it carries a valid one. */
+function clientIdOf(raw: unknown): string | undefined {
+  if (typeof raw !== "object" || raw === null || !("clientId" in raw)) return undefined;
+  const parsed = clientIdSchema.safeParse(raw.clientId);
+  return parsed.success ? parsed.data : undefined;
+}
+
+interface CommitExtra {
+  undoes?: number;
+  issues?: Issue[];
+  clientId?: string;
+}
 
 const json = (status: number, value: unknown, version?: number): RoomResponse => ({
   status,
@@ -126,6 +150,11 @@ export class TournamentRoom extends DurableObject<Env> {
       undoes INTEGER
     )`);
     this.sql.exec("CREATE INDEX IF NOT EXISTS events_subject ON events (subject, seq)");
+    // Ids of stored commands that a client sent with an id, so a resend runs once.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS client_commands (
+      client_id TEXT PRIMARY KEY,
+      version INTEGER NOT NULL
+    )`);
     // Answered by the runtime without waking the room.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     const row = this.sql
@@ -213,6 +242,10 @@ export class TournamentRoom extends DurableObject<Env> {
     const parsed = commandSchema.safeParse(raw);
     if (!parsed.success) return failure(400, "badRequest", z.prettifyError(parsed.error));
     const cmd = parsed.data;
+    if (raw !== null && typeof raw === "object" && "clientId" in raw && !clientIdOf(raw)) {
+      return failure(400, "badRequest", "clientId: 8 to 64 letters, digits, - or _");
+    }
+    const clientId = clientIdOf(raw);
     if (actor.kind === "helper") {
       const link = this.doc.meta.helperLinks.find((l) => l.id === actor.linkId);
       if (!link || link.revokedAt !== null) {
@@ -222,10 +255,21 @@ export class TournamentRoom extends DurableObject<Env> {
         return failure(403, "forbidden", "a helper link only enters results");
       }
     }
-    if (EXTERNAL.has(cmd.type)) {
-      return this.ctx.blockConcurrencyWhile(() => this.runExternal(actor, cmd));
+    // A resend of a stored command: answer without running it again.
+    if (clientId !== undefined && this.knownClientId(clientId)) {
+      return this.answer(false, [], { duplicate: true });
     }
-    return this.run(actor, cmd);
+    if (EXTERNAL.has(cmd.type)) {
+      return this.ctx.blockConcurrencyWhile(() => this.runExternal(actor, cmd, clientId));
+    }
+    return this.run(actor, cmd, clientId);
+  }
+
+  private knownClientId(clientId: string): boolean {
+    return (
+      this.sql.exec("SELECT 1 FROM client_commands WHERE client_id = ?", clientId).toArray()
+        .length > 0
+    );
   }
 
   private versionConflict(cmd: Command): RoomResponse | undefined {
@@ -239,7 +283,7 @@ export class TournamentRoom extends DurableObject<Env> {
   }
 
   /** Synchronous commands: read, apply, validate and store without an await in between. */
-  private run(actor: Actor, cmd: Command): RoomResponse {
+  private run(actor: Actor, cmd: Command, clientId?: string): RoomResponse {
     const doc = this.doc as Doc;
     const conflict = this.versionConflict(cmd);
     if (conflict) return conflict;
@@ -280,6 +324,7 @@ export class TournamentRoom extends DurableObject<Env> {
         case "setVisibility":
         case "rotateHelperLink":
         case "revokeHelperLink":
+        case "updateDetails":
           throw new Error("external commands run in runExternal");
         default:
           applied = applyAdminCommand(state, cmd);
@@ -296,7 +341,11 @@ export class TournamentRoom extends DurableObject<Env> {
       if (!shape.success) {
         return failure(422, "invalidState", z.prettifyError(shape.error));
       }
-      return this.commit(actor, cmd.type, cmd, applied, doc.meta, undoes, issues);
+      return this.commit(actor, cmd.type, cmd, applied, doc.meta, {
+        ...(undoes === undefined ? {} : { undoes }),
+        issues,
+        ...(clientId === undefined ? {} : { clientId }),
+      });
     } catch (error) {
       if (error instanceof CommandError) return failure(error.status, error.code, error.message);
       throw error;
@@ -304,10 +353,11 @@ export class TournamentRoom extends DurableObject<Env> {
   }
 
   /** Commands that also write D1. The caller closed the room's input, so nothing interleaves. */
-  private async runExternal(actor: Actor, cmd: Command): Promise<RoomResponse> {
+  private async runExternal(actor: Actor, cmd: Command, clientId?: string): Promise<RoomResponse> {
     const doc = this.doc as Doc;
     const conflict = this.versionConflict(cmd);
     if (conflict) return conflict;
+    const extra: CommitExtra = clientId === undefined ? {} : { clientId };
     const meta = doc.meta;
     const now = new Date().toISOString();
     const by = actor.kind === "admin" ? actor.userId : actor.linkId;
@@ -328,6 +378,7 @@ export class TournamentRoom extends DurableObject<Env> {
             after: { visibility: cmd.visibility },
           },
           next,
+          extra,
         );
       }
       case "rotateHelperLink": {
@@ -375,6 +426,37 @@ export class TournamentRoom extends DurableObject<Env> {
             data: { linkId, token },
           },
           next,
+          extra,
+        );
+      }
+      case "updateDetails": {
+        await this.env.DB.prepare(
+          "UPDATE tournaments SET name = ?, starts_on = ?, venue = ? WHERE id = ?",
+        )
+          .bind(cmd.name, cmd.date, cmd.venue, meta.tournamentId)
+          .run();
+        const details = (m: RoomMeta) => ({
+          name: m.name,
+          date: m.date,
+          venue: m.venue,
+          sponsor: m.sponsor ?? null,
+          hideRanking: m.hideRanking ?? false,
+        });
+        const next: RoomMeta = {
+          ...meta,
+          name: cmd.name,
+          date: cmd.date,
+          venue: cmd.venue,
+          sponsor: cmd.sponsor,
+          hideRanking: cmd.hideRanking,
+        };
+        return this.commit(
+          actor,
+          cmd.type,
+          cmd,
+          { state: doc.state, changed: true, before: details(meta), after: details(next) },
+          next,
+          extra,
         );
       }
       case "revokeHelperLink": {
@@ -398,6 +480,7 @@ export class TournamentRoom extends DurableObject<Env> {
           cmd,
           { state: doc.state, changed: true, subject: cmd.linkId, after: { revokedAt: now } },
           next,
+          extra,
         );
       }
       default:
@@ -435,9 +518,10 @@ export class TournamentRoom extends DurableObject<Env> {
     cmd: unknown,
     applied: Applied,
     meta: RoomMeta,
-    undoes?: number,
-    issues: Issue[] = validateTournament(applied.state),
+    extra: CommitExtra = {},
   ): RoomResponse {
+    const { undoes, clientId } = extra;
+    const issues = extra.issues ?? validateTournament(applied.state);
     const doc = this.doc as Doc;
     const version = doc.version + 1;
     const at = new Date().toISOString();
@@ -464,6 +548,14 @@ export class TournamentRoom extends DurableObject<Env> {
         redact(applied.after),
         undoes ?? null,
       );
+      if (clientId !== undefined) {
+        this.sql.exec(
+          "INSERT INTO client_commands (client_id, version) VALUES (?, ?)",
+          clientId,
+          version,
+        );
+        this.sql.exec("DELETE FROM client_commands WHERE version < ?", version - CLIENT_ID_WINDOW);
+      }
     });
     this.doc = { version, meta, state: applied.state, updatedAt: at };
     this.publicBody = null;
@@ -513,7 +605,12 @@ export class TournamentRoom extends DurableObject<Env> {
     if (knownVersion === this.doc.version) {
       return { status: 304, body: "", version: this.doc.version };
     }
-    return { status: 200, body: this.publicSnapshotBody(), version: this.doc.version };
+    return {
+      status: 200,
+      body: this.publicSnapshotBody(),
+      version: this.doc.version,
+      hideRanking: this.doc.meta.hideRanking ?? false,
+    };
   }
 
   adminSnapshot(): RoomResponse {

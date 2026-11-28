@@ -22,4 +22,17 @@ export interface RoomMeta {
   visibility: Visibility;
   createdAt: string;
   helperLinks: HelperLinkInfo[];
+  /** Sponsor shown under the tournament name. Absent in rooms created before it existed. */
+  sponsor?: Sponsor | null;
+  /**
+   * Hide group tables and the final ranking in every public view and the public API, e.g. for
+   * youth tournaments. Absent means false.
+   */
+  hideRanking?: boolean;
+}
+
+export interface Sponsor {
+  name: string;
+  /** An https URL of a logo image, or null. */
+  logoUrl: string | null;
 }

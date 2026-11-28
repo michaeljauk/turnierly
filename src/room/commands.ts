@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { placementMatches, quarterfinalBracket, semifinalBracket } from "../core/bracket";
+import {
+  followUpGroups,
+  placementMatches,
+  qualifiers,
+  quarterfinalBracket,
+  semifinalBracket,
+} from "../core/bracket";
 import { evaluateTournament } from "../core/resolve";
 import type { Conflict, MatchSpec } from "../core/schedule";
 import { retime, scheduleGroupStage, scheduleSpecs } from "../core/schedule";
@@ -21,6 +27,28 @@ const rank = z.number().int().min(1).max(64);
 export const settingsInputSchema = settingsSchema.omit({ lotSeed: true });
 
 export const visibilitySchema = z.enum(["draft", "public"]);
+
+/**
+ * Id a client gives a command so that a resend (e.g. from the offline queue of the helper page)
+ * runs once. The room remembers the ids of the commands it stored.
+ */
+export const clientIdSchema = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
+
+const httpsUrl = z
+  .string()
+  .max(500)
+  .refine((value) => {
+    try {
+      return new URL(value).protocol === "https:";
+    } catch {
+      return false;
+    }
+  }, "expected an https URL");
+
+export const sponsorSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  logoUrl: httpsUrl.nullable(),
+});
 export type Visibility = z.infer<typeof visibilitySchema>;
 
 const bracketSchema = z.discriminatedUnion("kind", [
@@ -89,7 +117,36 @@ export const adminCommandSchema = z.discriminatedUnion("type", [
     /** Best first. Null removes the record. */
     teamIds: z.array(id).min(2).max(64).nullable(),
   }),
+  z.object({
+    type: z.literal("setFollowUpGroups"),
+    expectedVersion,
+    /** The later group stage that gets the groups. */
+    stageId: id,
+    /** The group stage whose ranks feed it. */
+    sourceStageId: id,
+    /** Group ranks that qualify, e.g. [1, 2]. */
+    ranks: z.array(rank).min(1).max(16),
+    /** One name per group, e.g. ["Finalrunde"]. */
+    names: z.array(z.string().min(1).max(40)).min(1).max(16),
+    /** With one group: rank r is final place placesFrom + r - 1. */
+    placesFrom: rank.optional(),
+  }),
+  z.object({
+    /** Removes the groups and matches of a stage while none of its matches started. */
+    type: z.literal("clearStage"),
+    expectedVersion,
+    stageId: id,
+  }),
   z.object({ type: z.literal("drawLots"), expectedVersion }),
+  z.object({
+    type: z.literal("updateDetails"),
+    expectedVersion,
+    name: z.string().trim().min(1).max(120),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "expected YYYY-MM-DD"),
+    venue: z.string().trim().min(1).max(120).nullable(),
+    sponsor: sponsorSchema.nullable(),
+    hideRanking: z.boolean(),
+  }),
   z.object({ type: z.literal("setVisibility"), expectedVersion, visibility: visibilitySchema }),
   z.object({
     type: z.literal("rotateHelperLink"),
@@ -375,7 +432,14 @@ export function applyAdminCommand(
   state: TournamentState,
   cmd: Exclude<
     AdminCommand,
-    { type: "setVisibility" | "rotateHelperLink" | "revokeHelperLink" | "drawLots" }
+    {
+      type:
+        | "setVisibility"
+        | "rotateHelperLink"
+        | "revokeHelperLink"
+        | "drawLots"
+        | "updateDetails";
+    }
   >,
 ): Applied {
   switch (cmd.type) {
@@ -433,6 +497,55 @@ export function applyAdminCommand(
         before: state.groups.filter((g) => g.stageId === cmd.stageId),
         after: cmd.groups,
         data: { droppedMatches: dropped },
+      };
+    }
+    case "setFollowUpGroups": {
+      findStage(state, cmd.sourceStageId, "group");
+      const stage = findStage(state, cmd.stageId, "group");
+      if (stage.id === cmd.sourceStageId) {
+        throw new CommandError("sameStage", "a stage cannot feed itself");
+      }
+      const sourceGroups = state.groups.filter((g) => g.stageId === cmd.sourceStageId);
+      if (sourceGroups.length === 0) {
+        throw new CommandError("noGroups", `stage ${cmd.sourceStageId} has no groups`);
+      }
+      const groups = followUpGroups({
+        stageId: stage.id,
+        sources: qualifiers(sourceGroups, cmd.ranks),
+        names: cmd.names,
+        ...(cmd.placesFrom === undefined ? {} : { placesFrom: cmd.placesFrom }),
+      });
+      return applyAdminCommand(state, {
+        type: "setGroups",
+        expectedVersion: cmd.expectedVersion,
+        stageId: stage.id,
+        groups,
+      });
+    }
+    case "clearStage": {
+      findStage(state, cmd.stageId);
+      assertStageNotStarted(state, cmd.stageId);
+      const removed = new Set(
+        state.groups.filter((g) => g.stageId === cmd.stageId).map((g) => g.id),
+      );
+      const matches = state.matches.filter((m) => m.stageId === cmd.stageId);
+      if (removed.size === 0 && matches.length === 0) {
+        return { state, changed: false, subject: cmd.stageId };
+      }
+      return {
+        state: {
+          ...state,
+          groups: state.groups.filter((g) => g.stageId !== cmd.stageId),
+          matches: state.matches.filter((m) => m.stageId !== cmd.stageId),
+          overrides: state.overrides.filter((o) => !removed.has(o.groupId)),
+          ...(state.shootouts === undefined
+            ? {}
+            : { shootouts: state.shootouts.filter((x) => !removed.has(x.groupId)) }),
+        },
+        changed: true,
+        subject: cmd.stageId,
+        before: { groups: [...removed], matches: matches.map((m) => m.id) },
+        after: null,
       };
     }
     case "generateGroupSchedule": {

@@ -17,7 +17,7 @@ import type {
   TiebreakCriterion,
   TournamentState,
 } from "../core/types";
-import type { HelperLinkInfo, RoomMeta } from "./types";
+import type { HelperLinkInfo, RoomMeta, Sponsor } from "./types";
 
 /**
  * The public view model of a tournament, API version v1. The room computes it after every
@@ -40,6 +40,12 @@ export interface PublicSnapshot {
     tiebreakOrder: TiebreakCriterion[];
     /** The organiser drew lots. The seed itself is never public. */
     lotsDrawn: boolean;
+    sponsor: Sponsor | null;
+    /**
+     * The organiser hides the ranking (youth tournaments). Public snapshots then carry no table
+     * rows, no live table, no shoot-out order and no final ranking rows.
+     */
+    hideRanking: boolean;
   };
   teams: { id: string; name: string; shortName: string | null }[];
   stages: {
@@ -165,12 +171,42 @@ export function withoutSeed(state: TournamentState): TournamentState {
   return { ...state, settings };
 }
 
+/**
+ * The public snapshot. With `hideRanking` set, the ranking leaves out of it: every public view
+ * and the public API read this, so none of them can show it.
+ */
 export function buildPublicSnapshot(
   meta: RoomMeta,
   state: TournamentState,
   version: number,
   updatedAt: string,
   evaluation: Evaluation = evaluateTournament(state),
+): PublicSnapshot {
+  const full = buildFullSnapshot(meta, state, version, updatedAt, evaluation);
+  return full.tournament.hideRanking ? withoutRanking(full) : full;
+}
+
+/** Removes table rows, live tables, shoot-out orders and final ranking rows. */
+export function withoutRanking(snapshot: PublicSnapshot): PublicSnapshot {
+  return {
+    ...snapshot,
+    groups: snapshot.groups.map((g) => ({
+      ...g,
+      table: { complete: g.table.complete, rows: [] },
+      liveTable: null,
+      shootout: null,
+    })),
+    finalRanking: { complete: snapshot.finalRanking.complete, rows: [] },
+  };
+}
+
+/** The snapshot with the ranking, also when the organiser hides it. Organisers see this. */
+function buildFullSnapshot(
+  meta: RoomMeta,
+  state: TournamentState,
+  version: number,
+  updatedAt: string,
+  evaluation: Evaluation,
 ): PublicSnapshot {
   const anyLive = state.matches.some((m) => m.status === "live");
   const live = anyLive ? evaluateTournament(state, { includeLive: true }) : undefined;
@@ -195,6 +231,8 @@ export function buildPublicSnapshot(
       points: s.points,
       tiebreakOrder: s.tiebreakOrder,
       lotsDrawn: s.lotSeed !== undefined,
+      sponsor: meta.sponsor ?? null,
+      hideRanking: meta.hideRanking ?? false,
     },
     teams: state.teams.map((t) => ({ id: t.id, name: t.name, shortName: t.shortName ?? null })),
     stages: [...state.stages]
@@ -263,7 +301,7 @@ export function buildAdminSnapshot(
 ): AdminSnapshot {
   const evaluation = evaluateTournament(state);
   return {
-    ...buildPublicSnapshot(meta, state, version, updatedAt, evaluation),
+    ...buildFullSnapshot(meta, state, version, updatedAt, evaluation),
     visibility: meta.visibility,
     state: withoutSeed(state),
     issues: validateTournament(state),

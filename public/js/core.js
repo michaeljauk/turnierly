@@ -1,0 +1,221 @@
+// Shared helpers of the pages: page text, DOM building, team names and API calls. Every visible
+// string comes from the catalog that the server puts into the page (src/i18n).
+
+const uiData = JSON.parse(document.getElementById("turnierly-ui")?.textContent ?? "{}");
+
+/** "de" or "en". */
+export const locale = uiData.locale ?? "de";
+/** The page text of the locale. */
+export const t = uiData.ui ?? {};
+
+/** Ordinal of a number: "1st" in English, "1." in German. Same rule as the server. */
+export function ordinal(n) {
+  if (locale !== "en") return `${n}.`;
+  const tens = n % 100;
+  if (tens >= 11 && tens <= 13) return `${n}th`;
+  return `${n}${["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
+}
+
+/** Fills `{name}` and `{name:ord}` slots. */
+export function fmt(template, values = {}) {
+  return String(template ?? "").replace(/\{(\w+)(:ord)?\}/g, (slot, name, ord) => {
+    const value = values[name];
+    if (value === undefined || value === null) return slot;
+    return ord && typeof value === "number" ? ordinal(value) : String(value);
+  });
+}
+
+/** A text field of a form, or the fallback. */
+export function formText(data, name, fallback = "") {
+  const value = data.get(name);
+  return typeof value === "string" ? value : fallback;
+}
+
+/** The JSON of a data block in the page, or null. */
+export function readData(id) {
+  const node = document.getElementById(id);
+  if (!node) return null;
+  try {
+    return JSON.parse(node.textContent ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Builds an element. `attrs`: `class`, `text`, `on<Event>` handlers, booleans for flags, other
+ * values as attributes. Children: nodes, strings, arrays, null.
+ */
+export function h(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs ?? {})) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key === "text") node.textContent = String(value);
+    else if (key.startsWith("on") && typeof value === "function") {
+      node.addEventListener(key.slice(2).toLowerCase(), value);
+    } else if (value === true) node.setAttribute(key, "");
+    else node.setAttribute(key, String(value));
+  }
+  append(node, children);
+  return node;
+}
+
+function append(node, children) {
+  for (const child of children) {
+    if (child === null || child === undefined || child === false) continue;
+    if (Array.isArray(child)) append(node, child);
+    else node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+}
+
+/** The element with `data-slot="name"`. */
+export const slot = (name, root = document) => root.querySelector(`[data-slot="${name}"]`);
+
+/** Replaces the content of a node. */
+export function fill(node, ...children) {
+  if (!node) return;
+  node.replaceChildren();
+  append(node, children);
+}
+
+/** A path in this site that keeps the language. */
+export function withLang(path) {
+  if (locale === "de") return path;
+  return `${path}${path.includes("?") ? "&" : "?"}lang=en`;
+}
+
+/** "09:24" from "2027-01-09T09:24". Times are local wall-clock times of the tournament. */
+export const timeOf = (local) => String(local ?? "").slice(11, 16);
+
+/** "Sa., 9. Jänner 2027" from "2027-01-09". */
+export function dateText(date) {
+  const [y, m, d] = String(date ?? "")
+    .split("-")
+    .map(Number);
+  if (!y || !m || !d) return date ?? "";
+  return new Intl.DateTimeFormat(locale === "de" ? "de-AT" : "en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(y, m - 1, d)));
+}
+
+/** Text of a placeholder label, e.g. "1. Gruppe A" or "Sieger Spiel 12". */
+export function placeholderText(label) {
+  const p = t.placeholder;
+  switch (label?.key) {
+    case "groupRank":
+      return fmt(p.groupRank, { rank: label.rank, group: label.groupName });
+    case "matchWinner":
+      return fmt(p.matchWinner, { match: label.matchNumber ?? "?" });
+    case "matchLoser":
+      return fmt(p.matchLoser, { match: label.matchNumber ?? "?" });
+    case "bestOfRank":
+      return fmt(p.bestOfRank, { position: label.position, rank: label.rank });
+    default:
+      return p.unknownTeam;
+  }
+}
+
+/** Lookup tables of a snapshot. Built once per snapshot. */
+export function index(snapshot) {
+  if (snapshot.__index) return snapshot.__index;
+  const value = {
+    teams: new Map(snapshot.teams.map((x) => [x.id, x])),
+    groups: new Map(snapshot.groups.map((x) => [x.id, x])),
+    stages: new Map(snapshot.stages.map((x) => [x.id, x])),
+    matches: new Map(snapshot.matches.map((x) => [x.id, x])),
+  };
+  Object.defineProperty(snapshot, "__index", { value, enumerable: false });
+  return value;
+}
+
+export function teamName(snapshot, teamId, short = false) {
+  const team = index(snapshot).teams.get(teamId);
+  if (!team) return t.placeholder.unknownTeam;
+  return short && team.shortName ? team.shortName : team.name;
+}
+
+/** Name of a participant: the team, or the placeholder text while it is open. */
+export function participantName(snapshot, p, short = false) {
+  if (p?.kind === "team") return teamName(snapshot, p.teamId, short);
+  return placeholderText(p?.label);
+}
+
+/** "3:1", "2:2 (4:3 n. N.)" or "" for a match without a score. */
+export function scoreText(match) {
+  if (!match.score) return "";
+  const base = `${match.score.home}:${match.score.away}`;
+  if (!match.penalties) return base;
+  return `${base} (${fmt(t.plan.afterPenalties, match.penalties)})`;
+}
+
+/** Group name, "Finale", "Spiel um Platz 5" or the stage name of a match. */
+export function matchContext(snapshot, match) {
+  if (match.groupId) return index(snapshot).groups.get(match.groupId)?.name ?? "";
+  if (match.decides) {
+    return match.decides.winner === 1
+      ? t.plan.final
+      : fmt(t.plan.placeMatch, { place: match.decides.winner });
+  }
+  return t.common.bracketStage;
+}
+
+/** Text of an API error code in the page language. */
+export function errorText(body) {
+  const code = body?.code;
+  if (code && t.errors[code]) return t.errors[code];
+  return fmt(t.common.errorGeneric, { message: body?.message ?? code ?? "?" });
+}
+
+/**
+ * JSON request to this site. Answers `{ status, body }`; a network failure answers status 0 with
+ * the code "network".
+ */
+export async function api(path, body, method) {
+  try {
+    const res = await fetch(path, {
+      method: method ?? (body === undefined ? "GET" : "POST"),
+      headers: body === undefined ? {} : { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    let parsed = null;
+    try {
+      parsed = await res.json();
+    } catch {
+      parsed = null;
+    }
+    return { status: res.status, body: parsed };
+  } catch {
+    return { status: 0, body: { ok: false, code: "network", message: "network" } };
+  }
+}
+
+/** Shows the connection state in `[data-slot=connection]`. */
+export function showConnection(state, version) {
+  const node = slot("connection");
+  if (!node) return;
+  node.dataset.state = state;
+  const label =
+    state === "online"
+      ? t.common.online
+      : state === "offline"
+        ? t.common.offline
+        : t.common.connecting;
+  node.textContent =
+    version === undefined ? label : `${label} · ${fmt(t.common.versionLabel, { version })}`;
+}
+
+/** The sign-out button of the organiser bar. */
+export function wireLogout() {
+  for (const button of document.querySelectorAll('[data-action="logout"]')) {
+    button.addEventListener("click", async () => {
+      await api("/api/v1/auth/logout", {});
+      location.href = withLang("/login");
+    });
+  }
+}

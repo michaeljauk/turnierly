@@ -1,0 +1,140 @@
+/* TV view: fills a 16:9 screen, text sized from the viewport so it reads from 5 m. */
+body.tv {
+  margin: 0;
+  height: 100vh;
+  overflow: hidden;
+  background: #f3f5f1;
+  font-size: max(1.15vw, 2vh);
+}
+
+body.tv .skip,
+body.tv .page-footer {
+  display: none;
+}
+
+.tv-screen {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  padding: 2vh 2vw;
+  gap: 1.6vh;
+}
+
+.tv .plan-header {
+  margin: 0;
+  gap: 1vh 3vw;
+}
+
+.tv .plan-name {
+  font-size: 2.4em;
+}
+
+.tv .plan-meta {
+  font-size: 1em;
+}
+
+.tv .sponsor {
+  font-size: 0.9em;
+}
+
+.tv .sponsor-logo {
+  max-height: 7vh;
+  max-width: 18vw;
+}
+
+.tv .connection {
+  font-size: 0.8em;
+}
+
+.tv-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  gap: 1.6vw;
+}
+
+.tv-split .tv-body {
+  grid-template-columns: 3fr 2fr;
+}
+
+.tv-panel {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 1vw;
+  padding: 1.4vh 1.4vw;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.tv-panel h2 {
+  font-size: 1.3em;
+  margin: 0 0 0.5em;
+}
+
+.tv-side h2:not(:first-child) {
+  margin-top: 0.9em;
+}
+
+.tv .tables {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.2vh 1.4vw;
+}
+
+.tv [data-count="1"] .tables,
+.tv .tables:has(> :only-child) {
+  grid-template-columns: 1fr;
+}
+
+.tv .group-table h3 {
+  font-size: 1.1em;
+  margin: 0 0 0.2em;
+}
+
+.tv .standings th,
+.tv .standings td {
+  padding: 0.25em 0.4em;
+}
+
+.tv .row-hint {
+  font-size: 0.7em;
+}
+
+.tv .match {
+  padding: 0.4em 0;
+}
+
+.tv .match.live {
+  padding: 0.5em 0.6em;
+}
+
+.tv .match-meta {
+  font-size: 0.75em;
+}
+
+.tv .match-teams {
+  font-size: 1.05em;
+}
+
+.tv .match.live .match-teams {
+  font-size: 1.5em;
+}
+
+.tv .schedule th,
+.tv .schedule td {
+  padding: 0.2em 0.5em;
+}
+
+.tv-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2vw;
+  align-items: start;
+}
+
+.tv .standings {
+  font-size: 1.25em;
+}
+
+.tv-side .match .live-badge {
+  display: none;
+}

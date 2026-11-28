@@ -54,6 +54,8 @@ protocol pings). Reconnect after a close and compare `version`.
     tiebreakOrder: ("points" | "goalDifference" | "goalsFor" | "headToHead"
                     | "penalties" | "shootout" | "lots")[],
     lotsDrawn: boolean,       // the seed itself is never public
+    sponsor: { name, logoUrl: string | null } | null,
+    hideRanking: boolean,     // see "Hidden ranking" below
   },
   teams: { id, name, shortName: string | null }[],
   stages: { id, kind: "group" | "bracket", order, matchMinutes, pauseMinutes, fields,
@@ -101,6 +103,11 @@ Row = { rank, teamId, played, won, drawn, lost, goalsFor, goalsAgainst, goalDiff
 ```
 
 The client formats placeholder labels per language (e.g. "1. Gruppe A", "Sieger Spiel 12").
+
+**Hidden ranking.** With `tournament.hideRanking` (youth tournaments), every public snapshot (this
+route, the WebSocket, the helper state and command answers) carries no ranking: `table.rows` is
+`[]`, `liveTable` and `shootout` are `null`, and `finalRanking.rows` is `[]`. Results stay. The
+admin snapshot keeps everything.
 
 ## Organisers
 
@@ -163,6 +170,9 @@ change that `validateTournament` reports as an error is refused with `422 invali
 | `setTeams`              | `teams`                                                                                    |
 | `setStages`             | `stages`                                                                                   |
 | `setGroups`             | `stageId`, `groups`; drops the stage's plan while nothing started                          |
+| `setFollowUpGroups`     | `stageId`, `sourceStageId`, `ranks`, `names`, `placesFrom?`: groups fed by group ranks     |
+| `clearStage`            | `stageId`: removes its groups and matches while none started                               |
+| `updateDetails`         | `name`, `date`, `venue` (or null), `sponsor` (or null), `hideRanking`                      |
 | `generateGroupSchedule` | `stageId`, `start?`                                                                        |
 | `addBracket`            | `stageId`, `bracket`: `placement` / `semifinal` / `quarterfinal` with `groupIds`, `start?` |
 | `reorderMatches`        | `stageId`, `order` (every match id of the stage), `start?`; answers `data.conflicts`       |
@@ -186,6 +196,11 @@ Result commands (organisers and helpers):
 
 A final result cannot change (`setScore`, `setPenalties`, `undo`) once a match that depends on it
 has started: `409 dependentStarted`.
+
+**Client ids.** Any command may carry `clientId` (8 to 64 letters, digits, `-` or `_`). The room
+stores the ids of the commands it stored. A command with a known id is not run again; the answer
+is `changed: false` with `data: { "duplicate": true }`. A refused command does not take its id.
+The helper page uses this for its offline queue: a resend after a lost answer counts once.
 
 ## Helpers
 

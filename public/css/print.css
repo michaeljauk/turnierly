@@ -1,0 +1,87 @@
+/* Print view: A4 portrait. The browser saves it as PDF; there is no server PDF. */
+@page {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
+body.print {
+  background: #fff;
+}
+
+.print-page {
+  max-width: 190mm;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+.print .plan-header .connection {
+  display: none;
+}
+
+.print-group {
+  break-inside: avoid;
+  margin-bottom: 14px;
+}
+
+.print .schedule th,
+.print .schedule td {
+  padding: 4px 6px;
+  font-size: 11pt;
+}
+
+.score-boxes {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.score-boxes .box {
+  display: inline-block;
+  width: 9mm;
+  height: 6mm;
+  border: 1px solid #333;
+}
+
+.print .tables {
+  grid-template-columns: 1fr 1fr;
+}
+
+.print .group-table {
+  break-inside: avoid;
+}
+
+.print-qr {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  break-inside: avoid;
+}
+
+@media print {
+  .screen-only,
+  .skip,
+  .page-footer {
+    display: none;
+  }
+
+  body.print {
+    font-size: 11pt;
+  }
+
+  .print-page {
+    padding: 0;
+    max-width: none;
+  }
+
+  .live-badge {
+    border: 1px solid #000;
+    color: #000;
+    background: none;
+  }
+
+  a {
+    color: #000;
+    text-decoration: none;
+  }
+}
