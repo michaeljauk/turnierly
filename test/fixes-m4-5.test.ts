@@ -113,11 +113,9 @@ describe("undo bookkeeping in policy.js, fix round 5", () => {
       queue: [],
       dropped: [],
     });
-    expect(abandonUndo({}, [], undo)).toEqual({
-      entries: { [matchId]: [] },
-      queue: [],
-      dropped: [],
-    });
+    // Fix round 7: an undo that is no longer in the queue was handled by another tab, so
+    // nothing changes (before: the match's entries were forgotten).
+    expect(abandonUndo({}, [], undo)).toEqual({ entries: {}, queue: [], dropped: [] });
   });
 
   it("drops the undos behind it that no newer queued entry covers", () => {

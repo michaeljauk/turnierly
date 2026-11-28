@@ -406,6 +406,9 @@ export const de: Messages = {
       notSentHint:
         "Diese Eingaben wurden nicht gesendet, der Server hat mehrmals mit einem Fehler geantwortet. Spätere Eingaben desselben Spiels warten dahinter.",
       notSent: "{entry}: nicht gesendet",
+      notSentListHint:
+        "Nicht gesendet: Diese Rückgängig-Eingaben bezogen sich auf eine Eingabe, die verworfen oder nicht angenommen wurde.",
+      closeList: "Schließen",
       waitsBehind: "{entry}: wartet dahinter",
       resend: "Erneut senden",
       discard: "Verwerfen",

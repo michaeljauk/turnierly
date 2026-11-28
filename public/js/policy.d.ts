@@ -21,6 +21,7 @@ export function queueEntry<C extends { matchId?: string }>(
 ): { clientId: string; command: C; after: string[] };
 export const MAX_OWN_ENTRIES: number;
 export const UNDONE_KEY: string;
+export const MAX_UNDONE: number;
 export function rememberEntry(
   entries: Record<string, number[]>,
   matchId: string,
@@ -33,6 +34,10 @@ export function forgetEntry(
 ): Record<string, number[]>;
 export function outgoing<C extends { type: string; matchId?: string; entryVersion?: number }>(
   command: C,
+  entries: Record<string, number[]>,
+): C;
+export function sentCommand<C extends { type: string; matchId?: string; entryVersion?: number }>(
+  entry: { command: C; target?: string },
   entries: Record<string, number[]>,
 ): C;
 export function recordAnswer(
@@ -51,6 +56,19 @@ export function abandonUndo<
   queue: E[],
   entry: E,
 ): { entries: Record<string, number[]>; queue: E[]; dropped: E[] };
+export function abandonEntry<
+  E extends {
+    clientId: string;
+    command: { type: string; matchId?: string };
+    after?: string[];
+    target?: string;
+  },
+>(
+  entries: Record<string, number[]>,
+  queue: E[],
+  entry: E,
+  how: "discarded" | "refused",
+): { entries: Record<string, number[]>; queue: E[]; dropped: E[] };
 export function noteDiscarded(
   discarded: Record<string, string[]>,
   entry: { clientId: string; command: { matchId?: string } },
@@ -67,3 +85,48 @@ export function requestBody<C extends object>(
 export function pendingEntries<E extends { command: { matchId?: string }; stuck?: boolean }>(
   queue: E[],
 ): E[];
+export const MAX_NOT_SENT: number;
+export type NotSent = { clientId: string; command: object };
+export function noteNotSent(
+  list: NotSent[],
+  dropped: { clientId: string; command: object }[],
+): NotSent[];
+export interface QueueEntry {
+  clientId: string;
+  command: { type: string; matchId?: string };
+  after?: string[];
+  target?: string;
+  tries?: number;
+  stuck?: boolean;
+}
+export interface QueueState<E extends QueueEntry = QueueEntry> {
+  queue: E[];
+  entries: Record<string, number[]>;
+  discarded: Record<string, string[]>;
+  notSent: NotSent[];
+}
+export function applyAnswer<E extends QueueEntry>(
+  state: QueueState<E>,
+  entry: E,
+  command: { type: string; matchId?: string },
+  status: number,
+  body:
+    | {
+        code?: string;
+        changed?: boolean;
+        version?: number;
+        data?: { duplicate?: boolean; version?: number; undid?: number } | null;
+      }
+    | null
+    | undefined,
+): {
+  state: QueueState<E>;
+  outcome: "sent" | "retry" | "linkGone" | "refused";
+  stuck: boolean;
+  dropped: E[];
+  gone: E[];
+};
+export function discardEntry<E extends QueueEntry>(
+  state: QueueState<E>,
+  entry: E,
+): { state: QueueState<E>; dropped: E[] };

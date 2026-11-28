@@ -1,22 +1,30 @@
 /**
  * One phone on a helper link, with the queue and undo bookkeeping of helper.js. helper.js cannot
- * load in a test (it reads `location` and the DOM), but its rules are the policy.js functions
- * used here: `queueEntry`, `outgoing`, `requestBody`, `recordAnswer`, `queueOutcome`,
- * `noteDiscarded` and `abandonUndo`.
+ * load in a test (it reads `location` and the DOM), but its decisions are the policy.js functions
+ * used here: `queueEntry`, `nextSendable`, `sentCommand`, `requestBody`, `applyAnswer` and
+ * `discardEntry`. helper.js only wires them to localStorage and the DOM.
  */
 import {
-  abandonUndo,
-  noteDiscarded,
-  outgoing,
+  applyAnswer,
+  discardEntry,
+  nextSendable,
+  type NotSent,
+  type QueueState,
   queueEntry,
-  queueOutcome,
-  recordAnswer,
   requestBody,
+  sentCommand,
 } from "../../public/js/policy.js";
 import { call, json } from "./api";
 
 export type Command = Record<string, unknown> & { type: string; matchId: string };
-export type Entry = { clientId: string; command: Command; after: string[] };
+export type Entry = {
+  clientId: string;
+  command: Command;
+  after: string[];
+  target?: string;
+  tries?: number;
+  stuck?: boolean;
+};
 
 interface Answer {
   code?: string;
@@ -31,14 +39,34 @@ export class HelperPhone {
   entries: Record<string, number[]> = {};
   /** Client ids of the entries this phone discarded, per match. */
   discarded: Record<string, string[]> = {};
-  /** Entries that left the queue unsent with a discarded or refused undo (`abandonUndo`). */
+  /** The "not sent" list of the page (`noteNotSent`), as helper.js stores it. */
+  notSent: NotSent[] = [];
+  /** Entries that left the queue unsent because they rested on a discarded or refused entry. */
   dropped: Entry[] = [];
+  /** Entries the queue lost because the link no longer works. */
+  gone: Entry[] = [];
   private n = 0;
 
   constructor(
     private token: string,
     private name: string,
   ) {}
+
+  private get state(): QueueState<Entry> {
+    return {
+      queue: this.queue,
+      entries: this.entries,
+      discarded: this.discarded,
+      notSent: this.notSent,
+    };
+  }
+
+  private set state(next: QueueState<Entry>) {
+    this.queue = next.queue;
+    this.entries = next.entries;
+    this.discarded = next.discarded;
+    this.notSent = next.notSent;
+  }
 
   /** helper.js enqueue(): the entry gets `after` from the queue before it and the discards. */
   enqueue(command: Command): Entry {
@@ -49,41 +77,62 @@ export class HelperPhone {
     return entry;
   }
 
-  /** Sends the first queued entry. `lose` drops the answer, as a lost network answer does. */
-  async sendFirst(lose = false): Promise<Response | undefined> {
-    const entry = this.queue[0];
-    if (!entry) throw new Error("empty queue");
-    const command = outgoing(entry.command, this.entries);
-    const res = await call(`/api/v1/helper/${this.token}/commands`, {
-      body: requestBody(entry, command),
-    });
-    if (lose) return undefined; // status 0 in helper.js: the entry stays in the queue
-    const body = await json<Answer>(res.clone()).catch((): Answer => ({}));
-    if (queueOutcome(res.status, body.code) === "refused" && command.type === "undo") {
-      this.abandon(entry);
-      return res;
-    }
-    this.queue.shift();
-    if (res.status === 200) this.entries = recordAnswer(this.entries, command, body);
-    return res;
-  }
-
-  /** helper.js discard(): the first queued entry leaves the queue unsent. */
-  discardFirst(): Entry {
-    const entry = this.queue[0];
-    if (!entry) throw new Error("empty queue");
-    this.discarded = noteDiscarded(this.discarded, entry);
-    if (entry.command.type === "undo") this.abandon(entry);
-    else this.queue.shift();
+  /** The entry helper.js sends next (`nextSendable`). */
+  next(): Entry {
+    const entry = this.queue[nextSendable(this.queue)];
+    if (!entry) throw new Error("nothing to send");
     return entry;
   }
 
-  /** helper.js abandon(): after a discarded or refused undo. */
-  private abandon(entry: Entry) {
-    const next = abandonUndo(this.entries, this.queue, entry);
-    this.entries = next.entries;
-    this.queue = next.queue;
-    this.dropped = [...this.dropped, ...next.dropped];
+  /**
+   * helper.js flush(), one step: sends the entry `nextSendable` picks. `lose` drops the answer,
+   * as a lost network answer does: helper.js then sees status 0 and keeps the entry.
+   */
+  async sendFirst(lose = false): Promise<Response | undefined> {
+    const entry = this.next();
+    const command = sentCommand(entry, this.entries);
+    const res = await call(`/api/v1/helper/${this.token}/commands`, {
+      body: requestBody(entry, command),
+    });
+    if (lose) {
+      this.apply(entry, command, 0, null);
+      return undefined;
+    }
+    const body = await json<Answer>(res.clone()).catch((): Answer => ({}));
+    this.apply(entry, command, res.status, body);
+    return res;
+  }
+
+  /**
+   * An answer that the test makes up, for the entry `nextSendable` picks, without a request:
+   * server errors, rate limits and a gone link cannot be caused in the room on purpose.
+   */
+  answer(status: number, body: Answer | null = null) {
+    const entry = this.next();
+    return this.apply(entry, sentCommand(entry, this.entries), status, body);
+  }
+
+  private apply(entry: Entry, command: Command, status: number, body: Answer | null) {
+    const result = applyAnswer(this.state, entry, command, status, body);
+    this.state = result.state;
+    this.dropped = [...this.dropped, ...result.dropped];
+    this.gone = [...this.gone, ...result.gone];
+    return result;
+  }
+
+  /** helper.js discard(): the queued entry at `index` leaves the queue unsent. */
+  discard(index: number): Entry {
+    const entry = this.queue[index];
+    if (!entry) throw new Error(`no entry at ${index}`);
+    const result = discardEntry(this.state, entry);
+    this.state = result.state;
+    this.dropped = [...this.dropped, ...result.dropped];
+    return entry;
+  }
+
+  /** `discard(0)`. */
+  discardFirst(): Entry {
+    return this.discard(0);
   }
 
   lastSent(matchId: string): number | undefined {

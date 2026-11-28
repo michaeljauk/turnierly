@@ -143,12 +143,19 @@ export const MAX_OWN_ENTRIES = 50;
 /**
  * Key in `entries` for the versions of own entries that the phone no longer counts as its own,
  * newest last: the entries the room reported as taken back (`undid`) and the entries the phone
- * forgot after a discarded or refused undo (`abandonUndo`). Versions count for the whole
- * tournament, so one list serves every match. Two tabs of one phone share `entries`: a tab whose
+ * forgot after a discarded or refused undo (`abandonUndo`, `abandonEntry`). Versions count for
+ * the whole tournament, so one list serves every match, bounded by `MAX_UNDONE`. Two tabs of one phone share `entries`: a tab whose
  * answer to an entry arrives after the other tab undid or forgot that entry finds the version
  * here and does not remember it again. Match ids always contain a `-`, this key does not.
  */
 export const UNDONE_KEY = "#undone";
+
+/**
+ * At most this many versions stay under `UNDONE_KEY`, the newest ones. A tournament day has a
+ * few hundred commands on one phone at most, and a version leaves the list only when this many
+ * newer ones came after it: by then no late answer for it is open.
+ */
+export const MAX_UNDONE = 200;
 
 /**
  * `entries` with `version` added as the newest own entry of the match. A version that is already
@@ -175,7 +182,7 @@ export function rememberEntry(entries, matchId, version) {
 function rememberUndone(entries, version) {
   const list = entries[UNDONE_KEY] ?? [];
   if (list.includes(version)) return entries;
-  return { ...entries, [UNDONE_KEY]: [...list, version].slice(-MAX_OWN_ENTRIES) };
+  return { ...entries, [UNDONE_KEY]: [...list, version].slice(-MAX_UNDONE) };
 }
 
 /**
@@ -206,6 +213,20 @@ export function outgoing(command, entries) {
   if (command.type !== "undo" || command.entryVersion !== undefined) return command;
   const last = (entries[command.matchId ?? ""] ?? []).at(-1);
   return last === undefined ? command : { ...command, entryVersion: last };
+}
+
+/**
+ * The command of a queue entry as it leaves. An undo with a `target` (see `abandonEntry`) leaves
+ * without a version: its `after` names only the discarded entry it is meant to take back, so the
+ * room takes back that entry when it is the newest of the match and refuses the undo otherwise.
+ * Every other entry leaves as `outgoing` builds it.
+ * @template {{ type: string, matchId?: string, entryVersion?: number }} C
+ * @param {{ command: C, target?: string }} entry
+ * @param {Record<string, number[]>} entries
+ * @returns {C}
+ */
+export function sentCommand(entry, entries) {
+  return entry.target === undefined ? outgoing(entry.command, entries) : entry.command;
 }
 
 /**
@@ -257,41 +278,108 @@ export function noteDiscarded(discarded, entry) {
 }
 
 /**
+ * `entries` without the own entries of the match: their versions go under `UNDONE_KEY`, so a
+ * late answer in another tab does not bring one back.
+ * @param {Record<string, number[]>} entries
+ * @param {string} matchId
+ * @returns {Record<string, number[]>}
+ */
+function forgetMatch(entries, matchId) {
+  let next = { ...entries, [matchId]: [] };
+  for (const version of entries[matchId] ?? []) next = rememberUndone(next, version);
+  return next;
+}
+
+/**
+ * The queued undos of the match behind `queue[start]` that no queued result entry between
+ * covers. Each queued result entry of the match covers the first undo behind it that no other
+ * entry covers yet, as the room takes back the newest entry first.
+ * @template {{ command: { type: string, matchId?: string } }} E
+ * @param {E[]} queue
+ * @param {number} start
+ * @returns {E[]}
+ */
+function uncoveredUndos(queue, start) {
+  const matchId = queue[start]?.command.matchId;
+  const uncovered = [];
+  let own = 0;
+  for (const e of queue.slice(start + 1)) {
+    if (e.command.matchId !== matchId) continue;
+    if (e.command.type !== "undo") own += 1;
+    else if (own > 0) own -= 1;
+    else uncovered.push(e);
+  }
+  return uncovered;
+}
+
+/**
  * The phone's bookkeeping after an undo that the helper discarded or that the room refused for
  * good. A discarded undo may have been stored or not, and a refused undo shows that the phone's
  * idea of its newest entry was wrong. The phone does not guess which own entry of the match is
- * still in force: it forgets all of them and keeps their versions under `UNDONE_KEY`, so a late
- * answer in another tab does not bring one back. The undo button of the match stays off until
- * the phone has a new own entry of the match (`canUndo`). The queued undos of the match behind
- * `entry` that no newer queued result entry of the match covers rested on the forgotten entries:
- * they leave the queue unsent (`dropped`). Entries of other matches stay as they are.
+ * still in force: it forgets all of them (`forgetMatch`). The undo button of the match stays off
+ * until the phone has a new own entry of the match (`canUndo`). The queued undos of the match
+ * behind `entry` that no newer queued result entry of the match covers rested on the forgotten
+ * entries: they leave the queue unsent (`dropped`). Entries of other matches stay as they are.
+ *
+ * If `entry` is no longer in the queue, another tab of the phone already handled it (its answer
+ * or its discard): nothing changes, so a late answer or a stale button in this tab does not
+ * forget an entry or drop an undo that the other tab already counted.
  * @template {{ clientId: string, command: { type: string, matchId?: string } }} E
  * @param {Record<string, number[]>} entries
- * @param {E[]} queue the queue, with or without `entry`
+ * @param {E[]} queue the shared queue
  * @param {E} entry the undo
  * @returns {{ entries: Record<string, number[]>, queue: E[], dropped: E[] }}
  */
 export function abandonUndo(entries, queue, entry) {
-  const matchId = entry.command.matchId ?? "";
-  let next = { ...entries, [matchId]: [] };
-  for (const version of entries[matchId] ?? []) next = rememberUndone(next, version);
   const start = queue.findIndex((e) => e.clientId === entry.clientId);
-  const kept = [];
-  const dropped = [];
-  /** Queued own result entries behind `entry` that an undo further back can name. */
-  let own = 0;
-  queue.forEach((e, i) => {
-    if (e.clientId === entry.clientId) return;
-    if (i < start || e.command.matchId !== matchId) kept.push(e);
-    else if (e.command.type !== "undo") {
-      own += 1;
-      kept.push(e);
-    } else if (own > 0) {
-      own -= 1;
-      kept.push(e);
-    } else dropped.push(e);
-  });
-  return { entries: next, queue: kept, dropped };
+  if (start < 0) return { entries, queue, dropped: [] };
+  const dropped = uncoveredUndos(queue, start);
+  return {
+    entries: forgetMatch(entries, entry.command.matchId ?? ""),
+    queue: queue.filter((e) => e !== queue[start] && !dropped.includes(e)),
+    dropped,
+  };
+}
+
+/**
+ * The phone's bookkeeping after a result entry (not an undo) that the helper discarded
+ * (`how` "discarded") or that the room refused for good (`how` "refused"). The entry leaves the
+ * queue. When no queued undo of the match rests on it, nothing else changes. An undo rests on it
+ * when it waits behind it and no newer queued result entry of the match covers it
+ * (`uncoveredUndos`): the helper meant to take back this entry, not the confirmed one before it.
+ * Then the phone forgets its own entries of the match, as after a discarded undo
+ * (`abandonUndo`), and:
+ * - discarded: the room may have stored the entry. The first undo that rests on it stays, with
+ *   `target` set to the entry's client id and `after` naming only that client id. It leaves
+ *   without a version (`sentCommand`), so the room takes back the entry when it stored it and it
+ *   is still the newest of the match, and refuses the undo otherwise. The further undos rested
+ *   on forgotten entries: they leave the queue unsent (`dropped`).
+ * - refused: the room did not store the entry, so there is nothing to take back. Every undo that
+ *   rests on it leaves the queue unsent (`dropped`).
+ *
+ * If `entry` is no longer in the queue, another tab already handled it: nothing changes.
+ * @template {{ clientId: string, command: { type: string, matchId?: string }, after?: string[], target?: string }} E
+ * @param {Record<string, number[]>} entries
+ * @param {E[]} queue the shared queue
+ * @param {E} entry the result entry
+ * @param {"discarded" | "refused"} how
+ * @returns {{ entries: Record<string, number[]>, queue: E[], dropped: E[] }}
+ */
+export function abandonEntry(entries, queue, entry, how) {
+  const start = queue.findIndex((e) => e.clientId === entry.clientId);
+  if (start < 0) return { entries, queue, dropped: [] };
+  const resting = uncoveredUndos(queue, start);
+  const rest = queue.filter((e) => e !== queue[start]);
+  if (resting.length === 0) return { entries, queue: rest, dropped: [] };
+  const kept = how === "discarded" ? resting[0] : undefined;
+  const dropped = resting.filter((e) => e !== kept);
+  return {
+    entries: forgetMatch(entries, entry.command.matchId ?? ""),
+    queue: rest
+      .filter((e) => !dropped.includes(e))
+      .map((e) => (e === kept ? { ...e, after: [entry.clientId], target: entry.clientId } : e)),
+    dropped,
+  };
 }
 
 /**
@@ -341,4 +429,116 @@ export function pendingEntries(queue) {
     else if (!blocked.has(matchId)) pending.push(entry);
   }
   return pending;
+}
+
+/** At most this many entries stay in the "not sent" list of the helper page, the newest ones. */
+export const MAX_NOT_SENT = 20;
+
+/**
+ * The "not sent" list with `dropped` added: the entries that left the queue unsent because they
+ * rested on a discarded or refused entry (`abandonUndo`, `abandonEntry`). The list keeps the
+ * client id and the command of each entry, newest last, each entry once, at most
+ * `MAX_NOT_SENT`. It stays until the helper closes it, so a later notice does not hide it.
+ * @template {{ clientId: string, command: object }} E
+ * @param {{ clientId: string, command: object }[]} list
+ * @param {E[]} dropped
+ * @returns {{ clientId: string, command: object }[]}
+ */
+export function noteNotSent(list, dropped) {
+  if (dropped.length === 0) return list;
+  const ids = new Set(dropped.map((e) => e.clientId));
+  const added = dropped.map(({ clientId, command }) => ({ clientId, command }));
+  return [...list.filter((e) => !ids.has(e.clientId)), ...added].slice(-MAX_NOT_SENT);
+}
+
+/**
+ * The helper queue's stored state. Two tabs of one phone share it through localStorage.
+ * - `queue`: the entries to send, in order.
+ * - `entries`: versions of own entries per match (see `recordAnswer`).
+ * - `discarded`: client ids of discarded entries per match (see `noteDiscarded`).
+ * - `notSent`: the "not sent" list (see `noteNotSent`).
+ * @typedef {{ clientId: string, command: { type: string, matchId?: string }, after?: string[], target?: string, tries?: number, stuck?: boolean }} QueueEntry
+ * @typedef {{ queue: QueueEntry[], entries: Record<string, number[]>, discarded: Record<string, string[]>, notSent: { clientId: string, command: object }[] }} QueueState
+ */
+
+/**
+ * The queue state after the answer to `entry`, sent as `command` (`sentCommand`). Pass the state
+ * as stored now, not as it was before the request: another tab may have changed it meanwhile.
+ * - "sent": the entry leaves the queue, `entries` records the answer (`recordAnswer`).
+ * - "retry": the entry stays. A server error (`countsAsServerError`) counts one try; at
+ *   `MAX_SERVER_TRIES` the queue gives up on the entry (`stuck`) until the helper sends it again
+ *   or discards it. The other retry answers do not count.
+ * - "linkGone": the link no longer works, the whole queue goes (`gone`).
+ * - "refused": the entry leaves the queue unsent. A refused undo runs `abandonUndo`, a refused
+ *   result entry `abandonEntry`; the undos that rested on it go to the "not sent" list.
+ * @param {QueueState} state
+ * @param {QueueEntry} entry
+ * @param {{ type: string, matchId?: string }} command
+ * @param {number} status HTTP status, 0 without network
+ * @param {{ code?: string, changed?: boolean, version?: number, data?: { duplicate?: boolean, version?: number, undid?: number } | null } | null | undefined} body
+ * @returns {{ state: QueueState, outcome: "sent" | "retry" | "linkGone" | "refused", stuck: boolean, dropped: QueueEntry[], gone: QueueEntry[] }}
+ */
+export function applyAnswer(state, entry, command, status, body) {
+  const code = body?.code;
+  const outcome = queueOutcome(status, code);
+  const result = { state, outcome, stuck: false, dropped: [], gone: [] };
+  if (outcome === "retry") {
+    const current = state.queue.find((e) => e.clientId === entry.clientId);
+    if (!current || !countsAsServerError(status, code)) return result;
+    const tries = (current.tries ?? 0) + 1;
+    const stuck = tries >= MAX_SERVER_TRIES;
+    const fields = stuck ? { tries, stuck } : { tries };
+    const queue = state.queue.map((e) => (e === current ? { ...e, ...fields } : e));
+    return { ...result, state: { ...state, queue }, stuck };
+  }
+  if (outcome === "linkGone") {
+    return { ...result, state: { ...state, queue: [] }, gone: state.queue };
+  }
+  if (outcome === "sent") {
+    const queue = state.queue.filter((e) => e.clientId !== entry.clientId);
+    const entries = recordAnswer(state.entries, command, body ?? {});
+    return { ...result, state: { ...state, queue, entries } };
+  }
+  const next =
+    command.type === "undo"
+      ? abandonUndo(state.entries, state.queue, entry)
+      : abandonEntry(state.entries, state.queue, entry, "refused");
+  return {
+    ...result,
+    state: {
+      ...state,
+      queue: next.queue,
+      entries: next.entries,
+      notSent: noteNotSent(state.notSent, next.dropped),
+    },
+    dropped: next.dropped,
+  };
+}
+
+/**
+ * The queue state after the helper discarded `entry` ("Verwerfen"). Its client id goes into
+ * `discarded` (`noteDiscarded`). A discarded undo runs `abandonUndo`, a discarded result entry
+ * `abandonEntry`; the undos that rested on it go to the "not sent" list. If the entry is no
+ * longer in the queue (another tab sent or discarded it), nothing changes.
+ * @param {QueueState} state
+ * @param {QueueEntry} entry
+ * @returns {{ state: QueueState, dropped: QueueEntry[] }}
+ */
+export function discardEntry(state, entry) {
+  const current = state.queue.find((e) => e.clientId === entry.clientId);
+  if (!current) return { state, dropped: [] };
+  const next =
+    current.command.type === "undo"
+      ? abandonUndo(state.entries, state.queue, current)
+      : abandonEntry(state.entries, state.queue, current, "discarded");
+  return {
+    state: {
+      ...state,
+      queue: next.queue,
+      entries: next.entries,
+      discarded: noteDiscarded(state.discarded, current),
+      notSent: noteNotSent(state.notSent, next.dropped),
+    },
+    dropped: next.dropped,
+  };
 }

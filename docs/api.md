@@ -273,9 +273,28 @@ its newest entry was wrong. In both cases the page does not guess: it forgets it
 that match, and the undo button of the match stays off until the page has a new own entry there.
 The undos of that match queued behind it are not sent either, unless a newer queued entry of the
 page comes before them; the page lists them as not sent. The helper can still correct the score
-with the score controls, and the organiser can correct it too. The page also keeps the versions
-that the room reported as taken back (`undid`) and the versions it forgot: two tabs of one phone
-share this record, so a late answer in one tab does not bring back such an entry.
+with the score controls, and the organiser can correct it too.
+
+An undo can also rest on a result entry that waits before it in the queue: the helper entered a
+wrong goal and pressed undo, and no newer queued entry of the page comes between them. If the
+helper discards that result entry after server errors, the room may have stored it or not. The
+page forgets its own entries of that match, as above, and sends the undo without `entryVersion`
+and with only the discarded entry's client id in `after`. So the room takes back that entry if
+it stored it and it is still the newest entry of the match, and refuses the undo with
+`409 notYourEntry` otherwise; it never takes back the confirmed entry before it. If the room
+refuses that result entry for good, there is nothing to take back: the page forgets its own
+entries of that match and does not send the undo. In both cases the further undos of the match
+that rested on the forgotten entries are not sent either.
+
+The page lists the undos it did not send in a "not sent" list. The list stays in localStorage per
+helper link, with the last 20 entries, and every tab of the phone shows it. It stays on the page
+across later entries and notices until the helper closes it.
+
+The page also keeps the versions that the room reported as taken back (`undid`) and the versions
+it forgot, the last 200 for the tournament: two tabs of one phone share this record, so a late
+answer in one tab does not bring back such an entry. If one tab gets an answer for an entry, or
+the helper discards an entry, that the other tab already handled, nothing changes: the entry is
+no longer in the shared queue. Each tab shows the shared queue again when another tab changes it.
 
 A final result cannot change (`setScore`, `setPenalties`, `undo`) once a match that depends on it
 has started: `409 dependentStarted`.

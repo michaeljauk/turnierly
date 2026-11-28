@@ -21,19 +21,15 @@ import {
 } from "./core.js";
 import { connectLive } from "./live.js";
 import {
-  abandonUndo,
+  applyAnswer,
   canUndo,
-  countsAsServerError,
-  MAX_SERVER_TRIES,
+  discardEntry,
   nextSendable,
-  noteDiscarded,
-  outgoing,
   pendingEntries,
   queueEntry,
-  queueOutcome,
-  recordAnswer,
   requestBody,
   retryDelay,
+  sentCommand,
 } from "./policy.js";
 
 const token = location.pathname.split("/")[2];
@@ -70,46 +66,22 @@ function saveQueue(queue) {
 const newClientId = () =>
   crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-/** True while the notice lists entries that left the queue unsent (`noticeLines`). */
-let keepNotice = false;
-
-/** One line in the notice; an empty text hides it, unless it lists entries that were not sent. */
+/** One line in the notice; an empty text hides it. */
 function notice(text) {
   const node = slot("notice");
   if (!node) return;
-  if (!text && keepNotice) return;
-  keepNotice = false;
   node.textContent = text ?? "";
   node.hidden = !text;
 }
 
-/**
- * Several lines in the notice, e.g. the undos that left the queue unsent. They stay until the
- * helper's next entry, so a later sent entry does not hide them at once.
- */
-function noticeLines(lines) {
-  const node = slot("notice");
-  if (!node || lines.length === 0) return;
-  fill(
-    node,
-    lines.map((text) => h("p", { text })),
-  );
-  node.hidden = false;
-  keepNotice = true;
-}
-
-/** One "<entry>: not sent" line per entry (`t.helper.notSent`). */
-const notSentLines = (entries) =>
-  entries.map((e) => fmt(t.helper.notSent, { entry: describe(e.command) }));
-
 /** A JSON value in localStorage. Without storage (private mode) it lives in memory. */
-function stored(key) {
-  let memory = {};
+function stored(key, empty = () => ({})) {
+  let memory = empty();
   return {
     load() {
       try {
         const raw = localStorage.getItem(key);
-        return raw ? JSON.parse(raw) : {};
+        return raw ? JSON.parse(raw) : empty();
       } catch {
         return memory;
       }
@@ -133,6 +105,28 @@ function stored(key) {
 const ownEntries = stored(`turnierly-entries-${token.slice(0, 8)}`);
 /** Client ids of discarded entries per match: later entries name them in `after`. */
 const discardedEntries = stored(`turnierly-discarded-${token.slice(0, 8)}`);
+/**
+ * The "not sent" list (`noteNotSent` in policy.js): entries that left the queue unsent because
+ * they rested on a discarded or refused entry. It stays until the helper closes it, and every
+ * tab of the phone shows it.
+ */
+const notSentEntries = stored(`turnierly-not-sent-${token.slice(0, 8)}`, () => []);
+
+/** The queue state of policy.js (`QueueState`), as stored now. */
+function loadState() {
+  return {
+    queue: loadQueue(),
+    entries: ownEntries.load(),
+    discarded: discardedEntries.load(),
+    notSent: notSentEntries.load(),
+  };
+}
+function saveState(state) {
+  saveQueue(state.queue);
+  ownEntries.save(state.entries);
+  discardedEntries.save(state.discarded);
+  notSentEntries.save(state.notSent);
+}
 // An earlier version kept client ids by version here; nothing reads them any more.
 try {
   localStorage.removeItem(`turnierly-entry-ids-${token.slice(0, 8)}`);
@@ -140,23 +134,7 @@ try {
   // No storage: nothing to remove.
 }
 
-/**
- * An undo that the helper discarded or that the room refused for good: the phone forgets its
- * own entries of the match and drops the queued undos that rested on them (`abandonUndo`).
- * Returns the dropped entries.
- */
-function abandon(entry) {
-  const next = abandonUndo(ownEntries.load(), loadQueue(), entry);
-  ownEntries.save(next.entries);
-  saveQueue(next.queue);
-  return next.dropped;
-}
-
 function enqueue(command) {
-  if (keepNotice) {
-    keepNotice = false;
-    notice("");
-  }
   const queue = loadQueue();
   saveQueue([...queue, queueEntry(queue, newClientId(), command, discardedEntries.load())]);
   render();
@@ -177,23 +155,16 @@ function resend(clientId) {
 }
 
 /**
- * "Verwerfen": the entry leaves the queue unsent. Later entries of its match go on. The room may
- * have stored it despite the server errors: its client id is kept for `after`
- * (`noteDiscarded`). After a discarded undo the phone cannot know which own entries of the match
- * are still in force, so it stops undo for the match until it has a new own entry there
- * (`abandon`); the undos queued behind it that rested on those entries are not sent either.
+ * "Verwerfen": the entry leaves the queue unsent (`discardEntry` in policy.js). Later entries of
+ * its match go on. The room may have stored it despite the server errors: its client id is kept
+ * for `after`. After a discarded undo, or a discarded entry that a queued undo rests on, the
+ * phone stops undo for the match until it has a new own entry there; undos that cannot be sent
+ * safely go to the "not sent" list. If another tab already sent or discarded the entry, nothing
+ * changes.
  */
 function discard(entry) {
   if (!confirm(fmt(t.helper.discardConfirm, { entry: describe(entry.command) }))) return;
-  discardedEntries.save(noteDiscarded(discardedEntries.load(), entry));
-  if (entry.command.type === "undo") {
-    const dropped = abandon(entry);
-    keepNotice = false;
-    notice("");
-    noticeLines(notSentLines(dropped));
-  } else {
-    saveQueue(loadQueue().filter((e) => e.clientId !== entry.clientId));
-  }
+  saveState(discardEntry(loadState(), entry).state);
   render();
   void flush();
 }
@@ -263,26 +234,23 @@ async function flush() {
       const at = nextSendable(queue);
       if (at < 0) break;
       const entry = queue[at];
-      const command = outgoing(entry.command, ownEntries.load());
+      const command = sentCommand(entry, ownEntries.load());
       const res = await api(commandPath, requestBody(entry, command));
       const code = res.body?.code;
-      const outcome = queueOutcome(res.status, code);
-      if (outcome === "retry") {
+      // The state as stored now: another tab may have changed it during the request.
+      const result = applyAnswer(loadState(), entry, command, res.status, res.body);
+      saveState(result.state);
+      if (result.outcome === "retry") {
         const offline = res.status === 0;
         slot("offline").hidden = !offline;
         if (offline) showConnection("offline", snapshot);
         else if (code === "stateInvalid") notice(t.helper.waitingRepair);
         else notice(fmt(t.helper.retrying, { message: errorText(res.body) }));
-        if (countsAsServerError(res.status, code)) {
-          const tries = (entry.tries ?? 0) + 1;
-          if (tries >= MAX_SERVER_TRIES) {
-            updateEntry(entry.clientId, { tries, stuck: true });
-            attempts = 0;
-            notice("");
-            render();
-            continue;
-          }
-          updateEntry(entry.clientId, { tries });
+        if (result.stuck) {
+          attempts = 0;
+          notice("");
+          render();
+          continue;
         }
         retryTimer = setTimeout(flush, retryDelay(attempts));
         attempts += 1;
@@ -290,26 +258,16 @@ async function flush() {
       }
       attempts = 0;
       slot("offline").hidden = true;
-      if (outcome === "linkGone") {
-        showDropped(loadQueue());
-        saveQueue([]);
+      if (result.outcome === "linkGone") {
+        showDropped(result.gone);
         break;
       }
-      if (outcome === "sent" && res.body?.snapshot) {
-        saveQueue(loadQueue().filter((e) => e.clientId !== entry.clientId));
-        // A resend of a stored entry answers the version the entry got.
-        ownEntries.save(recordAnswer(ownEntries.load(), command, res.body));
-        if (res.body.snapshot.version >= (snapshot?.version ?? -1)) snapshot = res.body.snapshot;
+      if (result.outcome === "sent") {
+        if (res.body?.snapshot && res.body.snapshot.version >= (snapshot?.version ?? -1)) {
+          snapshot = res.body.snapshot;
+        }
         notice("");
-      } else if (outcome === "refused" && command.type === "undo") {
-        // The phone's idea of its newest entry was wrong: stop undo for the match.
-        const dropped = abandon(entry);
-        noticeLines([
-          fmt(t.helper.dropped, { entry: describe(command), message: errorText(res.body) }),
-          ...notSentLines(dropped),
-        ]);
       } else {
-        saveQueue(loadQueue().filter((e) => e.clientId !== entry.clientId));
         notice(fmt(t.helper.dropped, { entry: describe(command), message: errorText(res.body) }));
       }
       render();
@@ -590,6 +548,43 @@ function renderStuck(entries) {
   );
 }
 
+/**
+ * The "not sent" list (`notSentEntries`): one line per entry and a button that closes the list.
+ * It stays until the helper closes it, also across new entries and notices.
+ */
+function renderNotSent() {
+  const node = slot("not-sent");
+  if (!node) return;
+  const list = notSentEntries.load();
+  node.hidden = list.length === 0;
+  fill(
+    node,
+    list.length > 0
+      ? h(
+          "div",
+          { class: "not-sent-head" },
+          h("p", { text: t.helper.notSentListHint }),
+          h("button", {
+            type: "button",
+            class: "button ghost small",
+            text: t.helper.closeList,
+            onClick: () => {
+              notSentEntries.save([]);
+              render();
+            },
+          }),
+        )
+      : null,
+    list.length > 0
+      ? h(
+          "ul",
+          {},
+          list.map((e) => h("li", { text: fmt(t.helper.notSent, { entry: describe(e.command) }) })),
+        )
+      : null,
+  );
+}
+
 function fieldFilter() {
   return new URLSearchParams(location.search).get("field") ?? "";
 }
@@ -634,6 +629,7 @@ function render() {
   queued.textContent =
     waiting.length === 1 ? t.helper.queuedOne : fmt(t.helper.queued, { n: waiting.length });
   renderStuck(queue.filter((e) => !waiting.includes(e)));
+  renderNotSent();
   const sections = [];
   if (running.length) sections.push(h("h2", { text: t.helper.running }), running.map(liveCard));
   if (next.length) sections.push(h("h2", { text: t.helper.upcoming }), next.map(scheduledCard));
@@ -668,6 +664,9 @@ slot("field-filter").addEventListener("change", (event) => {
   render();
 });
 window.addEventListener("online", () => void flush());
+// Another tab of this phone changed the queue, the own entries or the "not sent" list: show the
+// stored state, so a button of this tab does not act on an entry that is gone.
+window.addEventListener("storage", () => render());
 
 live = connectLive({
   wsPath: `/api/v1/helper/${token}/ws`,

@@ -414,6 +414,9 @@ export const en = {
       notSentHint:
         "These entries were not sent: the server answered with an error several times. Later entries of the same match wait behind them.",
       notSent: "{entry}: not sent",
+      notSentListHint:
+        "Not sent: these undo entries referred to an entry that was discarded or not accepted.",
+      closeList: "Close",
       waitsBehind: "{entry}: waits behind it",
       resend: "Send again",
       discard: "Discard",
