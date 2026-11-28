@@ -1,0 +1,36 @@
+name: Bug report
+description: Something does not work as described, or a plan or result is wrong.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Plan generation (groups, schedule)
+        - Placement matches
+        - Live results and standings
+        - Public plan or TV view
+        - Sign-in and setup
+        - Admin screens
+        - Deployment (Cloudflare Workers, D1)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Use made-up teams such as "FC Example". Do not paste real player names, personal data or secrets.
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
