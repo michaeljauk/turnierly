@@ -44,7 +44,10 @@ export interface DocumentProps {
   styles?: string[];
   /** The page module in `/js/`. */
   script?: string;
-  /** Page data for the module: id of the data block and its JSON text. */
+  /**
+   * Page data for the module: id of the data block and its JSON text. `Document` escapes every
+   * block with `scriptJson`, so a page cannot forget it.
+   */
   data?: Record<string, string>;
   /** The link to the same page in the other language. Omit on pages that do not need it. */
   langSwitch?: boolean;
@@ -80,11 +83,15 @@ export function Document(props: DocumentProps) {
           type="application/json"
           id="turnierly-ui"
           dangerouslySetInnerHTML={{
-            __html: `{"locale":"${ctx.locale}","ui":${uiCatalogJson(ctx.locale)}}`,
+            __html: scriptJson(`{"locale":"${ctx.locale}","ui":${uiCatalogJson(ctx.locale)}}`),
           }}
         />
         {Object.entries(props.data ?? {}).map(([id, json]) => (
-          <script type="application/json" id={id} dangerouslySetInnerHTML={{ __html: json }} />
+          <script
+            type="application/json"
+            id={id}
+            dangerouslySetInnerHTML={{ __html: scriptJson(json) }}
+          />
         ))}
         {props.script ? <script type="module" src={`/js/${props.script}`} /> : null}
       </head>

@@ -30,7 +30,53 @@ with you.
 
 ## Deploy
 
-To be written. The first release will explain the deploy to your own Cloudflare account.
+turnierly runs in your own Cloudflare account on the Workers Free plan. You need Node.js 22 or
+later, pnpm 10 and a Cloudflare account.
+
+1. Clone this repository, then install and sign in to Cloudflare in its folder:
+
+   ```sh
+   pnpm install
+   pnpm exec wrangler login
+   ```
+
+2. Create the database. The command prints a `database_id`:
+
+   ```sh
+   pnpm exec wrangler d1 create turnierly
+   ```
+
+3. Copy `wrangler.jsonc` to `wrangler.local.jsonc` and put the real `database_id` into the copy.
+   Git ignores `wrangler.local.jsonc`, so your id stays out of the repository. Keep the copy in
+   the repository folder: its paths are relative.
+
+4. Apply the migrations and deploy. Both steps use your copy:
+
+   ```sh
+   pnpm run deploy -- -c wrangler.local.jsonc
+   ```
+
+   This runs `wrangler d1 migrations apply DB --remote -c wrangler.local.jsonc`, then
+   `wrangler deploy -c wrangler.local.jsonc`. Run the same command after every update.
+
+5. Set the secrets. `SESSION_SECRET` signs the login cookie and needs at least 32 random
+   characters (for example from `openssl rand -base64 48`). `SETUP_TOKEN` is a one-time password
+   for the first organiser account:
+
+   ```sh
+   pnpm exec wrangler secret put SESSION_SECRET -c wrangler.local.jsonc
+   pnpm exec wrangler secret put SETUP_TOKEN -c wrangler.local.jsonc
+   ```
+
+6. Set the variable `PUBLIC_URL` to the address of your site, for example
+   `https://turnierly.<your-subdomain>.workers.dev` or your own domain. Passkeys are bound to this
+   host, so set it before the first login and do not change it later. Set it in the Cloudflare
+   dashboard (Workers & Pages > turnierly > Settings > Variables and Secrets). Do not add it to
+   `vars` in the config file: a deploy would then replace the value from the dashboard.
+
+7. Open `<PUBLIC_URL>/setup`, enter the `SETUP_TOKEN` and register the passkey of the first
+   organiser. Setup closes after that; you can delete `SETUP_TOKEN` with
+   `pnpm exec wrangler secret delete SETUP_TOKEN -c wrangler.local.jsonc`.
 
 ## Development
 

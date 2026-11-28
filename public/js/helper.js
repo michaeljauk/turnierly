@@ -1,6 +1,8 @@
 // The helper page (/h/<token>): result entry on a phone. Goals are deltas, so two helpers never
 // lose a goal. Without network, entries go into a queue in localStorage and leave in order when
-// the network is back. Every entry carries a client id: the room runs a resend once.
+// the network is back. Every entry carries a client id: the room runs a resend once. Every entry
+// also carries `after`, the client ids of the entries of its match that wait before it: the room
+// does not count those as a conflict for an absolute correction or an undo.
 
 import {
   api,
@@ -18,6 +20,20 @@ import {
   timeOf,
 } from "./core.js";
 import { connectLive } from "./live.js";
+import {
+  canUndo,
+  countsAsServerError,
+  MAX_SERVER_TRIES,
+  nextSendable,
+  noteDiscarded,
+  outgoing,
+  pendingEntries,
+  queueEntry,
+  queueOutcome,
+  recordAnswer,
+  requestBody,
+  retryDelay,
+} from "./policy.js";
 
 const token = location.pathname.split("/")[2];
 const commandPath = `/api/v1/helper/${token}/commands`;
@@ -25,6 +41,8 @@ const queueKey = `turnierly-queue-${token.slice(0, 8)}`;
 let snapshot = readData("turnierly-snapshot");
 let sending = false;
 let retryTimer = 0;
+/** Failed tries in a row, for the backoff. */
+let attempts = 0;
 const openPenalties = new Set();
 let live = null;
 
@@ -58,54 +76,125 @@ function notice(text) {
   node.hidden = !text;
 }
 
-/**
- * Versions of this link's own result entries per match, newest last. An undo names the newest
- * one, so it never takes back an organiser's correction or another helper's entry: the room
- * refuses the undo when a later entry changed the match.
- */
-const entriesKey = `turnierly-entries-${token.slice(0, 8)}`;
-let memoryEntries = {};
-function loadEntries() {
-  try {
-    const raw = localStorage.getItem(entriesKey);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return memoryEntries;
-  }
-}
-function saveEntries(entries) {
-  memoryEntries = entries;
-  try {
-    localStorage.setItem(entriesKey, JSON.stringify(entries));
-  } catch {
-    // Kept in memory only.
-  }
-}
-function rememberEntry(matchId, version) {
-  const entries = loadEntries();
-  entries[matchId] = [...(entries[matchId] ?? []), version].slice(-50);
-  saveEntries(entries);
-}
-function forgetEntry(matchId) {
-  const entries = loadEntries();
-  entries[matchId] = (entries[matchId] ?? []).slice(0, -1);
-  saveEntries(entries);
-}
-/** The command as it leaves: an undo gets the version of this link's newest entry. */
-function outgoing(command) {
-  if (command.type !== "undo" || command.entryVersion !== undefined) return command;
-  const own = loadEntries()[command.matchId] ?? [];
-  const last = own[own.length - 1];
-  return last === undefined ? command : { ...command, entryVersion: last };
+/** A JSON value in localStorage. Without storage (private mode) it lives in memory. */
+function stored(key) {
+  let memory = {};
+  return {
+    load() {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : {};
+      } catch {
+        return memory;
+      }
+    },
+    save(value) {
+      memory = value;
+      try {
+        localStorage.setItem(key, JSON.stringify(value));
+      } catch {
+        // Kept in memory only.
+      }
+    },
+  };
 }
 
+/**
+ * Versions of this phone's own result entries per match, newest last. An undo names the newest
+ * one (`outgoing` in policy.js), so it never takes back an organiser's correction or another
+ * phone's entry: the room refuses a helper undo that names no entry of this phone.
+ */
+const ownEntries = stored(`turnierly-entries-${token.slice(0, 8)}`);
+/** Client ids of discarded entries per match: later entries name them in `after`. */
+const discardedEntries = stored(`turnierly-discarded-${token.slice(0, 8)}`);
+
 function enqueue(command) {
-  saveQueue([...loadQueue(), { clientId: newClientId(), command }]);
+  const queue = loadQueue();
+  saveQueue([...queue, queueEntry(queue, newClientId(), command, discardedEntries.load())]);
   render();
   void flush();
 }
 
-/** Sends the queue in order. Stops at a network failure and tries again later. */
+/** Changes the fields of one queued entry, if it is still in the queue. */
+function updateEntry(clientId, fields) {
+  saveQueue(loadQueue().map((e) => (e.clientId === clientId ? { ...e, ...fields } : e)));
+}
+
+/** "Erneut senden" on an entry the queue gave up on: it goes back into the queue. */
+function resend(clientId) {
+  updateEntry(clientId, { stuck: false, tries: 0 });
+  attempts = 0;
+  render();
+  void flush();
+}
+
+/**
+ * "Verwerfen": the entry leaves the queue unsent. Later entries of its match go on. The room may
+ * have stored it despite the server errors: its client id is kept for `after` (`noteDiscarded`).
+ */
+function discard(entry) {
+  if (!confirm(fmt(t.helper.discardConfirm, { entry: describe(entry.command) }))) return;
+  discardedEntries.save(noteDiscarded(discardedEntries.load(), entry));
+  saveQueue(loadQueue().filter((e) => e.clientId !== entry.clientId));
+  render();
+  void flush();
+}
+
+/** One line per queued entry, e.g. "Spiel 3: Tor Heim +1". */
+function describe(command) {
+  const n =
+    (snapshot ? index(snapshot).matches.get(command.matchId)?.number : undefined) ??
+    command.matchId;
+  switch (command.type) {
+    case "startMatch":
+      return fmt(t.helper.entryStart, { n });
+    case "goal":
+      return fmt(t.helper.entryGoal, {
+        n,
+        side: command.side === "home" ? t.helper.goalHome : t.helper.goalAway,
+        delta: command.delta > 0 ? t.helper.plus : t.helper.minus,
+      });
+    case "setScore":
+      return fmt(t.helper.entryScore, { n, ...command.score });
+    case "setPenalties":
+      return command.penalties
+        ? fmt(t.helper.entryPenalties, { n, ...command.penalties })
+        : fmt(t.helper.entryPenaltiesCleared, { n });
+    case "finishMatch":
+      return fmt(t.helper.entryFinish, { n });
+    default:
+      return fmt(t.helper.entryUndo, { n });
+  }
+}
+
+/** The link no longer works: the entries that could not leave, by count and one per line. */
+function showDropped(entries) {
+  const node = slot("notice");
+  if (!node) return;
+  const head =
+    entries.length === 1 ? t.helper.droppedAllOne : fmt(t.helper.droppedAll, { n: entries.length });
+  fill(
+    node,
+    h("p", { text: entries.length === 0 ? t.errors.linkInvalid : head }),
+    entries.length > 0
+      ? h(
+          "ul",
+          {},
+          entries.map((e) => h("li", { text: describe(e.command) })),
+        )
+      : null,
+  );
+  node.hidden = false;
+}
+
+/**
+ * Sends the queue in order. An entry leaves the queue when the room stored it or refused it for
+ * good (see `queueOutcome` in policy.js). Without network, on a server error or while the
+ * tournament does not load, the entry stays and the queue tries again with a growing wait. After
+ * `MAX_SERVER_TRIES` server errors the queue gives up on the entry: it stays as "not sent" with
+ * buttons to send it again or discard it, later entries of its match wait behind it, and entries
+ * of other matches go on (see `nextSendable`).
+ */
 async function flush() {
   if (sending) return;
   sending = true;
@@ -113,31 +202,49 @@ async function flush() {
   try {
     for (;;) {
       const queue = loadQueue();
-      const entry = queue[0];
-      if (!entry) break;
-      const command = outgoing(entry.command);
-      const res = await api(commandPath, { ...command, clientId: entry.clientId });
-      if (res.status === 0 || res.status >= 500) {
-        slot("offline").hidden = false;
-        showConnection("offline", snapshot);
-        retryTimer = setTimeout(flush, 4000);
+      const at = nextSendable(queue);
+      if (at < 0) break;
+      const entry = queue[at];
+      const command = outgoing(entry.command, ownEntries.load());
+      const res = await api(commandPath, requestBody(entry, command));
+      const code = res.body?.code;
+      const outcome = queueOutcome(res.status, code);
+      if (outcome === "retry") {
+        const offline = res.status === 0;
+        slot("offline").hidden = !offline;
+        if (offline) showConnection("offline", snapshot);
+        else if (code === "stateInvalid") notice(t.helper.waitingRepair);
+        else notice(fmt(t.helper.retrying, { message: errorText(res.body) }));
+        if (countsAsServerError(res.status, code)) {
+          const tries = (entry.tries ?? 0) + 1;
+          if (tries >= MAX_SERVER_TRIES) {
+            updateEntry(entry.clientId, { tries, stuck: true });
+            attempts = 0;
+            notice("");
+            render();
+            continue;
+          }
+          updateEntry(entry.clientId, { tries });
+        }
+        retryTimer = setTimeout(flush, retryDelay(attempts));
+        attempts += 1;
         break;
       }
+      attempts = 0;
       slot("offline").hidden = true;
-      saveQueue(loadQueue().filter((e) => e.clientId !== entry.clientId));
-      if (res.status === 200 && res.body?.snapshot) {
-        if (res.body.changed && !res.body.data?.duplicate) {
-          if (command.type === "undo") forgetEntry(command.matchId);
-          else rememberEntry(command.matchId, res.body.version);
-        }
-        if (res.body.snapshot.version >= (snapshot?.version ?? -1)) snapshot = res.body.snapshot;
-        notice("");
-      } else if (res.status === 404 && res.body?.code === "linkInvalid") {
-        notice(t.errors.linkInvalid);
+      if (outcome === "linkGone") {
+        showDropped(loadQueue());
         saveQueue([]);
         break;
+      }
+      saveQueue(loadQueue().filter((e) => e.clientId !== entry.clientId));
+      if (outcome === "sent" && res.body?.snapshot) {
+        // A resend of a stored entry answers the version the entry got.
+        ownEntries.save(recordAnswer(ownEntries.load(), command, res.body));
+        if (res.body.snapshot.version >= (snapshot?.version ?? -1)) snapshot = res.body.snapshot;
+        notice("");
       } else {
-        notice(fmt(t.helper.dropped, { message: errorText(res.body) }));
+        notice(fmt(t.helper.dropped, { entry: describe(command), message: errorText(res.body) }));
       }
       render();
     }
@@ -147,10 +254,13 @@ async function flush() {
   }
 }
 
-/** Score with the goals that still wait in the queue. */
+/**
+ * Score with the goals that the queue still sends on its own (`pendingEntries`): a goal the
+ * queue gave up on, or one behind it, is not counted.
+ */
 function shownScore(match) {
   const score = { ...(match.score ?? { home: 0, away: 0 }) };
-  for (const { command } of loadQueue()) {
+  for (const { command } of pendingEntries(loadQueue())) {
     if (command.type === "goal" && command.matchId === match.id) {
       score[command.side] = Math.max(0, score[command.side] + command.delta);
     }
@@ -158,7 +268,9 @@ function shownScore(match) {
   return score;
 }
 
-const pendingFor = (matchId) => loadQueue().filter((e) => e.command.matchId === matchId).length;
+/** Queued entries of a match, by the same rule as the header count (`pendingEntries`). */
+const pendingFor = (matchId) =>
+  pendingEntries(loadQueue()).filter((e) => e.command.matchId === matchId).length;
 
 function bigButton(label, onClick, options = {}) {
   return h("button", {
@@ -169,6 +281,25 @@ function bigButton(label, onClick, options = {}) {
     "aria-label": options.label,
     onClick,
   });
+}
+
+/** Undo takes back only an entry of this phone: without one the button is off. */
+const undoable = (match) => canUndo(ownEntries.load(), loadQueue(), match.id);
+
+function undoButton(match) {
+  return bigButton(
+    t.helper.undo,
+    () => {
+      if (confirm(fmt(t.helper.undoConfirm, { n: match.number }))) {
+        enqueue({ type: "undo", matchId: match.id });
+      }
+    },
+    { class: "secondary", disabled: !undoable(match) },
+  );
+}
+
+function undoHint(match) {
+  return undoable(match) ? null : h("p", { class: "muted", text: t.helper.undoOwnOnly });
 }
 
 function goalRow(match, side) {
@@ -298,16 +429,9 @@ function liveCard(match) {
         },
         { class: "primary", disabled: blocked },
       ),
-      bigButton(
-        t.helper.undo,
-        () => {
-          if (confirm(fmt(t.helper.undoConfirm, { n: match.number }))) {
-            enqueue({ type: "undo", matchId: match.id });
-          }
-        },
-        { class: "secondary" },
-      ),
+      undoButton(match),
     ),
+    undoHint(match),
   );
 }
 
@@ -346,15 +470,57 @@ function doneCard(match) {
       h("strong", { text: match.score ? `${match.score.home}:${match.score.away}` : "" }),
       h("span", { text: participantName(snapshot, match.away) }),
     ),
-    bigButton(
-      t.helper.undo,
-      () => {
-        if (confirm(fmt(t.helper.undoConfirm, { n: match.number }))) {
-          enqueue({ type: "undo", matchId: match.id });
-        }
-      },
-      { class: "secondary" },
-    ),
+    undoButton(match),
+    undoHint(match),
+  );
+}
+
+/**
+ * Entries the queue gave up on, each with "send again" and "discard", and the entries of their
+ * matches that wait behind them. The queued count leaves both out (`pendingEntries`).
+ */
+function renderStuck(entries) {
+  const node = slot("stuck");
+  if (!node) return;
+  node.hidden = entries.length === 0;
+  fill(
+    node,
+    entries.length > 0 ? h("p", { text: t.helper.notSentHint }) : null,
+    entries.length > 0
+      ? h(
+          "ul",
+          {},
+          entries.map((entry) =>
+            h(
+              "li",
+              {},
+              h("span", {
+                text: fmt(entry.stuck ? t.helper.notSent : t.helper.waitsBehind, {
+                  entry: describe(entry.command),
+                }),
+              }),
+              entry.stuck
+                ? h(
+                    "span",
+                    { class: "stuck-actions" },
+                    h("button", {
+                      type: "button",
+                      class: "button ghost small",
+                      text: t.helper.resend,
+                      onClick: () => resend(entry.clientId),
+                    }),
+                    h("button", {
+                      type: "button",
+                      class: "button ghost small",
+                      text: t.helper.discard,
+                      onClick: () => discard(entry),
+                    }),
+                  )
+                : null,
+            ),
+          ),
+        )
+      : null,
   );
 }
 
@@ -396,10 +562,12 @@ function render() {
     .filter(inField)
     .slice(0, 2);
   const queue = loadQueue();
+  const waiting = pendingEntries(queue);
   const queued = slot("queue");
-  queued.hidden = queue.length === 0;
+  queued.hidden = waiting.length === 0;
   queued.textContent =
-    queue.length === 1 ? t.helper.queuedOne : fmt(t.helper.queued, { n: queue.length });
+    waiting.length === 1 ? t.helper.queuedOne : fmt(t.helper.queued, { n: waiting.length });
+  renderStuck(queue.filter((e) => !waiting.includes(e)));
   const sections = [];
   if (running.length) sections.push(h("h2", { text: t.helper.running }), running.map(liveCard));
   if (next.length) sections.push(h("h2", { text: t.helper.upcoming }), next.map(scheduledCard));
@@ -438,6 +606,7 @@ window.addEventListener("online", () => void flush());
 live = connectLive({
   wsPath: `/api/v1/helper/${token}/ws`,
   pollPath: `/api/v1/helper/${token}/state`,
+  goneState: "linkRevoked",
   version: snapshot?.version ?? -1,
   onSnapshot: (next) => {
     snapshot = next;
@@ -446,6 +615,11 @@ live = connectLive({
   onStatus: (state) => {
     if (snapshot) showConnection(state, snapshot);
     if (state === "online") void flush();
+    // The room closed the socket for good: list what still waits, the next send says why.
+    if (state === "linkRevoked") {
+      if (loadQueue().length > 0) void flush();
+      else showDropped([]);
+    }
   },
 });
 render();

@@ -34,6 +34,13 @@ export const visibilitySchema = z.enum(["draft", "public"]);
  */
 export const clientIdSchema = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 
+/**
+ * Client ids of the sender's earlier entries of the same match, sent as `after` next to
+ * `clientId`. The helper queue names the entries that wait before an absolute correction or an
+ * undo: the room does not count them as a conflict for it. The helper page sends the newest 100.
+ */
+export const afterSchema = z.array(clientIdSchema).max(100);
+
 const httpsUrl = z
   .string()
   .max(500)
@@ -68,6 +75,28 @@ const bracketSchema = z.discriminatedUnion("kind", [
     groupIds: z.tuple([id, id, id, id]),
     thirdPlace: z.boolean().optional(),
   }),
+]);
+
+/** Timing of a stage, without its id, kind and order. */
+const timingSchema = stageSchema.pick({ matchMinutes: true, pauseMinutes: true, fields: true });
+
+/** Stage ids of the final round that `replaceFinalRound` creates. */
+export const FOLLOW_UP_STAGE_ID = "round2";
+export const BRACKET_STAGE_ID = "finals";
+
+/** What comes after the first group stage: nothing, follow-up groups or a bracket. */
+const finalRoundSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("none") }),
+  z.object({
+    kind: z.literal("followUp"),
+    ...timingSchema.shape,
+    /** Group ranks that qualify, e.g. [1, 2]. */
+    ranks: z.array(rank).min(1).max(16),
+    /** One name per group. */
+    names: z.array(z.string().min(1).max(40)).min(1).max(16),
+    placesFrom: rank.optional(),
+  }),
+  z.object({ kind: z.literal("bracket"), ...timingSchema.shape, bracket: bracketSchema }),
 ]);
 
 /** Organiser commands. They carry the version the organiser saw. */
@@ -137,6 +166,17 @@ export const adminCommandSchema = z.discriminatedUnion("type", [
     expectedVersion,
     stageId: id,
   }),
+  z.object({
+    /**
+     * Replaces every stage except `sourceStageId` with a new final round, in one write. A
+     * refused replacement leaves the old final round as it was.
+     */
+    type: z.literal("replaceFinalRound"),
+    expectedVersion,
+    /** The group stage that stays and feeds the new final round. */
+    sourceStageId: id,
+    round: finalRoundSchema,
+  }),
   z.object({ type: z.literal("drawLots"), expectedVersion }),
   z.object({
     type: z.literal("updateDetails"),
@@ -185,7 +225,9 @@ export const resultCommandSchema = z.discriminatedUnion("type", [
     matchId: id,
     /**
      * Version of the entry to undo, as its command answer reported it. The undo is refused when
-     * a later entry changed the match since. Without it, the newest entry is meant.
+     * a later entry changed the match since, except a result entry of the match that the sender
+     * names in `after`. Without it, the newest entry is meant: an organiser may send that, a
+     * helper's undo must name its target here or by its client id in `after`.
      */
     entryVersion: z.number().int().min(1).optional(),
   }),
@@ -199,6 +241,26 @@ export type Command = AdminCommand | ResultCommand;
 
 export const RESULT_COMMANDS: ReadonlySet<string> = new Set(
   resultCommandSchema.options.map((o) => o.shape.type.value),
+);
+
+/** Organiser commands that change only times, details, visibility or helper links. */
+const PARTICIPANT_NEUTRAL: ReadonlySet<string> = new Set([
+  "reorderMatches",
+  "updateDetails",
+  "setVisibility",
+  "rotateHelperLink",
+  "revokeHelperLink",
+]);
+
+/**
+ * Organiser commands that can change who plays a match: teams, plans, groups, rules, ranks,
+ * shoot-outs and the lot draw. The room counts each of them as a change to every match, so an
+ * absolute correction or an undo from before it is refused.
+ */
+export const PARTICIPANT_COMMANDS: ReadonlySet<string> = new Set(
+  adminCommandSchema.options
+    .map((o) => o.shape.type.value)
+    .filter((type) => !PARTICIPANT_NEUTRAL.has(type)),
 );
 
 /** Result commands whose events undo can revert. */
@@ -556,6 +618,8 @@ export function applyAdminCommand(
         after: null,
       };
     }
+    case "replaceFinalRound":
+      return replaceFinalRound(state, cmd);
     case "generateGroupSchedule": {
       const stage = findStage(state, cmd.stageId, "group");
       assertStageNotStarted(state, stage.id);
@@ -674,6 +738,91 @@ export function applyAdminCommand(
       };
     }
   }
+}
+
+/**
+ * Removes every stage except the source stage, then plans the new final round on the result.
+ * Each step is one of the commands above, applied to the intermediate state; the room stores
+ * only the end state, so a refusal in any step keeps the old final round.
+ */
+function replaceFinalRound(
+  state: TournamentState,
+  cmd: Extract<AdminCommand, { type: "replaceFinalRound" }>,
+): Applied {
+  const source = findStage(state, cmd.sourceStageId, "group");
+  const replaced = state.stages.filter((s) => s.id !== source.id);
+  // No final round, and none wanted: nothing to store.
+  if (cmd.round.kind === "none" && replaced.length === 0) {
+    return { state, changed: false, subject: source.id };
+  }
+  const v = cmd.expectedVersion;
+  let next = state;
+  for (const stage of replaced) {
+    next = applyAdminCommand(next, {
+      type: "clearStage",
+      expectedVersion: v,
+      stageId: stage.id,
+    }).state;
+  }
+  const keep = next.stages.filter((s) => s.id === source.id);
+  const round = cmd.round;
+  if (round.kind === "none") {
+    next = { ...next, stages: keep };
+  } else {
+    const timing = {
+      matchMinutes: round.matchMinutes,
+      pauseMinutes: round.pauseMinutes,
+      fields: round.fields,
+    };
+    if (round.kind === "followUp") {
+      const stage: Stage = {
+        id: FOLLOW_UP_STAGE_ID,
+        kind: "group",
+        order: source.order + 1,
+        ...timing,
+      };
+      next = { ...next, stages: [...keep, stage] };
+      next = applyAdminCommand(next, {
+        type: "setFollowUpGroups",
+        expectedVersion: v,
+        stageId: stage.id,
+        sourceStageId: source.id,
+        ranks: round.ranks,
+        names: round.names,
+        ...(round.placesFrom === undefined ? {} : { placesFrom: round.placesFrom }),
+      }).state;
+      next = applyAdminCommand(next, {
+        type: "generateGroupSchedule",
+        expectedVersion: v,
+        stageId: stage.id,
+      }).state;
+    } else {
+      const stage: Stage = {
+        id: BRACKET_STAGE_ID,
+        kind: "bracket",
+        order: source.order + 1,
+        ...timing,
+      };
+      next = { ...next, stages: [...keep, stage] };
+      next = applyAdminCommand(next, {
+        type: "addBracket",
+        expectedVersion: v,
+        stageId: stage.id,
+        bracket: round.bracket,
+      }).state;
+    }
+  }
+  const later = (s: TournamentState) => ({
+    stages: s.stages.filter((x) => x.id !== source.id).map((x) => x.id),
+    matches: s.matches.filter((m) => m.stageId !== source.id).length,
+  });
+  return {
+    state: next,
+    changed: true,
+    subject: source.id,
+    before: later(state),
+    after: { round: round.kind, ...later(next) },
+  };
 }
 
 /** Applies a result command, except undo (the room needs its event log for that). */

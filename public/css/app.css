@@ -435,7 +435,9 @@ legend {
   background: #2f9e5b;
 }
 
-.connection[data-state="offline"]::before {
+.connection[data-state="offline"]::before,
+.connection[data-state="linkRevoked"]::before,
+.connection[data-state="notPublic"]::before {
   background: var(--live);
 }
 
@@ -933,6 +935,39 @@ tr.sortable {
   border-radius: 8px;
   padding: 8px 12px;
   font-weight: 600;
+}
+
+.stuck {
+  background: var(--warn-soft);
+  color: var(--warn);
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin: 0 0 14px;
+}
+
+.stuck p {
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+
+.stuck ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.stuck li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 6px 0;
+}
+
+.stuck-actions {
+  display: flex;
+  gap: 8px;
 }
 
 .helper-card {

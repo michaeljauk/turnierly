@@ -7,7 +7,16 @@ const PING_MS = 30_000;
 const MAX_RETRY_MS = 30_000;
 
 /**
- * @param {{ wsPath: string, pollPath: string, version: number,
+ * Close codes of the room that end the connection for good (src/tournament-room.ts, CLOSE).
+ * The page shows the state and does not reconnect.
+ */
+const FINAL_CLOSE = { 4403: "linkRevoked", 4404: "notPublic" };
+
+/**
+ * States for `onStatus`: "connecting", "online", "offline", and the final "linkRevoked" and
+ * "notPublic". `goneState`: the final state when polling answers 404 (the helper link or the
+ * public tournament is gone); without it, a 404 counts as offline.
+ * @param {{ wsPath: string, pollPath: string, version: number, goneState?: string,
  *   onSnapshot: (snapshot: object) => void, onStatus?: (state: string, version: number) => void }} options
  */
 export function connectLive(options) {
@@ -17,8 +26,25 @@ export function connectLive(options) {
   let retryTimer = 0;
   let pollTimer = 0;
   let pingTimer = 0;
+  /** Set once the room ended the connection for good. */
+  let ended = null;
 
-  const status = (state) => options.onStatus?.(state, version);
+  const status = (state) => options.onStatus?.(ended ?? state, version);
+
+  /** Stops every timer and the socket, and reports the final state. */
+  function end(state) {
+    if (ended) return;
+    ended = state;
+    clearTimeout(retryTimer);
+    clearInterval(pingTimer);
+    stopPolling();
+    document.removeEventListener("visibilitychange", wake);
+    window.removeEventListener("online", wake);
+    const ws = socket;
+    socket = null;
+    if (ws && ws.readyState <= WebSocket.OPEN) ws.close(1000, "done");
+    options.onStatus?.(state, version);
+  }
 
   const accept = (snapshot) => {
     if (!snapshot || typeof snapshot.version !== "number") return;
@@ -34,6 +60,11 @@ export function connectLive(options) {
         credentials: "same-origin",
         cache: "no-store",
       });
+      if (ended) return;
+      if (res.status === 404 && options.goneState) {
+        end(options.goneState);
+        return;
+      }
       if (res.status === 200) accept(await res.json());
       if (res.status === 200 || res.status === 304) status(socket ? "online" : "offline");
     } catch {
@@ -42,7 +73,7 @@ export function connectLive(options) {
   }
 
   const startPolling = () => {
-    if (!pollTimer) pollTimer = setInterval(poll, POLL_MS);
+    if (!pollTimer && !ended) pollTimer = setInterval(poll, POLL_MS);
   };
   const stopPolling = () => {
     clearInterval(pollTimer);
@@ -51,6 +82,7 @@ export function connectLive(options) {
 
   function schedule() {
     clearTimeout(retryTimer);
+    if (ended) return;
     const delay = Math.min(MAX_RETRY_MS, 1000 * 2 ** retry) + Math.random() * 1000;
     retry = Math.min(retry + 1, 6);
     retryTimer = setTimeout(open, delay);
@@ -58,7 +90,7 @@ export function connectLive(options) {
 
   function open() {
     clearTimeout(retryTimer);
-    if (socket) return;
+    if (socket || ended) return;
     status("connecting");
     const url = new URL(options.wsPath, location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
@@ -89,23 +121,32 @@ export function connectLive(options) {
         // Not a snapshot. Ignore it.
       }
     });
-    ws.addEventListener("close", () => {
+    ws.addEventListener("close", (event) => {
       clearInterval(pingTimer);
       if (socket === ws) socket = null;
+      const final = FINAL_CLOSE[event.code];
+      if (final) {
+        end(final);
+        return;
+      }
+      if (ended) return;
       status("offline");
+      // A link or tournament that is gone fails the upgrade without a close code: ask once.
+      if (retry === 0) void poll();
       startPolling();
       schedule();
     });
     ws.addEventListener("error", () => ws.close());
   }
 
-  const wake = () => {
+  function wake() {
+    if (ended) return;
     if (document.visibilityState === "visible" && !socket) {
       retry = 0;
       open();
       void poll();
     }
-  };
+  }
   document.addEventListener("visibilitychange", wake);
   window.addEventListener("online", wake);
 

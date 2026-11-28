@@ -183,24 +183,43 @@ function moveButtons(list, i, rerender, name) {
   ];
 }
 
+/**
+ * Drag data types of this page. The type names the list (browsers show only the types, not the
+ * data, during dragover), so an item of another list, dragged text or a file is no drop target.
+ */
+const DRAG_PREFIX = "application/x-turnierly-";
+const listIds = new WeakMap();
+let nextListId = 1;
+function dragType(list) {
+  if (!listIds.has(list)) listIds.set(list, nextListId++);
+  return `${DRAG_PREFIX}list-${listIds.get(list)}`;
+}
+const TEAM_DRAG_TYPE = `${DRAG_PREFIX}team`;
+const carries = (event, type) => [...(event.dataTransfer?.types ?? [])].includes(type);
+
 /** Drag and drop between items of one list, in addition to the buttons. */
 function draggable(node, list, i, rerender) {
+  const type = dragType(list);
   node.setAttribute("draggable", "true");
   node.addEventListener("dragstart", (event) => {
-    event.dataTransfer.setData("text/plain", String(i));
+    event.dataTransfer.setData(type, String(i));
     event.dataTransfer.effectAllowed = "move";
     node.classList.add("dragging");
   });
   node.addEventListener("dragend", () => node.classList.remove("dragging"));
   node.addEventListener("dragover", (event) => {
+    if (!carries(event, type)) return;
     event.preventDefault();
     node.classList.add("drop-target");
   });
   node.addEventListener("dragleave", () => node.classList.remove("drop-target"));
   node.addEventListener("drop", (event) => {
+    node.classList.remove("drop-target");
+    if (!carries(event, type)) return;
     event.preventDefault();
-    const from = Number(event.dataTransfer.getData("text/plain"));
-    if (!Number.isInteger(from) || from === i) return;
+    const raw = event.dataTransfer.getData(type);
+    const from = raw === "" ? Number.NaN : Number(raw);
+    if (!Number.isInteger(from) || from < 0 || from >= list.length || from === i) return;
     const [item] = list.splice(from, 1);
     list.splice(i, 0, item);
     rerender();
@@ -635,7 +654,7 @@ function renderGroups() {
       select,
     );
     node.addEventListener("dragstart", (event) => {
-      event.dataTransfer.setData("text/plain", team.id);
+      event.dataTransfer.setData(TEAM_DRAG_TYPE, team.id);
       node.classList.add("dragging");
     });
     node.addEventListener("dragend", () => node.classList.remove("dragging"));
@@ -650,13 +669,17 @@ function renderGroups() {
       extra,
     );
     zone.addEventListener("dragover", (event) => {
+      if (!carries(event, TEAM_DRAG_TYPE)) return;
       event.preventDefault();
       zone.classList.add("drop-target");
     });
     zone.addEventListener("dragleave", () => zone.classList.remove("drop-target"));
     zone.addEventListener("drop", (event) => {
+      zone.classList.remove("drop-target");
+      if (!carries(event, TEAM_DRAG_TYPE)) return;
       event.preventDefault();
-      assignTo(event.dataTransfer.getData("text/plain"), groupIndex);
+      const teamId = event.dataTransfer.getData(TEAM_DRAG_TYPE);
+      if (teams.some((x) => x.id === teamId)) assignTo(teamId, groupIndex);
     });
     return zone;
   };
@@ -969,18 +992,12 @@ function renderFinals() {
       pauseMinutes: Number(data.get("pauseMinutes")),
       fields: Number(data.get("fields")),
     };
-    // Drop the current later stage first; its plan must not have started.
-    for (const stage of laterStages()) {
-      if (!(await send({ type: "clearStage", stageId: stage.id }, { quiet: true }))) return;
-    }
-    const keep = snap.state.stages.filter((s) => s.id === first.id);
-    if (kind === "none") {
-      if (await send({ type: "setStages", stages: keep })) render();
-      return;
-    }
+    // One command replaces the whole final round: if the room refuses it, the old one stays.
     const groupIds = sourceGroups.map((g) => g.id);
-    if (kind === "followUp") {
-      const stageId = "round2";
+    let round;
+    if (kind === "none") {
+      round = { kind: "none" };
+    } else if (kind === "followUp") {
       const ranks = formText(data, "ranks", "1")
         .split(",")
         .map((x) => Number(x.trim()))
@@ -990,48 +1007,28 @@ function renderFinals() {
         count === 1
           ? [t.finals.roundName]
           : Array.from({ length: count }, (_, i) => `${t.finals.roundName} ${LETTERS[i]}`);
-      const ok =
-        (await send(
-          {
-            type: "setStages",
-            stages: [...keep, { id: stageId, kind: "group", order: first.order + 1, ...timing }],
-          },
-          { quiet: true },
-        )) &&
-        (await send(
-          {
-            type: "setFollowUpGroups",
-            stageId,
-            sourceStageId: first.id,
-            ranks: ranks.length ? ranks : [1],
-            names,
-            ...(count === 1 ? { placesFrom: 1 } : {}),
-          },
-          { quiet: true },
-        )) &&
-        (await send({ type: "generateGroupSchedule", stageId }));
-      if (ok) render();
-      return;
+      round = {
+        kind: "followUp",
+        ...timing,
+        ranks: ranks.length ? ranks : [1],
+        names,
+        ...(count === 1 ? { placesFrom: 1 } : {}),
+      };
+    } else {
+      const bracket =
+        kind === "placement"
+          ? { kind, groupIds: groupIds.slice(0, 2) }
+          : kind === "semifinal"
+            ? {
+                kind,
+                groupIds: groupIds.slice(0, 2),
+                thirdPlace: data.get("thirdPlace") === "on",
+                placementsBelow: data.get("placementsBelow") === "on",
+              }
+            : { kind, groupIds: groupIds.slice(0, 4), thirdPlace: data.get("thirdPlace") === "on" };
+      round = { kind: "bracket", ...timing, bracket };
     }
-    const bracket =
-      kind === "placement"
-        ? { kind, groupIds: groupIds.slice(0, 2) }
-        : kind === "semifinal"
-          ? {
-              kind,
-              groupIds: groupIds.slice(0, 2),
-              thirdPlace: data.get("thirdPlace") === "on",
-              placementsBelow: data.get("placementsBelow") === "on",
-            }
-          : { kind, groupIds: groupIds.slice(0, 4), thirdPlace: data.get("thirdPlace") === "on" };
-    const ok =
-      (await send(
-        {
-          type: "setStages",
-          stages: [...keep, { id: "finals", kind: "bracket", order: first.order + 1, ...timing }],
-        },
-        { quiet: true },
-      )) && (await send({ type: "addBracket", stageId: "finals", bracket }));
+    const ok = await send({ type: "replaceFinalRound", sourceStageId: first.id, round });
     if (ok) render();
   });
   parts.push(form);

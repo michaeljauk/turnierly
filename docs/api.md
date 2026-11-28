@@ -125,8 +125,14 @@ The client formats placeholder labels per language (e.g. "1. Gruppe A", "Sieger 
 
 **Hidden ranking.** With `tournament.hideRanking` (youth tournaments), every public snapshot (this
 route, the WebSocket, the helper state and command answers) carries no ranking: `table.rows` is
-`[]`, `liveTable` and `shootout` are `null`, and `finalRanking.rows` is `[]`. Results stay. The
-admin snapshot keeps everything.
+`[]`, `liveTable` and `shootout` are `null`, and `finalRanking.rows` is `[]`. Results stay.
+
+A hidden ranking does not hide who plays in later rounds. Knockout pairings and the matches of
+groups fed by ranks (follow-up groups) name their teams as soon as they are decided, because the
+plan must tell every team where to play. A pairing that is planned as "1. Gruppe A" against "2.
+Gruppe B" therefore shows who won group A. Results are public anyway, so anyone can work out a
+table from them. The `entrants` of a group fed by ranks list the decided teams by name, then the
+open places. The admin snapshot keeps everything.
 
 ## Organisers
 
@@ -193,9 +199,14 @@ A command answer is
 
 `snapshot` is the new public snapshot. `changed: false` means the command changed nothing (no
 new version). Organiser commands carry `expectedVersion`, the version the organiser saw. If the
-tournament changed since, the answer is `409 versionConflict` with the current `version`. A
-change that `validateTournament` reports as an error is refused with `422 invalidState` and
-`issues`.
+tournament changed since, the answer is `409 versionConflict` with the current `version`. An
+`expectedVersion` above the current version is a conflict as well. For `setScore` and
+`setPenalties` the check is per match: they are refused only if an entry after `expectedVersion`
+changed that match, so an entry on another field is no conflict. An organiser command that can
+change who plays (every command in the table below except `reorderMatches`, `updateDetails`,
+`setVisibility`, `rotateHelperLink` and `revokeHelperLink`) counts as a change to every match.
+Entries that the sender names in `after` (see "Client ids") do not count. A change that
+`validateTournament` reports as an error is refused with `422 invalidState` and `issues`.
 
 | type                    | fields                                                                                     |
 | ----------------------- | ------------------------------------------------------------------------------------------ |
@@ -205,6 +216,7 @@ change that `validateTournament` reports as an error is refused with `422 invali
 | `setGroups`             | `stageId`, `groups`; drops the stage's plan while nothing started                          |
 | `setFollowUpGroups`     | `stageId`, `sourceStageId`, `ranks`, `names`, `placesFrom?`: groups fed by group ranks     |
 | `clearStage`            | `stageId`: removes its groups and matches while none started                               |
+| `replaceFinalRound`     | `sourceStageId`, `round`: replaces every other stage in one write, see below               |
 | `updateDetails`         | `name`, `date`, `venue` (or null), `sponsor` (or null), `hideRanking`                      |
 | `generateGroupSchedule` | `stageId`, `start?`                                                                        |
 | `addBracket`            | `stageId`, `bracket`: `placement` / `semifinal` / `quarterfinal` with `groupIds`, `start?` |
@@ -216,6 +228,17 @@ change that `validateTournament` reports as an error is refused with `422 invali
 | `rotateHelperLink`      | `label`, `replaces?`; answers `data.token` and `data.linkId` once                          |
 | `revokeHelperLink`      | `linkId`                                                                                   |
 
+**Final round.** `replaceFinalRound` removes every stage except `sourceStageId` (none of their
+matches may have started) and plans the new final round, in one write. `round` is one of:
+
+- `{ kind: "none" }`
+- `{ kind: "followUp", matchMinutes, pauseMinutes, fields, ranks, names, placesFrom? }`: stage
+  `round2` with groups fed by the ranks, and its plan
+- `{ kind: "bracket", matchMinutes, pauseMinutes, fields, bracket }`: stage `finals` with the
+  bracket of `addBracket`
+
+If any step is refused, the answer is that step's error and the old final round stays.
+
 Result commands (organisers and helpers):
 
 | type           | fields                                            | notes                                        |
@@ -225,21 +248,53 @@ Result commands (organisers and helpers):
 | `setScore`     | `matchId`, `score`, `expectedVersion`             | correction, also after the end               |
 | `setPenalties` | `matchId`, `penalties` or null, `expectedVersion` | only for a level score                       |
 | `finishMatch`  | `matchId`                                         | a level knockout match needs penalties       |
-| `undo`         | `matchId`, `entryVersion?`                        | reverts the latest result entry of the match |
+| `undo`         | `matchId`, `entryVersion?`, `after?`              | reverts the latest result entry of the match |
 
 **Undo** reverts the newest result entry of the match that no undo reverted yet. `entryVersion`
 is the `version` the answer of that entry reported. If a later entry changed the match since, the
-undo is refused with `409 undoStale`. A helper may undo only entries of its own link: when the
-newest entry came from an organiser or another link, the answer is `409 notYourEntry`. The helper
-page keeps the versions of its own entries per match and sends the newest with each undo.
+undo is refused with `409 undoStale`. Only the later result entries of the match that the sender
+names in `after` (same link or organiser, see "Client ids") do not count: the sender may have no
+version of its own entry, e.g. an entry it discarded after server errors that the room did store.
+A later entry of another phone on the same link counts, because the phone did not name it. An
+`entryVersion` above the current version is refused with `409 versionConflict`. The answer names
+the entry it took back: `data: { "undid": <version of that entry> }`, also in the answer to a
+resend (`duplicate`).
+
+An organiser may undo any entry, also without `entryVersion`. A helper may undo only an entry of
+its own phone: the newest entry must be the one `entryVersion` names, or one whose client id the
+undo names in `after`, and it must come from the same link. Otherwise the answer is
+`409 notYourEntry`, also for a helper undo without `entryVersion` and `after`; an undo on a match
+without entries is `409 nothingToUndo`. The helper page keeps the versions of its own entries per
+match, sends the newest with each undo and disables the undo button when it has none. After a
+lost answer it resends the entry first; the `duplicate` answer gives the entry's version, so the
+undo behind it names that version.
 
 A final result cannot change (`setScore`, `setPenalties`, `undo`) once a match that depends on it
 has started: `409 dependentStarted`.
 
 **Client ids.** Any command may carry `clientId` (8 to 64 letters, digits, `-` or `_`). The room
 stores the ids of the commands it stored. A command with a known id is not run again; the answer
-is `changed: false` with `data: { "duplicate": true }`. A refused command does not take its id.
+is `changed: false` with `data: { "duplicate": true, "version": <version the command got> }`.
+A refused command does not take its id.
 The helper page uses this for its offline queue: a resend after a lost answer counts once.
+
+A command may also carry `after`: at most 100 client ids of the sender's earlier commands of the
+same match. For `setScore`, `setPenalties` and `undo`, a later entry does not count as a conflict
+when it is a result entry of that match and the same link or organiser sent it with a client id
+in `after`. Organiser commands that change who plays always count, also when `after` names them.
+The helper queue
+sends with every entry the client ids of the entries of its match that wait before it, and of the
+entries of its match that the helper discarded (the room may have stored those). So a
+penalty shoot-out entered offline after two goals is not refused because of those goals, but it is
+refused when the organiser corrected the match in the meantime. Two corrections from different
+queues that saw the same version still conflict: the second is refused.
+
+The helper queue tries an entry again without network, on a rate limit, while the tournament does
+not load (`stateInvalid`) and on a server error. After 8 server errors for one entry it stops: the
+entry stays on the page as not sent, with buttons to send it again or discard it. Later entries of
+the same match wait behind it; entries of other matches go on. The queued count, the queued tag
+of a match card and the shown score count only the entries the queue still sends on its own; the
+entries it gave up on and the entries behind them are listed in the not-sent block.
 
 ## Helpers
 

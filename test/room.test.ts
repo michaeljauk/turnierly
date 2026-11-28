@@ -209,19 +209,24 @@ describe("result entry", () => {
     const { cookie } = await signInAs();
     const { token } = await setUpCup(cookie, "cup-undo");
     const matchId = "A-r1-1";
-    await helperCommand(token, { type: "startMatch", matchId });
-    await helperCommand(token, { type: "goal", matchId, side: "home", delta: 1 });
-    await helperCommand(token, { type: "goal", matchId, side: "away", delta: 1 });
-    await helperCommand(token, { type: "finishMatch", matchId });
+    // A helper undo names its entry by the version the entry's answer reported.
+    const entry = async (body: Record<string, unknown>) =>
+      (await json<{ version: number }>(await helperCommand(token, body))).version;
+    const start = await entry({ type: "startMatch", matchId });
+    const home = await entry({ type: "goal", matchId, side: "home", delta: 1 });
+    const away = await entry({ type: "goal", matchId, side: "away", delta: 1 });
+    const finish = await entry({ type: "finishMatch", matchId });
+    const undo = (entryVersion: number) =>
+      helperCommand(token, { type: "undo", matchId, entryVersion });
     const score = async () =>
       (await adminState(cookie, "cup-undo")).matches.find((m) => m.id === matchId);
 
-    expect((await helperCommand(token, { type: "undo", matchId })).status).toBe(200);
+    expect((await undo(finish)).status).toBe(200);
     expect(await score()).toMatchObject({ status: "live", score: { home: 1, away: 1 } });
-    await helperCommand(token, { type: "undo", matchId });
+    await undo(away);
     expect(await score()).toMatchObject({ status: "live", score: { home: 1, away: 0 } });
-    await helperCommand(token, { type: "undo", matchId });
-    await helperCommand(token, { type: "undo", matchId });
+    await undo(home);
+    await undo(start);
     expect(await score()).toMatchObject({ status: "scheduled", score: null });
     const none = await helperCommand(token, { type: "undo", matchId });
     expect(none.status).toBe(409);

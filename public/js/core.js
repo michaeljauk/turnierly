@@ -218,12 +218,13 @@ export function showConnection(state, snapshot) {
   const node = slot("connection");
   if (!node) return;
   node.dataset.state = state;
-  const label =
-    state === "online"
-      ? t.common.online
-      : state === "offline"
-        ? t.common.offline
-        : t.common.connecting;
+  const labels = {
+    online: t.common.online,
+    offline: t.common.offline,
+    linkRevoked: t.common.linkGone,
+    notPublic: t.common.notPublic,
+  };
+  const label = labels[state] ?? t.common.connecting;
   if (snapshot?.version !== undefined) node.dataset.version = String(snapshot.version);
   const time = changeTime(snapshot?.updatedAt, snapshot?.tournament?.timezone);
   node.textContent = time ? `${label} · ${fmt(t.common.asOfLabel, { time })}` : label;

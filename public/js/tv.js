@@ -79,6 +79,7 @@ void keepAwake();
 connectLive({
   wsPath: `/api/v1/tournaments/${slug}/ws`,
   pollPath: `/api/v1/tournaments/${slug}`,
+  goneState: "notPublic",
   version: snapshot?.version ?? -1,
   onSnapshot: (next) => {
     snapshot = next;

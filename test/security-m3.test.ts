@@ -170,7 +170,7 @@ describe("undo ownership", () => {
     const stale = await helperCommand(token, { type: "undo", matchId, entryVersion: mine.version });
     expect(stale.status).toBe(409);
     expect((await json(stale)).code).toBe("undoStale");
-    // Without a version the newest entry is meant, and it is not mine.
+    // Without a version the undo names no entry of this phone: refused.
     const foreign = await helperCommand(token, { type: "undo", matchId });
     expect((await json(foreign)).code).toBe("notYourEntry");
     // The organiser may undo any entry.

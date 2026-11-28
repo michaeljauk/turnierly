@@ -7,6 +7,7 @@ import { tournamentStateSchema, tournamentStateShape } from "./core/schema";
 import type { TournamentState } from "./core/types";
 import { validateTournament } from "./core/validate";
 import {
+  afterSchema,
   type Applied,
   applyAdminCommand,
   applyResultCommand,
@@ -16,6 +17,7 @@ import {
   CommandError,
   commandSchema,
   type MatchResult,
+  PARTICIPANT_COMMANDS,
   RESULT_COMMANDS,
   settingsInputSchema,
   UNDOABLE,
@@ -84,6 +86,29 @@ function clientIdOf(raw: unknown): string | undefined {
   const parsed = clientIdSchema.safeParse(raw.clientId);
   return parsed.success ? parsed.data : undefined;
 }
+
+/**
+ * The `after` list of a raw command: client ids of the sender's earlier entries of the same
+ * match. Undefined without the field, null when the field is invalid.
+ */
+function afterOf(raw: unknown): readonly string[] | undefined | null {
+  if (typeof raw !== "object" || raw === null || !("after" in raw)) return undefined;
+  const parsed = afterSchema.safeParse(raw.after);
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * Entries of the sender that a version check leaves out: entries of the match itself, by the
+ * same actor, whose client id the sender names in `after` (the earlier entries of its queue).
+ * A link can be open on several phones, so the actor alone does not prove that an entry is the
+ * sender's own.
+ */
+interface OwnEntries {
+  actor: Actor;
+  clientIds: readonly string[];
+}
+
+const actorId = (actor: Actor): string => (actor.kind === "admin" ? actor.userId : actor.linkId);
 
 interface CommitExtra {
   undoes?: number;
@@ -318,6 +343,10 @@ export class TournamentRoom extends DurableObject<Env> {
       return failure(400, "badRequest", "clientId: 8 to 64 letters, digits, - or _");
     }
     const clientId = clientIdOf(raw);
+    const after = afterOf(raw);
+    if (after === null) {
+      return failure(400, "badRequest", "after: at most 100 client ids");
+    }
     if (actor.kind === "helper") {
       const link = this.doc.meta.helperLinks.find((l) => l.id === actor.linkId);
       if (!link || link.revokedAt !== null) {
@@ -327,9 +356,16 @@ export class TournamentRoom extends DurableObject<Env> {
         return failure(403, "forbidden", "a helper link only enters results");
       }
     }
-    // A resend of a stored command: answer without running it again.
-    if (clientId !== undefined && this.knownClientId(clientId)) {
-      return this.answer(false, [], { duplicate: true });
+    // A resend of a stored command: answer without running it again, with the version the
+    // command got, so the client can name that entry in a later undo.
+    const stored = clientId === undefined ? undefined : this.clientCommandVersion(clientId);
+    if (stored !== undefined) {
+      const undid = cmd.type === "undo" ? this.undoneBy(stored) : undefined;
+      return this.answer(false, [], {
+        duplicate: true,
+        version: stored,
+        ...(undid === undefined ? {} : { undid }),
+      });
     }
     // With a broken stored state only organiser commands that rebuild the state may run.
     if (this.broken && (RESULT_COMMANDS.has(cmd.type) || EXTERNAL.has(cmd.type))) {
@@ -340,30 +376,103 @@ export class TournamentRoom extends DurableObject<Env> {
     if (EXTERNAL.has(cmd.type)) {
       return this.ctx.blockConcurrencyWhile(() => this.runExternal(actor, cmd, clientId));
     }
-    return this.run(actor, cmd, clientId);
+    return this.run(actor, cmd, clientId, after);
   }
 
-  private knownClientId(clientId: string): boolean {
-    return (
-      this.sql.exec("SELECT 1 FROM client_commands WHERE client_id = ?", clientId).toArray()
-        .length > 0
-    );
+  /** The version of the entry that the undo stored at `version` took back. */
+  private undoneBy(version: number): number | undefined {
+    return this.sql
+      .exec<{ version: number }>(
+        `SELECT t.version FROM events e JOIN events t ON t.seq = e.undoes
+         WHERE e.version = ? AND e.type = 'undo'`,
+        version,
+      )
+      .toArray()[0]?.version;
   }
 
-  private versionConflict(cmd: Command): RoomResponse | undefined {
+  /** The version a stored command with this client id got, if the room knows the id. */
+  private clientCommandVersion(clientId: string): number | undefined {
+    return this.sql
+      .exec<{ version: number }>(
+        "SELECT version FROM client_commands WHERE client_id = ?",
+        clientId,
+      )
+      .toArray()[0]?.version;
+  }
+
+  /**
+   * Organiser commands need the current version. Absolute result corrections (setScore,
+   * setPenalties) need only their match unchanged since the version the sender saw: an entry on
+   * another match, e.g. a helper on another field, is no conflict. The sender's own earlier
+   * entries that it names in `after` do not count either. A version the room has not reached is
+   * always a conflict.
+   */
+  private versionConflict(
+    cmd: Command,
+    actor: Actor,
+    after: readonly string[] = [],
+  ): RoomResponse | undefined {
     const doc = this.doc as Doc;
-    if ("expectedVersion" in cmd && cmd.expectedVersion !== doc.version) {
-      return failure(409, "versionConflict", "the tournament changed in the meantime", {
-        version: doc.version,
-      });
+    if (!("expectedVersion" in cmd)) return undefined;
+    const stale =
+      cmd.expectedVersion > doc.version ||
+      (cmd.type === "setScore" || cmd.type === "setPenalties"
+        ? this.matchChangedSince(cmd.matchId, cmd.expectedVersion, { actor, clientIds: after })
+        : cmd.expectedVersion !== doc.version);
+    if (!stale) return undefined;
+    return failure(409, "versionConflict", "the tournament changed in the meantime", {
+      version: doc.version,
+    });
+  }
+
+  /**
+   * True when an entry after `version` changed the match: an entry on the match itself, or an
+   * organiser command that can change who plays it (`PARTICIPANT_COMMANDS`). Entries in `own`
+   * do not count, and only result entries of the match itself can be in `own`.
+   */
+  private matchChangedSince(matchId: string, version: number, own?: OwnEntries): boolean {
+    const types = [...PARTICIPANT_COMMANDS];
+    const rows = this.sql.exec<{
+      type: string;
+      subject: string | null;
+      actor_kind: string;
+      actor_id: string;
+      client_id: string | null;
+    }>(
+      `SELECT e.type, e.subject, e.actor_kind, e.actor_id, c.client_id FROM events e
+       LEFT JOIN client_commands c ON c.version = e.version
+       WHERE e.version > ? AND (e.subject = ? OR e.type IN (${types.map(() => "?").join(", ")}))
+       ORDER BY e.seq`,
+      version,
+      matchId,
+      ...types,
+    );
+    const ownIds = new Set(own?.clientIds ?? []);
+    for (const row of rows) {
+      // An entry without a remembered client id (none sent, or older than the window) is not
+      // provably the sender's queue entry.
+      const excused =
+        own !== undefined &&
+        row.subject === matchId &&
+        RESULT_COMMANDS.has(row.type) &&
+        row.actor_kind === own.actor.kind &&
+        row.actor_id === actorId(own.actor) &&
+        row.client_id !== null &&
+        ownIds.has(row.client_id);
+      if (!excused) return true;
     }
-    return undefined;
+    return false;
   }
 
   /** Synchronous commands: read, apply, validate and store without an await in between. */
-  private run(actor: Actor, cmd: Command, clientId?: string): RoomResponse {
+  private run(
+    actor: Actor,
+    cmd: Command,
+    clientId?: string,
+    after?: readonly string[],
+  ): RoomResponse {
     const doc = this.doc as Doc;
-    const conflict = this.versionConflict(cmd);
+    const conflict = this.versionConflict(cmd, actor, after);
     if (conflict) return conflict;
     try {
       let applied: Applied;
@@ -387,24 +496,49 @@ export class TournamentRoom extends DurableObject<Env> {
           break;
         }
         case "undo": {
+          // A version the room has not reached names no entry: refused like a future
+          // expectedVersion.
+          if (cmd.entryVersion !== undefined && cmd.entryVersion > doc.version) {
+            return failure(409, "versionConflict", "the tournament changed in the meantime", {
+              version: doc.version,
+            });
+          }
           const target = this.undoTarget(cmd.matchId);
-          if (target && cmd.entryVersion !== undefined && target.version !== cmd.entryVersion) {
+          // The sender names the newest entry it knows. Later entries of the match that it
+          // names in `after` (its own entries it has no version of, e.g. a goal it discarded
+          // after server errors that the room did store) do not make that stale; any other
+          // later entry does, also one of another phone on the same link.
+          if (
+            target &&
+            cmd.entryVersion !== undefined &&
+            target.version !== cmd.entryVersion &&
+            this.matchChangedSince(cmd.matchId, cmd.entryVersion, {
+              actor,
+              clientIds: after ?? [],
+            })
+          ) {
             return failure(409, "undoStale", "a later entry changed the match since", {
               version: doc.version,
             });
           }
-          // A helper takes back only what its own link entered, never an organiser's correction
-          // or another helper's entry.
-          if (
-            target &&
-            actor.kind === "helper" &&
-            !(target.actor.kind === "helper" && target.actor.linkId === actor.linkId)
-          ) {
-            return failure(409, "notYourEntry", "the latest entry of this match is not yours", {
-              version: doc.version,
-            });
+          // A helper takes back only an entry of its own phone: the target must be the entry
+          // that `entryVersion` names, or an entry whose client id the undo names in `after`.
+          // So an undo without a target, or one that names another entry, never takes back an
+          // organiser's correction, another link's entry or another phone's entry on this link.
+          if (target && actor.kind === "helper") {
+            const sameLink = target.actor.kind === "helper" && target.actor.linkId === actor.linkId;
+            const named =
+              target.version === cmd.entryVersion ||
+              (target.clientId !== null && (after ?? []).includes(target.clientId));
+            if (!sameLink || !named) {
+              return failure(409, "notYourEntry", "the latest entry of this match is not yours", {
+                version: doc.version,
+              });
+            }
           }
           applied = applyUndo(state, cmd.matchId, target);
+          // `undid` tells the sender which of its entries is gone, so it can forget that one.
+          if (target) applied = { ...applied, data: { undid: target.version } };
           undoes = target?.seq;
           break;
         }
@@ -455,7 +589,7 @@ export class TournamentRoom extends DurableObject<Env> {
   /** Commands that also write D1. The caller closed the room's input, so nothing interleaves. */
   private async runExternal(actor: Actor, cmd: Command, clientId?: string): Promise<RoomResponse> {
     const doc = this.doc as Doc;
-    const conflict = this.versionConflict(cmd);
+    const conflict = this.versionConflict(cmd, actor);
     if (conflict) return conflict;
     const extra: CommitExtra = clientId === undefined ? {} : { clientId };
     const meta = doc.meta;
@@ -596,10 +730,15 @@ export class TournamentRoom extends DurableObject<Env> {
   }
 
   /** The newest result event of a match that no undo reverted yet. */
-  private undoTarget(
-    matchId: string,
-  ):
-    | { seq: number; version: number; actor: Actor; before: MatchResult; after: MatchResult }
+  private undoTarget(matchId: string):
+    | {
+        seq: number;
+        version: number;
+        actor: Actor;
+        clientId: string | null;
+        before: MatchResult;
+        after: MatchResult;
+      }
     | undefined {
     const types = [...UNDOABLE];
     const row = this.sql
@@ -608,13 +747,15 @@ export class TournamentRoom extends DurableObject<Env> {
         version: number;
         actor_kind: Actor["kind"];
         actor_id: string;
+        client_id: string | null;
         before: string;
         after: string;
       }>(
-        `SELECT seq, version, actor_kind, actor_id, before, after FROM events
-         WHERE subject = ? AND type IN (${types.map(() => "?").join(", ")})
-           AND seq NOT IN (SELECT undoes FROM events WHERE undoes IS NOT NULL)
-         ORDER BY seq DESC LIMIT 1`,
+        `SELECT e.seq, e.version, e.actor_kind, e.actor_id, c.client_id, e.before, e.after
+         FROM events e LEFT JOIN client_commands c ON c.version = e.version
+         WHERE e.subject = ? AND e.type IN (${types.map(() => "?").join(", ")})
+           AND e.seq NOT IN (SELECT undoes FROM events WHERE undoes IS NOT NULL)
+         ORDER BY e.seq DESC LIMIT 1`,
         matchId,
         ...types,
       )
@@ -627,6 +768,7 @@ export class TournamentRoom extends DurableObject<Env> {
         row.actor_kind === "admin"
           ? { kind: "admin", userId: row.actor_id }
           : { kind: "helper", linkId: row.actor_id },
+      clientId: row.client_id,
       before: JSON.parse(row.before) as MatchResult,
       after: JSON.parse(row.after) as MatchResult,
     };

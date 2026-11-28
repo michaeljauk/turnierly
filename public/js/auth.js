@@ -2,6 +2,7 @@
 // (base64url fields); the browser answers with the credential as JSON.
 
 import { api, errorText, formText, t, withLang } from "./core.js";
+import { safeNextPath } from "./policy.js";
 
 const fromB64 = (value) => {
   const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
@@ -66,7 +67,7 @@ function credentialJson(credential) {
 /** Where to go after a login: the `next` path of this site, or the tournament list. */
 function nextPath() {
   const next = new URLSearchParams(location.search).get("next");
-  return next && next.startsWith("/") && !next.startsWith("//") ? next : withLang("/admin");
+  return safeNextPath(next, location.origin) ?? withLang("/admin");
 }
 
 async function run(form, steps) {

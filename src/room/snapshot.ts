@@ -183,15 +183,37 @@ export function buildPublicSnapshot(
   evaluation: Evaluation = evaluateTournament(state),
 ): PublicSnapshot {
   const full = buildFullSnapshot(meta, state, version, updatedAt, evaluation);
-  return full.tournament.hideRanking ? withoutRanking(full) : full;
+  if (!full.tournament.hideRanking) return full;
+  const rankFed = new Set(
+    state.groups.filter((g) => g.entrants.some((e) => e.kind !== "team")).map((g) => g.id),
+  );
+  return withoutRanking(full, rankFed);
 }
 
-/** Removes table rows, live tables, shoot-out orders and final ranking rows. */
-export function withoutRanking(snapshot: PublicSnapshot): PublicSnapshot {
+/**
+ * Removes table rows, live tables, shoot-out orders and final ranking rows. Groups whose
+ * entrants come from ranks (`rankFed`) list their decided teams by name, before the open
+ * places: in plan order they would read 1A, 1B, 2A, 2B and show every rank.
+ */
+export function withoutRanking(
+  snapshot: PublicSnapshot,
+  rankFed: ReadonlySet<string> = new Set(),
+): PublicSnapshot {
+  const names = new Map(snapshot.teams.map((t) => [t.id, t.name]));
+  const byName = (a: string, b: string): number =>
+    (names.get(a) ?? a).localeCompare(names.get(b) ?? b, "de") || a.localeCompare(b);
+  const entrants = (list: SnapshotParticipant[]): SnapshotParticipant[] => {
+    const teams = list
+      .flatMap((p) => (p.kind === "team" ? [p.teamId] : []))
+      .sort(byName)
+      .map((teamId): SnapshotParticipant => ({ kind: "team", teamId }));
+    return [...teams, ...list.filter((p) => p.kind !== "team")];
+  };
   return {
     ...snapshot,
     groups: snapshot.groups.map((g) => ({
       ...g,
+      entrants: rankFed.has(g.id) ? entrants(g.entrants) : g.entrants,
       table: { complete: g.table.complete, rows: [] },
       liveTable: null,
       shootout: null,

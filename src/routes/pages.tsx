@@ -11,7 +11,6 @@ import {
   type PageContext,
   pageContext,
   renderPage,
-  scriptJson,
 } from "../pages/layout";
 
 /**
@@ -330,7 +329,7 @@ pages.get("/admin/t/:slug", async (c) => {
       title={row.name}
       script="admin.js"
       data={{
-        "turnierly-snapshot": scriptJson(snapshot.body),
+        "turnierly-snapshot": snapshot.body,
         "turnierly-page": JSON.stringify({ slug: c.req.param("slug"), role: user.role }),
       }}
       langSwitch
@@ -394,7 +393,7 @@ pages.get("/h/:token", async (c) => {
       title={t.title}
       bodyClass="helper"
       script="helper.js"
-      data={{ "turnierly-snapshot": scriptJson(snapshot.body) }}
+      data={{ "turnierly-snapshot": snapshot.body }}
       langSwitch
       path={pathOf(c)}
     >
@@ -418,6 +417,7 @@ pages.get("/h/:token", async (c) => {
         </label>
         <div class="notice" data-slot="notice" role="alert" hidden />
         <p class="queue" data-slot="queue" role="status" aria-live="polite" hidden />
+        <div class="stuck" data-slot="stuck" role="alert" hidden />
         <div data-slot="matches">
           <p class="muted">{ctx.t.common.loading}</p>
         </div>
@@ -484,7 +484,7 @@ pages.get("/t/:slug", async (c) => {
       title={row.name}
       bodyClass="plan"
       script="public.js"
-      data={{ "turnierly-snapshot": scriptJson(snapshot.body) }}
+      data={{ "turnierly-snapshot": snapshot.body }}
       langSwitch
       path={pathOf(c)}
     >
@@ -575,7 +575,7 @@ pages.get("/t/:slug/tv", async (c) => {
       bodyClass={`tv ${full ? "tv-full" : "tv-split"}`}
       styles={["/css/tv.css"]}
       script="tv.js"
-      data={{ "turnierly-snapshot": scriptJson(snapshot.body) }}
+      data={{ "turnierly-snapshot": snapshot.body }}
     >
       <main id="main" class="tv-screen">
         <TournamentHeader ctx={ctx} row={row} />
@@ -622,7 +622,7 @@ pages.get("/t/:slug/print", async (c) => {
       bodyClass="print"
       styles={["/css/print.css"]}
       script="print.js"
-      data={{ "turnierly-snapshot": scriptJson(snapshot.body) }}
+      data={{ "turnierly-snapshot": snapshot.body }}
     >
       <main id="main" class="print-page">
         <p class="screen-only">
@@ -660,6 +660,8 @@ pages.get("/t/:slug/embed", async (c) => {
   const { row, snapshot } = found;
   const requested = c.req.query("view");
   const view = EMBED_VIEWS.find((v) => v === requested) ?? "matches";
+  // Free text from the URL. `Document` escapes the data block; embed.js uses the value only if
+  // it is a group id of the snapshot.
   const group = (c.req.query("group") ?? "").slice(0, 64);
   const hidden = snapshot.hideRanking === true;
   return renderPage(
@@ -670,7 +672,7 @@ pages.get("/t/:slug/embed", async (c) => {
       bodyClass={`embed embed-${view}`}
       script="embed.js"
       data={{
-        "turnierly-snapshot": scriptJson(snapshot.body),
+        "turnierly-snapshot": snapshot.body,
         "turnierly-page": JSON.stringify({ view, group }),
       }}
     >

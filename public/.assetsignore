@@ -1,0 +1,2 @@
+# Type declarations for tests; the browser does not load them.
+*.d.ts

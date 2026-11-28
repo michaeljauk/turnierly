@@ -185,7 +185,7 @@ describe("client ids", () => {
     expect(first.changed).toBe(true);
     const again = await json<Answer>(await helperCommand(token, goal));
     expect(again).toMatchObject({ ok: true, changed: false, version: first.version });
-    expect(again.data).toEqual({ duplicate: true });
+    expect(again.data).toEqual({ duplicate: true, version: first.version });
     const other = await json<Answer>(
       await helperCommand(token, { ...goal, clientId: "queued-0002" }),
     );
