@@ -1,0 +1,350 @@
+import { refKey, sourceMatchId } from "./refs";
+import { addMinutes, toMinutes } from "./time";
+import type { Group, LocalDateTime, Match, ParticipantRef, Stage } from "./types";
+
+/** A match before it has a slot, a field, a time and a number. */
+export interface MatchSpec {
+  id: string;
+  stageId: string;
+  groupId?: string;
+  round: number;
+  home: ParticipantRef;
+  away: ParticipantRef;
+  decides?: { winner: number; loser: number };
+}
+
+export interface ScheduleOptions {
+  start: LocalDateTime;
+  /** Display number of the first match. Continue the numbering across stages. */
+  firstNumber?: number;
+}
+
+/**
+ * Round robin by the circle method. With an odd count one entrant rests each round (seed 1
+ * in the first round); otherwise the first round pairs seed 1 with the last seed. `double` adds a second leg with home and away swapped.
+ */
+export function roundRobin<T>(
+  entrants: readonly T[],
+  options: { double?: boolean } = {},
+): [T, T][][] {
+  const slots: (T | null)[] = [...entrants];
+  if (slots.length < 2) return [];
+  if (slots.length % 2 === 1) slots.push(null);
+  const n = slots.length;
+  const rounds: [T, T][][] = [];
+  for (let r = 0; r < n - 1; r++) {
+    const pairs: [T, T][] = [];
+    for (let i = 0; i < n / 2; i++) {
+      const a = slots[i] ?? null;
+      const b = slots[n - 1 - i] ?? null;
+      if (a === null || b === null) continue;
+      // Every entrant passes each position once. The upper row is home; the fixed entrant
+      // alternates. So home and away differ by at most one per entrant.
+      const swap = i === 0 && r % 2 === 1;
+      pairs.push(swap ? [b, a] : [a, b]);
+    }
+    rounds.push(pairs);
+    // Keep slot 0 fixed and rotate the others clockwise.
+    const last = slots.pop() as T | null;
+    slots.splice(1, 0, last);
+  }
+  if (options.double) {
+    const second = rounds.map((pairs) => pairs.map(([a, b]): [T, T] => [b, a]));
+    rounds.push(...second);
+  }
+  return rounds;
+}
+
+/**
+ * Round robin specs for every group of a stage, two legs when `stage.legs` is 2. Ids are
+ * stable: `<groupId>-r<round>-<index>`.
+ */
+export function groupStageSpecs(stage: Stage, groups: readonly Group[]): MatchSpec[] {
+  const specs: MatchSpec[] = [];
+  for (const group of groups) {
+    if (group.stageId !== stage.id) continue;
+    roundRobin(group.entrants, { double: stage.legs === 2 }).forEach((pairs, r) => {
+      pairs.forEach(([home, away], i) => {
+        specs.push({
+          id: `${group.id}-r${r + 1}-${i + 1}`,
+          stageId: stage.id,
+          groupId: group.id,
+          round: r + 1,
+          home,
+          away,
+        });
+      });
+    });
+  }
+  return specs;
+}
+
+interface Placed {
+  spec: MatchSpec;
+  slot: number;
+  field: number;
+}
+
+/**
+ * Packs specs into time slots over the stage's fields. Hard rules: a participant plays at most
+ * once per slot, and a winner or loser ref plays only after its source match. Soft rules, in
+ * this order: no back-to-back matches, groups take turns, rounds stay in order, the longest
+ * waiting participants play first. Ties fall back to the input order, so the output is
+ * deterministic.
+ */
+export function packSlots(specs: readonly MatchSpec[], fields: number): Placed[] {
+  if (fields < 1) throw new RangeError("a stage needs at least one field");
+  const byId = new Map(specs.map((s) => [s.id, s]));
+  const groupOrder = [...new Set(specs.map((s) => s.groupId ?? s.stageId))];
+  const groupIndex = new Map(groupOrder.map((g, i) => [g, i]));
+
+  // Rest keys include the participants a winner or loser ref can stand for.
+  const restKeysMemo = new Map<string, Set<string>>();
+  const restKeys = (spec: MatchSpec): Set<string> => {
+    const cached = restKeysMemo.get(spec.id);
+    if (cached) return cached;
+    const keys = new Set<string>();
+    restKeysMemo.set(spec.id, keys);
+    for (const ref of [spec.home, spec.away]) {
+      const source = sourceMatchId(ref);
+      const sourceSpec = source === undefined ? undefined : byId.get(source);
+      if (sourceSpec) for (const k of restKeys(sourceSpec)) keys.add(k);
+      else keys.add(refKey(ref));
+    }
+    return keys;
+  };
+
+  const remaining = specs.map((spec, seq) => ({ spec, seq }));
+  const placed: Placed[] = [];
+  const slotOf = new Map<string, number>();
+  const lastSlot = new Map<string, number>();
+  let pointer = 0;
+
+  for (let slot = 0; remaining.length > 0; slot++) {
+    const used = new Set<string>();
+    const inSlot: MatchSpec[] = [];
+    const minRound = new Map<string, number>();
+    for (const { spec } of remaining) {
+      const g = spec.groupId ?? spec.stageId;
+      minRound.set(g, Math.min(minRound.get(g) ?? Infinity, spec.round));
+    }
+
+    for (let field = 1; field <= fields; field++) {
+      let best: { index: number; key: number[] } | undefined;
+      remaining.forEach(({ spec, seq }, index) => {
+        const keys = [refKey(spec.home), refKey(spec.away)];
+        if (keys.some((k) => used.has(k))) return;
+        const ready = [spec.home, spec.away].every((ref) => {
+          const source = sourceMatchId(ref);
+          if (source === undefined || !byId.has(source)) return true;
+          const s = slotOf.get(source);
+          return s !== undefined && s < slot;
+        });
+        if (!ready) return;
+        const g = spec.groupId ?? spec.stageId;
+        const rk = [...restKeys(spec)];
+        const backToBack = rk.filter((k) => lastSlot.get(k) === slot - 1).length;
+        const turn =
+          ((((groupIndex.get(g) ?? 0) - pointer) % groupOrder.length) + groupOrder.length) %
+          groupOrder.length;
+        const lateness = spec.round - (minRound.get(g) ?? spec.round);
+        const minWait = Math.min(...rk.map((k) => slot - (lastSlot.get(k) ?? -1_000_000)));
+        const key = [backToBack, turn, lateness, -minWait, seq];
+        if (!best || compareKeys(key, best.key) < 0) best = { index, key };
+      });
+      if (!best) break;
+      const [{ spec }] = remaining.splice(best.index, 1) as [{ spec: MatchSpec; seq: number }];
+      used.add(refKey(spec.home));
+      used.add(refKey(spec.away));
+      inSlot.push(spec);
+      placed.push({ spec, slot, field });
+      slotOf.set(spec.id, slot);
+      pointer = ((groupIndex.get(spec.groupId ?? spec.stageId) ?? 0) + 1) % groupOrder.length;
+    }
+
+    if (inSlot.length === 0) {
+      // Only possible with a dependency cycle or a source that never gets a slot.
+      throw new Error(`cannot schedule: ${remaining.map((r) => r.spec.id).join(", ")}`);
+    }
+    for (const spec of inSlot) for (const k of restKeys(spec)) lastSlot.set(k, slot);
+  }
+  return placed;
+}
+
+function compareKeys(a: number[], b: number[]): number {
+  for (let i = 0; i < a.length; i++) {
+    const d = (a[i] ?? 0) - (b[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
+function slotTime(stage: Stage, start: LocalDateTime, slot: number): LocalDateTime {
+  return addMinutes(start, slot * (stage.matchMinutes + stage.pauseMinutes));
+}
+
+/** Turns packed specs into matches with field, time and a running number in play order. */
+export function scheduleSpecs(
+  stage: Stage,
+  specs: readonly MatchSpec[],
+  options: ScheduleOptions,
+): Match[] {
+  const first = options.firstNumber ?? 1;
+  return packSlots(specs, stage.fields).map(({ spec, slot, field }, i) => ({
+    id: spec.id,
+    number: first + i,
+    stageId: spec.stageId,
+    ...(spec.groupId === undefined ? {} : { groupId: spec.groupId }),
+    field,
+    round: spec.round,
+    scheduledAt: slotTime(stage, options.start, slot),
+    home: spec.home,
+    away: spec.away,
+    score: null,
+    penalties: null,
+    status: "scheduled",
+    ...(spec.decides === undefined ? {} : { decides: spec.decides }),
+  }));
+}
+
+/** Full plan of a group stage: round robin per group, interleaved over the fields. */
+export function scheduleGroupStage(
+  stage: Stage,
+  groups: readonly Group[],
+  options: ScheduleOptions,
+): Match[] {
+  return scheduleSpecs(stage, groupStageSpecs(stage, groups), options);
+}
+
+export interface Conflict {
+  /**
+   * - participantOverlap: one participant (team or source) in two matches at the same time.
+   * - fieldOverlap: two matches on one field at the same time, also across stages.
+   * - sourceNotFinished: a match starts before its source ends (the feeding match, the last
+   *   match of the feeding group, or the last match of the stage for best-of refs).
+   * - sourceUnchecked: the source is outside the matches given, so its end is unknown. Pass
+   *   the whole tournament as context to check it.
+   */
+  kind: "participantOverlap" | "fieldOverlap" | "sourceNotFinished" | "sourceUnchecked";
+  matchId: string;
+  /** The other match, or the ref key for a source. */
+  detail: string;
+}
+
+interface Timed {
+  match: Match;
+  start: number;
+  end: number;
+}
+
+/**
+ * Tournament-wide schedule check over every match, every ref kind and every field. A source
+ * must end before the match that uses it starts. Two matches overlap when their time spans
+ * (start to start + match minutes of their stage) intersect.
+ */
+export function scheduleConflicts(context: {
+  stages: readonly Stage[];
+  matches: readonly Match[];
+}): Conflict[] {
+  const minutesOf = new Map(context.stages.map((s) => [s.id, s.matchMinutes]));
+  const timed: Timed[] = context.matches.map((m) => {
+    const start = toMinutes(m.scheduledAt);
+    return { match: m, start, end: start + (minutesOf.get(m.stageId) ?? 0) };
+  });
+  const byId = new Map(timed.map((t) => [t.match.id, t]));
+  const lastEnd = (pick: (m: Match) => boolean): number | undefined => {
+    const ends = timed.filter((t) => pick(t.match)).map((t) => t.end);
+    return ends.length === 0 ? undefined : Math.max(...ends);
+  };
+  const sourceEnd = (ref: ParticipantRef): number | undefined => {
+    switch (ref.kind) {
+      case "team":
+        return undefined;
+      case "matchWinner":
+      case "matchLoser":
+        return byId.get(ref.matchId)?.end;
+      case "groupRank":
+        return lastEnd((m) => m.groupId === ref.groupId);
+      case "bestOfRank":
+        return lastEnd((m) => m.stageId === ref.stageId);
+    }
+  };
+
+  const conflicts: Conflict[] = [];
+  const sorted = [...timed].sort((a, b) => a.start - b.start || a.match.number - b.match.number);
+  for (let i = 0; i < sorted.length; i++) {
+    const a = sorted[i] as Timed;
+    for (const ref of [a.match.home, a.match.away]) {
+      const end = sourceEnd(ref);
+      if (end !== undefined && end > a.start) {
+        conflicts.push({ kind: "sourceNotFinished", matchId: a.match.id, detail: refKey(ref) });
+      }
+    }
+    const keysA = [refKey(a.match.home), refKey(a.match.away)];
+    for (let j = i + 1; j < sorted.length; j++) {
+      const b = sorted[j] as Timed;
+      if (b.start >= a.end) break;
+      if (b.match.field === a.match.field) {
+        conflicts.push({ kind: "fieldOverlap", matchId: b.match.id, detail: a.match.id });
+      }
+      const keysB = [refKey(b.match.home), refKey(b.match.away)];
+      if (keysB.some((k) => keysA.includes(k))) {
+        conflicts.push({ kind: "participantOverlap", matchId: b.match.id, detail: a.match.id });
+      }
+    }
+  }
+  return conflicts;
+}
+
+/**
+ * Recomputes times after a manual reorder. The array order is the new play order: matches fill
+ * fields 1..F of a slot, then the next slot starts. Numbers stay as they are, because helpers
+ * and printed plans refer to them. Rule breaks are reported, not repaired.
+ *
+ * With `context` (all stages and matches of the tournament), the check runs tournament-wide:
+ * the feeding group stage, other stages on the same fields. Without it, sources outside
+ * `ordered` cannot be checked and come back as `sourceUnchecked`.
+ */
+export function retime(
+  stage: Stage,
+  ordered: readonly Match[],
+  start: LocalDateTime,
+  context?: { stages: readonly Stage[]; matches: readonly Match[] },
+): { matches: Match[]; conflicts: Conflict[] } {
+  const matches = ordered.map((m, i) => ({
+    ...m,
+    field: (i % stage.fields) + 1,
+    scheduledAt: slotTime(stage, start, Math.floor(i / stage.fields)),
+  }));
+  const ids = new Set(matches.map((m) => m.id));
+  if (context) {
+    const merged = [...context.matches.filter((m) => !ids.has(m.id)), ...matches];
+    const stages = context.stages.some((s) => s.id === stage.id)
+      ? context.stages
+      : [...context.stages, stage];
+    const conflicts = scheduleConflicts({ stages, matches: merged }).filter(
+      (c) => ids.has(c.matchId) || ids.has(c.detail),
+    );
+    return { matches, conflicts };
+  }
+  const conflicts = scheduleConflicts({ stages: [stage], matches });
+  for (const m of matches) {
+    for (const ref of [m.home, m.away]) {
+      const inside =
+        ref.kind === "team" ||
+        ((ref.kind === "matchWinner" || ref.kind === "matchLoser") && ids.has(ref.matchId)) ||
+        (ref.kind === "groupRank" && matches.some((x) => x.groupId === ref.groupId)) ||
+        (ref.kind === "bestOfRank" && matches.some((x) => x.stageId === ref.stageId));
+      if (!inside) conflicts.push({ kind: "sourceUnchecked", matchId: m.id, detail: refKey(ref) });
+    }
+  }
+  return { matches, conflicts };
+}
+
+/** Wall-clock time when the last match of the stage ends (without the pause after it). */
+export function stageEnd(stage: Stage, matches: readonly Match[]): LocalDateTime | undefined {
+  const times = matches.filter((m) => m.stageId === stage.id).map((m) => m.scheduledAt);
+  if (times.length === 0) return undefined;
+  const last = times.reduce((a, b) => (b > a ? b : a));
+  return addMinutes(last, stage.matchMinutes);
+}
