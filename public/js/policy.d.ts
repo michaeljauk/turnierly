@@ -20,6 +20,7 @@ export function queueEntry<C extends { matchId?: string }>(
   discarded?: Record<string, string[]>,
 ): { clientId: string; command: C; after: string[] };
 export const MAX_OWN_ENTRIES: number;
+export const UNDONE_KEY: string;
 export function rememberEntry(
   entries: Record<string, number[]>,
   matchId: string,
@@ -43,6 +44,23 @@ export function recordAnswer(
     data?: { duplicate?: boolean; version?: number; undid?: number } | null;
   },
 ): Record<string, number[]>;
+export const MAX_CLIENT_IDS: number;
+export function recordClientId(
+  ids: Record<string, string>,
+  clientId: string,
+  command: { type: string },
+  body: {
+    changed?: boolean;
+    version?: number;
+    data?: { duplicate?: boolean; version?: number; undid?: number } | null;
+  },
+): Record<string, string>;
+export function discardEntry(
+  entries: Record<string, number[]>,
+  discarded: Record<string, string[]>,
+  ids: Record<string, string>,
+  entry: { clientId: string; command: { type: string; matchId?: string } },
+): { entries: Record<string, number[]>; discarded: Record<string, string[]> };
 export function noteDiscarded(
   discarded: Record<string, string[]>,
   entry: { clientId: string; command: { matchId?: string } },

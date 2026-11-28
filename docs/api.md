@@ -267,7 +267,12 @@ undo names in `after`, and it must come from the same link. Otherwise the answer
 without entries is `409 nothingToUndo`. The helper page keeps the versions of its own entries per
 match, sends the newest with each undo and disables the undo button when it has none. After a
 lost answer it resends the entry first; the `duplicate` answer gives the entry's version, so the
-undo behind it names that version.
+undo behind it names that version. The page also keeps the versions that the room reported as
+taken back (`undid`): two tabs of one phone share this record, so a late answer in one tab does
+not bring back an entry that the other tab undid. If the helper discards an undo that the room
+may have stored, the newest own entry of the match is uncertain: the next undo names the entry
+before it as `entryVersion` and the uncertain entry's client id in `after`, so the room takes back
+whichever of the two is the newest.
 
 A final result cannot change (`setScore`, `setPenalties`, `undo`) once a match that depends on it
 has started: `409 dependentStarted`.
@@ -301,6 +306,14 @@ entries it gave up on and the entries behind them are listed in the not-sent blo
 A helper link is `/h/<token>`; the token is 128 random bits. It allows result commands for one
 tournament, nothing else. The server stores only the SHA-256 hash of the token. A revoked or
 unknown link answers `404 linkInvalid`.
+
+One helper link is one trust domain. The room cannot tell apart the phones that share a link: a
+client id or a phone id in the request would come from the client, and a crafted client can send
+any value. The rule that a helper undo names its own entry (see "Undo") keeps honest phones on one
+link from taking back each other's entries by mistake. It does not stop a crafted client on the
+link: entry versions are in every public snapshot, and the same client can change the result with
+`goal` or `setScore` anyway. Give each phone its own link when that matters; the organiser can
+revoke one link without the others.
 
 | Method | Path                      |                                            |
 | ------ | ------------------------- | ------------------------------------------ |

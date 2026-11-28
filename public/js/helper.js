@@ -23,14 +23,15 @@ import { connectLive } from "./live.js";
 import {
   canUndo,
   countsAsServerError,
+  discardEntry,
   MAX_SERVER_TRIES,
   nextSendable,
-  noteDiscarded,
   outgoing,
   pendingEntries,
   queueEntry,
   queueOutcome,
   recordAnswer,
+  recordClientId,
   requestBody,
   retryDelay,
 } from "./policy.js";
@@ -107,6 +108,8 @@ function stored(key) {
 const ownEntries = stored(`turnierly-entries-${token.slice(0, 8)}`);
 /** Client ids of discarded entries per match: later entries name them in `after`. */
 const discardedEntries = stored(`turnierly-discarded-${token.slice(0, 8)}`);
+/** Client ids of this phone's own result entries by version, for a discarded undo. */
+const entryIds = stored(`turnierly-entry-ids-${token.slice(0, 8)}`);
 
 function enqueue(command) {
   const queue = loadQueue();
@@ -130,11 +133,14 @@ function resend(clientId) {
 
 /**
  * "Verwerfen": the entry leaves the queue unsent. Later entries of its match go on. The room may
- * have stored it despite the server errors: its client id is kept for `after` (`noteDiscarded`).
+ * have stored it despite the server errors: its client id is kept for `after`, and a discarded
+ * undo makes the newest own entry of its match uncertain (`discardEntry`).
  */
 function discard(entry) {
   if (!confirm(fmt(t.helper.discardConfirm, { entry: describe(entry.command) }))) return;
-  discardedEntries.save(noteDiscarded(discardedEntries.load(), entry));
+  const next = discardEntry(ownEntries.load(), discardedEntries.load(), entryIds.load(), entry);
+  ownEntries.save(next.entries);
+  discardedEntries.save(next.discarded);
   saveQueue(loadQueue().filter((e) => e.clientId !== entry.clientId));
   render();
   void flush();
@@ -241,6 +247,7 @@ async function flush() {
       if (outcome === "sent" && res.body?.snapshot) {
         // A resend of a stored entry answers the version the entry got.
         ownEntries.save(recordAnswer(ownEntries.load(), command, res.body));
+        entryIds.save(recordClientId(entryIds.load(), entry.clientId, command, res.body));
         if (res.body.snapshot.version >= (snapshot?.version ?? -1)) snapshot = res.body.snapshot;
         notice("");
       } else {

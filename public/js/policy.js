@@ -141,15 +141,39 @@ export function queueEntry(queue, clientId, command, discarded = {}) {
 export const MAX_OWN_ENTRIES = 50;
 
 /**
- * `entries` with `version` added as the newest own entry of the match.
+ * Key in `entries` for the versions of own entries that the room reported as taken back
+ * (`undid`), newest last. Versions count for the whole tournament, so one list serves every
+ * match. Two tabs of one phone share `entries`: a tab whose answer to an entry arrives after the
+ * other tab undid that entry finds the version here and does not remember it again. Match ids
+ * always contain a `-`, this key does not.
+ */
+export const UNDONE_KEY = "#undone";
+
+/**
+ * `entries` with `version` added as the newest own entry of the match. A version that is already
+ * in the list (two tabs got an answer for one entry) or that an undo took back stays out.
  * @param {Record<string, number[]>} entries
  * @param {string} matchId
  * @param {number} version
  * @returns {Record<string, number[]>}
  */
 export function rememberEntry(entries, matchId, version) {
-  const list = [...(entries[matchId] ?? []), version].slice(-MAX_OWN_ENTRIES);
+  const known = entries[matchId] ?? [];
+  if (known.includes(version) || (entries[UNDONE_KEY] ?? []).includes(version)) return entries;
+  const list = [...known, version].slice(-MAX_OWN_ENTRIES);
   return { ...entries, [matchId]: list };
+}
+
+/**
+ * `entries` with `version` in the list of taken-back versions (`UNDONE_KEY`).
+ * @param {Record<string, number[]>} entries
+ * @param {number} version
+ * @returns {Record<string, number[]>}
+ */
+function rememberUndone(entries, version) {
+  const list = entries[UNDONE_KEY] ?? [];
+  if (list.includes(version)) return entries;
+  return { ...entries, [UNDONE_KEY]: [...list, version].slice(-MAX_OWN_ENTRIES) };
 }
 
 /**
@@ -185,20 +209,56 @@ export function outgoing(command, entries) {
 /**
  * `entries` after a stored answer (status 200) to `command`. A result entry adds its version; a
  * resend of a stored entry answers `data.duplicate` with the version the entry got. An undo
- * removes the entry it took back (`data.undid`).
+ * removes the entry it took back (`data.undid`) and keeps its version under `UNDONE_KEY`, so a
+ * late answer to that entry in another tab does not add it again.
  * @param {Record<string, number[]>} entries
  * @param {{ type: string, matchId?: string }} command the command as it left (`outgoing`)
  * @param {{ changed?: boolean, version?: number, data?: { duplicate?: boolean, version?: number, undid?: number } | null }} body
  * @returns {Record<string, number[]>}
  */
 export function recordAnswer(entries, command, body) {
+  const version = storedVersion(body);
+  if (version === undefined) return entries;
+  const matchId = command.matchId ?? "";
+  if (command.type !== "undo") return rememberEntry(entries, matchId, version);
+  const undid = body.data?.undid;
+  const next = forgetEntry(entries, matchId, undid);
+  return typeof undid === "number" ? rememberUndone(next, undid) : next;
+}
+
+/**
+ * The version a stored answer gave its entry, or undefined: a new entry (`changed`) answers its
+ * version, a resend of a stored entry (`data.duplicate`) the version the entry got.
+ * @param {{ changed?: boolean, version?: number, data?: { duplicate?: boolean, version?: number } | null }} body
+ * @returns {number | undefined}
+ */
+function storedVersion(body) {
   const duplicate = body.data?.duplicate === true;
   const version = duplicate ? body.data?.version : body.version;
-  if (!(body.changed || duplicate) || typeof version !== "number") return entries;
-  const matchId = command.matchId ?? "";
-  return command.type === "undo"
-    ? forgetEntry(entries, matchId, body.data?.undid)
-    : rememberEntry(entries, matchId, version);
+  return (body.changed || duplicate) && typeof version === "number" ? version : undefined;
+}
+
+/** At most this many client ids stay in `ids` (`recordClientId`), the newest versions. */
+export const MAX_CLIENT_IDS = 200;
+
+/**
+ * `ids` after a stored answer to a result entry: the client id of the entry under its version.
+ * The phone needs it when the helper discards an undo (`discardEntry`).
+ * @param {Record<string, string>} ids client ids of own result entries by version
+ * @param {string} clientId
+ * @param {{ type: string }} command
+ * @param {{ changed?: boolean, version?: number, data?: { duplicate?: boolean, version?: number, undid?: number } | null }} body
+ * @returns {Record<string, string>}
+ */
+export function recordClientId(ids, clientId, command, body) {
+  const version = storedVersion(body);
+  if (command.type === "undo" || version === undefined) return ids;
+  const next = { ...ids, [version]: clientId };
+  const versions = Object.keys(next)
+    .map(Number)
+    .sort((a, b) => a - b);
+  for (const old of versions.slice(0, -MAX_CLIENT_IDS)) delete next[old];
+  return next;
 }
 
 /**
@@ -215,6 +275,35 @@ export function noteDiscarded(discarded, entry) {
   const matchId = entry.command.matchId ?? "";
   const list = [...(discarded[matchId] ?? []), entry.clientId].slice(-MAX_AFTER);
   return { ...discarded, [matchId]: list };
+}
+
+/**
+ * `entries` and `discarded` after the helper discarded `entry` (`noteDiscarded`). A discarded
+ * undo may have been stored, so the phone no longer knows whether its newest entry of the match
+ * is still in force. That entry leaves `entries`, and its client id (from `ids`) joins
+ * `discarded`: the next undo names the entry before it as `entryVersion` and the uncertain entry
+ * in `after`, so the room takes back whichever of the two is the newest. Without a known client
+ * id the room refuses that undo with `undoStale` when the discarded undo was not stored.
+ * @param {Record<string, number[]>} entries
+ * @param {Record<string, string[]>} discarded
+ * @param {Record<string, string>} ids
+ * @param {{ clientId: string, command: { type: string, matchId?: string } }} entry
+ * @returns {{ entries: Record<string, number[]>, discarded: Record<string, string[]> }}
+ */
+export function discardEntry(entries, discarded, ids, entry) {
+  const noted = noteDiscarded(discarded, entry);
+  const matchId = entry.command.matchId ?? "";
+  const list = entries[matchId] ?? [];
+  const newest = list.at(-1);
+  if (entry.command.type !== "undo" || newest === undefined) {
+    return { entries, discarded: noted };
+  }
+  const clientId = ids[newest];
+  return {
+    entries: { ...entries, [matchId]: list.slice(0, -1) },
+    discarded:
+      clientId === undefined ? noted : noteDiscarded(noted, { clientId, command: entry.command }),
+  };
 }
 
 /**

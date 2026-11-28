@@ -1,13 +1,15 @@
 /**
  * One phone on a helper link, with the queue and undo bookkeeping of helper.js. helper.js cannot
  * load in a test (it reads `location` and the DOM), but its rules are the policy.js functions
- * used here: `queueEntry`, `outgoing`, `requestBody`, `recordAnswer` and `noteDiscarded`.
+ * used here: `queueEntry`, `outgoing`, `requestBody`, `recordAnswer`, `recordClientId` and
+ * `discardEntry`.
  */
 import {
-  noteDiscarded,
+  discardEntry,
   outgoing,
   queueEntry,
   recordAnswer,
+  recordClientId,
   requestBody,
 } from "../../public/js/policy.js";
 import { call, json } from "./api";
@@ -27,6 +29,8 @@ export class HelperPhone {
   entries: Record<string, number[]> = {};
   /** Client ids of the entries this phone discarded, per match. */
   discarded: Record<string, string[]> = {};
+  /** Client ids of this phone's own result entries by version. */
+  ids: Record<string, string> = {};
   private n = 0;
 
   constructor(
@@ -54,7 +58,9 @@ export class HelperPhone {
     if (lose) return undefined; // status 0 in helper.js: the entry stays in the queue
     this.queue.shift();
     if (res.status === 200) {
-      this.entries = recordAnswer(this.entries, command, await json<Answer>(res.clone()));
+      const body = await json<Answer>(res.clone());
+      this.entries = recordAnswer(this.entries, command, body);
+      this.ids = recordClientId(this.ids, entry.clientId, command, body);
     }
     return res;
   }
@@ -63,7 +69,12 @@ export class HelperPhone {
   discardFirst(): Entry {
     const entry = this.queue.shift();
     if (!entry) throw new Error("empty queue");
-    this.discarded = noteDiscarded(this.discarded, entry);
+    ({ entries: this.entries, discarded: this.discarded } = discardEntry(
+      this.entries,
+      this.discarded,
+      this.ids,
+      entry,
+    ));
     return entry;
   }
 

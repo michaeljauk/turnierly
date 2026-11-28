@@ -3,7 +3,14 @@
  * the phone's undo bookkeeping stays right after it discards an entry the queue gave up on.
  */
 import { describe, expect, it } from "vitest";
-import { canUndo, forgetEntry, outgoing, queueEntry, recordAnswer } from "../public/js/policy.js";
+import {
+  canUndo,
+  forgetEntry,
+  outgoing,
+  queueEntry,
+  recordAnswer,
+  UNDONE_KEY,
+} from "../public/js/policy.js";
 import type { AdminSnapshot } from "../src/room/snapshot";
 import { call, command, json, setUpCup, signInAs } from "./helpers/api";
 import { HelperPhone } from "./helpers/helper-phone";
@@ -147,7 +154,11 @@ describe("undo bookkeeping in policy.js", () => {
     const sent = { ...undo, entryVersion: 5 };
     // A resend of an undo that took back an older own entry (named in `after`).
     const body = { changed: false, version: 8, data: { duplicate: true, version: 7, undid: 3 } };
-    expect(recordAnswer({ [matchId]: [3, 5] }, sent, body)).toEqual({ [matchId]: [5] });
+    // Fix round 5: the taken-back version also goes under UNDONE_KEY.
+    expect(recordAnswer({ [matchId]: [3, 5] }, sent, body)).toEqual({
+      [matchId]: [5],
+      [UNDONE_KEY]: [3],
+    });
   });
 
   it("names discarded entries of the match in `after`", () => {
