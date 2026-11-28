@@ -28,6 +28,8 @@ export interface FinalRanking {
  * further (later stage, later knockout round) come first, then the better group rank in the
  * latest group stage they played. Teams with the same group rank share a place.
  */
+const isPlace = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n > 0;
+
 export function finalRanking(input: TournamentState, evaluation: Evaluation): FinalRanking {
   const state = normalizeState(input);
   const known = new Set(state.teams.map((t) => t.id));
@@ -43,7 +45,7 @@ export function finalRanking(input: TournamentState, evaluation: Evaluation): Fi
 
   let complete = true;
   for (const m of state.matches) {
-    if (!m.decides) continue;
+    if (!m.decides || !isPlace(m.decides.winner) || !isPlace(m.decides.loser)) continue;
     const w = evaluation.teamOf({ kind: "matchWinner", matchId: m.id });
     const l = evaluation.teamOf({ kind: "matchLoser", matchId: m.id });
     if (w === undefined || l === undefined) {
@@ -57,7 +59,7 @@ export function finalRanking(input: TournamentState, evaluation: Evaluation): Fi
   for (const g of state.groups) {
     const table = evaluation.tables[g.id];
     if (!table?.complete) complete = false;
-    if (!table?.complete || g.placesFrom === undefined) continue;
+    if (!table?.complete || !isPlace(g.placesFrom)) continue;
     const from = g.placesFrom;
     table.rows.forEach((row, index) => {
       fix(row.teamId, {
@@ -104,9 +106,17 @@ export function finalRanking(input: TournamentState, evaluation: Evaluation): Fi
     }
   }
 
+  // Stored data can hold a missing round or a non-numeric stage order. NaN compares false
+  // with everything, so every key part is forced to a finite number.
+  const finite = (n: unknown, fallback: number): number =>
+    typeof n === "number" && Number.isFinite(n) ? n : fallback;
   const key = (teamId: string): number[] => {
     const d = depth.get(teamId) ?? [-1, -1];
-    return [-d[0], -d[1], lastRank.get(teamId)?.rank ?? Number.MAX_SAFE_INTEGER];
+    return [
+      -finite(d[0], 0),
+      -finite(d[1], 0),
+      finite(lastRank.get(teamId)?.rank, Number.MAX_SAFE_INTEGER),
+    ];
   };
   const sameKey = (a: number[], b: number[]): boolean => a.every((v, i) => v === b[i]);
   const rest = [...known]
@@ -129,7 +139,8 @@ export function finalRanking(input: TournamentState, evaluation: Evaluation): Fi
   };
   for (let i = 0; i < rest.length;) {
     const k = key(rest[i] as string);
-    let j = i;
+    // The block always holds at least the team at i, so the loop always advances.
+    let j = i + 1;
     while (j < rest.length && sameKey(key(rest[j] as string), k)) j++;
     const block = rest.slice(i, j);
     const first = nextFree();

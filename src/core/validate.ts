@@ -16,6 +16,8 @@ export function validateTournament(input: TournamentState): Issue[] {
   const issues = new IssueList();
   const error = (code: Issue["code"], message: string, subject?: string): void =>
     issues.add({ severity: "error", code, message, ...(subject === undefined ? {} : { subject }) });
+  const warning = (code: Issue["code"], message: string, subject: string): void =>
+    issues.add({ severity: "warning", code, message, subject });
 
   // Unique ids and numbers.
   const unique = (kind: string, ids: readonly string[]): void => {
@@ -192,6 +194,59 @@ export function validateTournament(input: TournamentState): Issue[] {
     }
   }
 
+  // The mirror of extraMatch: a missing pairing keeps the group from ever completing. A
+  // warning, because groups exist before their matches are generated.
+  const matchCount = new Map<string, number>();
+  for (const m of state.matches) {
+    if (m.groupId !== undefined) matchCount.set(m.groupId, (matchCount.get(m.groupId) ?? 0) + 1);
+  }
+  for (const g of state.groups) {
+    const keys = [...new Set(g.entrants.map(refKey))].sort();
+    if (keys.length < 2) continue;
+    if ((matchCount.get(g.id) ?? 0) === 0) {
+      warning("missingMatch", `${g.name} has no matches yet`, g.id);
+      continue;
+    }
+    const legs = stages.get(g.stageId)?.legs ?? 1;
+    for (let i = 0; i < keys.length; i++) {
+      for (let j = i + 1; j < keys.length; j++) {
+        const pair = `${keys[i]}|${keys[j]}`;
+        const count = pairCount.get(`${g.id}|${pair}`) ?? 0;
+        if (count < legs) {
+          warning("missingMatch", `${g.name}: ${pair} meet ${count}x of ${legs}x`, g.id);
+        }
+      }
+    }
+  }
+
+  // A best-of ref and a group rank ref of the same rank and stage can name one team twice
+  // (the best 1st is also 1st of its group). Checked per stage over everything that feeds it:
+  // group entrants and the refs of matches outside groups.
+  for (const target of state.stages) {
+    const refs = [
+      ...state.groups.filter((g) => g.stageId === target.id).flatMap((g) => g.entrants),
+      ...state.matches
+        .filter((m) => m.stageId === target.id && m.groupId === undefined)
+        .flatMap((m) => [m.home, m.away]),
+    ].filter(isParticipantRef);
+    for (const best of refs) {
+      if (best.kind !== "bestOfRank") continue;
+      const clash = refs.find(
+        (r) =>
+          r.kind === "groupRank" &&
+          r.rank === best.rank &&
+          groups.get(r.groupId)?.stageId === best.stageId,
+      );
+      if (clash) {
+        error(
+          "overlappingSources",
+          `stage ${target.id}: ${refKey(best)} and ${refKey(clash)} can name the same team`,
+          target.id,
+        );
+      }
+    }
+  }
+
   // Overrides and shoot-out records must name teams of their group.
   const evaluation = evaluateTournament(state);
   const teamsOfGroup = (g: Group): Set<string> | undefined => {
@@ -262,8 +317,14 @@ function findCycles(state: TournamentState): string[][] {
         return [`stage:${ref.stageId}`];
     }
   };
-  const matchesOf = (groupId: string): Match[] =>
-    state.matches.filter((m) => m.groupId === groupId);
+  const byGroup = new Map<string, Match[]>();
+  for (const m of state.matches) {
+    if (m.groupId === undefined) continue;
+    const list = byGroup.get(m.groupId);
+    if (list) list.push(m);
+    else byGroup.set(m.groupId, [m]);
+  }
+  const matchesOf = (groupId: string): Match[] => byGroup.get(groupId) ?? [];
   for (const m of state.matches)
     deps.set(`match:${m.id}`, [...refDeps(m.home), ...refDeps(m.away)]);
   for (const g of state.groups) {
@@ -279,22 +340,40 @@ function findCycles(state: TournamentState): string[][] {
     );
   }
 
+  // Iterative depth-first search: a long chain of winner refs must not overflow the stack.
   const cycles: string[][] = [];
   const marks = new Map<string, "open" | "done">();
-  const path: string[] = [];
-  const visit = (node: string): void => {
-    const mark = marks.get(node);
-    if (mark === "done") return;
-    if (mark === "open") {
-      cycles.push([...path.slice(path.indexOf(node)), node]);
-      return;
+  for (const root of [...deps.keys()].sort()) {
+    if (marks.has(root)) continue;
+    const path: string[] = [root];
+    const next: number[] = [0];
+    const onPath = new Map<string, number>([[root, 0]]);
+    marks.set(root, "open");
+    while (path.length > 0) {
+      const top = path.length - 1;
+      const node = path[top] as string;
+      const list = deps.get(node) ?? [];
+      const i = next[top] as number;
+      if (i >= list.length) {
+        marks.set(node, "done");
+        onPath.delete(node);
+        path.pop();
+        next.pop();
+        continue;
+      }
+      next[top] = i + 1;
+      const child = list[i] as string;
+      const mark = marks.get(child);
+      if (mark === "done") continue;
+      if (mark === "open") {
+        cycles.push([...path.slice(onPath.get(child) ?? 0), child]);
+        continue;
+      }
+      marks.set(child, "open");
+      onPath.set(child, path.length);
+      path.push(child);
+      next.push(0);
     }
-    marks.set(node, "open");
-    path.push(node);
-    for (const next of deps.get(node) ?? []) visit(next);
-    path.pop();
-    marks.set(node, "done");
-  };
-  for (const node of [...deps.keys()].sort()) visit(node);
+  }
   return cycles;
 }

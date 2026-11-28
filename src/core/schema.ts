@@ -94,14 +94,19 @@ export const shootoutSchema = z.object({
   teamIds: z.array(id).min(2).max(64),
 });
 
+/**
+ * Size caps keep every check linear enough for the Workers Free plan CPU limit and bound the
+ * depth of winner chains: 128 teams, 16 stages, 64 groups, 1000 matches, 256 overrides and
+ * shoot-out records.
+ */
 const tournamentStateShape = z.object({
   settings: settingsSchema,
-  teams: z.array(teamSchema),
-  stages: z.array(stageSchema),
-  groups: z.array(groupSchema),
-  matches: z.array(matchSchema),
-  overrides: z.array(rankOverrideSchema),
-  shootouts: z.array(shootoutSchema).optional(),
+  teams: z.array(teamSchema).max(128),
+  stages: z.array(stageSchema).max(16),
+  groups: z.array(groupSchema).max(64),
+  matches: z.array(matchSchema).max(1000),
+  overrides: z.array(rankOverrideSchema).max(256),
+  shootouts: z.array(shootoutSchema).max(256).optional(),
 });
 
 /**

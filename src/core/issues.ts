@@ -15,6 +15,8 @@ export type IssueCode =
   | "unknownRef"
   | "invalidTime"
   | "extraMatch"
+  | "missingMatch"
+  | "overlappingSources"
   | "undecidedKnockout"
   | "groupStageMismatch"
   | "duplicateEntrant"

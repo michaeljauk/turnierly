@@ -1,6 +1,7 @@
 import { expandRef, isParticipantRef, refKey, sourceMatchId } from "./refs";
+import { normalizeState } from "./normalize";
 import { addMinutes, isLocalDateTime, toMinutes } from "./time";
-import type { Group, LocalDateTime, Match, ParticipantRef, Stage } from "./types";
+import type { Group, LocalDateTime, Match, ParticipantRef, Stage, TournamentState } from "./types";
 
 /** A match before it has a slot, a field, a time and a number. */
 export interface MatchSpec {
@@ -156,7 +157,10 @@ export function packSlots(specs: readonly MatchSpec[], fields: number): Placed[]
           ((((groupIndex.get(g) ?? 0) - pointer) % groupOrder.length) + groupOrder.length) %
           groupOrder.length;
         const lateness = spec.round - (minRound.get(g) ?? spec.round);
-        const minWait = Math.min(...rk.map((k) => slot - (lastSlot.get(k) ?? -1_000_000)));
+        const minWait = rk.reduce(
+          (min, k) => Math.min(min, slot - (lastSlot.get(k) ?? -1_000_000)),
+          Infinity,
+        );
         const key = [backToBack, turn, lateness, -minWait, seq];
         if (!best || compareKeys(key, best.key) < 0) best = { index, key };
       });
@@ -259,10 +263,13 @@ interface Timed {
  * if A plays m1. Winner and loser of one match do not overlap with each other. Matches with a
  * malformed time are skipped; validateTournament reports them.
  */
-export function scheduleConflicts(context: {
+export function scheduleConflicts(input: {
   stages: readonly Stage[];
   matches: readonly Match[];
 }): Conflict[] {
+  // Same entry rule as evaluate and validate: raw stored data must not throw.
+  const raw = (typeof input === "object" && input !== null ? input : {}) as Partial<typeof input>;
+  const context = normalizeState({ stages: raw.stages, matches: raw.matches } as TournamentState);
   const minutesOf = new Map(context.stages.map((s) => [s.id, s.matchMinutes]));
   const all = new Map(context.matches.map((m) => [m.id, m]));
   const sourcesOf = (id: string): ParticipantRef[] | undefined => {
@@ -282,10 +289,15 @@ export function scheduleConflicts(context: {
       };
     });
   const byId = new Map(timed.map((t) => [t.match.id, t]));
-  const lastEnd = (pick: (m: Match) => boolean): number | undefined => {
-    const ends = timed.filter((t) => pick(t.match)).map((t) => t.end);
-    return ends.length === 0 ? undefined : Math.max(...ends);
-  };
+  // Last end per group and per stage, computed once (no spread: large lists).
+  const groupEnd = new Map<string, number>();
+  const stageEndOf = new Map<string, number>();
+  for (const t of timed) {
+    if (t.match.groupId !== undefined) {
+      groupEnd.set(t.match.groupId, Math.max(groupEnd.get(t.match.groupId) ?? -Infinity, t.end));
+    }
+    stageEndOf.set(t.match.stageId, Math.max(stageEndOf.get(t.match.stageId) ?? -Infinity, t.end));
+  }
   const sourceEnd = (ref: ParticipantRef): number | undefined => {
     if (!isParticipantRef(ref)) return undefined;
     switch (ref.kind) {
@@ -295,9 +307,9 @@ export function scheduleConflicts(context: {
       case "matchLoser":
         return byId.get(ref.matchId)?.end;
       case "groupRank":
-        return lastEnd((m) => m.groupId === ref.groupId);
+        return groupEnd.get(ref.groupId);
       case "bestOfRank":
-        return lastEnd((m) => m.stageId === ref.stageId);
+        return stageEndOf.get(ref.stageId);
     }
   };
 
@@ -330,6 +342,53 @@ export function scheduleConflicts(context: {
     }
   }
   return conflicts;
+}
+
+/**
+ * The moved matches plus every match that depends on them, directly or through a chain:
+ * winner and loser refs of a moved match, group ranks of a group, best-of refs of a stage that
+ * holds a moved match. Breadth-first over a reverse index, so it stays linear.
+ */
+function affectedBy(moved: ReadonlySet<string>, matches: readonly Match[]): Set<string> {
+  const sourceKeys = (ref: ParticipantRef): string[] => {
+    if (!isParticipantRef(ref)) return [];
+    switch (ref.kind) {
+      case "team":
+        return [];
+      case "matchWinner":
+      case "matchLoser":
+        return [`match:${ref.matchId}`];
+      case "groupRank":
+        return [`group:${ref.groupId}`];
+      case "bestOfRank":
+        return [`stage:${ref.stageId}`];
+    }
+  };
+  const dependents = new Map<string, Match[]>();
+  for (const m of matches) {
+    for (const key of [...sourceKeys(m.home), ...sourceKeys(m.away)]) {
+      const list = dependents.get(key);
+      if (list) list.push(m);
+      else dependents.set(key, [m]);
+    }
+  }
+  const byId = new Map(matches.map((m) => [m.id, m]));
+  const affected = new Set<string>();
+  const queue = [...moved].flatMap((id) => byId.get(id) ?? []);
+  for (const m of queue) affected.add(m.id);
+  for (let qi = 0; qi < queue.length; qi++) {
+    const m = queue[qi] as Match;
+    const keys = [`match:${m.id}`, `stage:${m.stageId}`];
+    if (m.groupId !== undefined) keys.push(`group:${m.groupId}`);
+    for (const key of keys) {
+      for (const d of dependents.get(key) ?? []) {
+        if (affected.has(d.id)) continue;
+        affected.add(d.id);
+        queue.push(d);
+      }
+    }
+  }
+  return affected;
 }
 
 /** True when the ref's source is one of the given matches, or a group or stage they play in. */
@@ -372,16 +431,12 @@ export function retime(
   const ids = new Set(matches.map((m) => m.id));
   if (context) {
     const merged = [...context.matches.filter((m) => !ids.has(m.id)), ...matches];
-    const stages = context.stages.some((s) => s.id === stage.id)
-      ? context.stages
-      : [...context.stages, stage];
-    // Keep what touches the moved matches: their own conflicts, overlaps with them, and
-    // matches elsewhere whose source is now one of them.
+    // The passed stage wins over a stale copy in the context (e.g. new match minutes).
+    const stages = [...context.stages.filter((s) => s.id !== stage.id), stage];
+    // Keep what touches the moved matches or the matches that depend on them.
+    const affected = affectedBy(ids, merged);
     const conflicts = scheduleConflicts({ stages, matches: merged }).filter(
-      (c) =>
-        ids.has(c.matchId) ||
-        ids.has(c.detail) ||
-        (c.source !== undefined && c.source.kind !== "team" && sourceInside(c.source, matches)),
+      (c) => affected.has(c.matchId) || affected.has(c.detail),
     );
     return { matches, conflicts };
   }

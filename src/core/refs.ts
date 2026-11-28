@@ -57,16 +57,17 @@ export function expandRef(
   ref: ParticipantRef,
   sources: (matchId: string) => readonly ParticipantRef[] | undefined,
 ): Set<string> {
+  // Iterative on purpose: a long chain of winner refs must not overflow the stack.
   const keys = new Set<string>();
   const seen = new Set<string>();
-  const walk = (r: ParticipantRef): void => {
-    const key = refKey(r);
-    keys.add(key);
+  const stack: ParticipantRef[] = [ref];
+  while (stack.length > 0) {
+    const r = stack.pop() as ParticipantRef;
+    keys.add(refKey(r));
     const source = sourceMatchId(r);
-    if (source === undefined || seen.has(source)) return;
+    if (source === undefined || seen.has(source)) continue;
     seen.add(source);
-    for (const next of sources(source) ?? []) walk(next);
-  };
-  walk(ref);
+    for (const next of sources(source) ?? []) stack.push(next);
+  }
   return keys;
 }
