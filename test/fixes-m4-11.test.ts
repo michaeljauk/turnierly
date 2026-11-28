@@ -415,3 +415,116 @@ describe("live status after a poll without an open socket (L1)", () => {
     live.close();
   });
 });
+
+describe("live timers (round-10 review)", () => {
+  class FakeSocket {
+    static CONNECTING = 0;
+    static OPEN = 1;
+    static CLOSING = 2;
+    static CLOSED = 3;
+    static all: FakeSocket[] = [];
+    readyState = 0;
+    private listeners = new Map<string, ((event: unknown) => void)[]>();
+    constructor(public url: URL) {
+      FakeSocket.all.push(this);
+    }
+    addEventListener(type: string, fn: (event: unknown) => void) {
+      this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
+    }
+    emit(type: string, event: unknown = {}) {
+      for (const fn of this.listeners.get(type) ?? []) fn(event);
+    }
+    send() {}
+    close() {
+      this.readyState = FakeSocket.CLOSING;
+    }
+    open() {
+      this.readyState = FakeSocket.OPEN;
+      this.emit("open");
+    }
+  }
+  const handlers = new Map<string, () => void>();
+
+  function stubPage() {
+    vi.stubGlobal("WebSocket", FakeSocket);
+    vi.stubGlobal("document", {
+      visibilityState: "visible",
+      addEventListener: (type: string, fn: () => void) => handlers.set(`doc:${type}`, fn),
+      removeEventListener: () => {},
+    });
+    vi.stubGlobal("window", {
+      addEventListener: (type: string, fn: () => void) => handlers.set(`win:${type}`, fn),
+      removeEventListener: () => {},
+    });
+    vi.stubGlobal("location", { href: "https://turnierly.example/t/x", protocol: "https:" });
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 304 }));
+    FakeSocket.all = [];
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("no timer runs after close(), in every state (probe_closeTimers)", async () => {
+    vi.useFakeTimers();
+    stubPage();
+    const counts: number[] = [];
+    for (const step of ["open", "lost", "connecting"] as const) {
+      const live = connectLive({
+        wsPath: "/ws",
+        pollPath: "/state",
+        version: 1,
+        onSnapshot: () => {},
+        pingMs: 30_000,
+        pongMs: 10_000,
+      });
+      FakeSocket.all.at(-1)?.open();
+      if (step !== "open") await vi.advanceTimersByTimeAsync(40_500);
+      if (step === "connecting") await vi.advanceTimersByTimeAsync(2_500);
+      live.close();
+      counts.push(vi.getTimerCount());
+    }
+    expect(counts).toEqual([0, 0, 0]);
+  });
+
+  it("a wake during the reconnect wait opens one socket, not two (probe_doubleReconnect)", async () => {
+    vi.useFakeTimers();
+    stubPage();
+    const live = connectLive({
+      wsPath: "/ws",
+      pollPath: "/state",
+      version: 1,
+      onSnapshot: () => {},
+      pingMs: 30_000,
+      pongMs: 10_000,
+    });
+    FakeSocket.all[0]?.open();
+    await vi.advanceTimersByTimeAsync(40_100); // heartbeat gives up, reconnect scheduled
+    handlers.get("win:online")?.();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(FakeSocket.all.length).toBe(2);
+    live.close();
+  });
+});
+
+describe("client ids of refused commands (docs/api.md)", () => {
+  it("a refused goal, resent with its id after the start, is stored (control_refusedKeepsNoId)", async () => {
+    const { cookie } = await signInAs();
+    const { token } = await setUpCup(cookie, "fix11-refused-id");
+    const path = `/api/v1/helper/${token}/commands`;
+    const goal = { type: "goal", matchId: "A-r1-1", side: "home", delta: 1, clientId: "goal-1234" };
+    const first = await call(path, { body: goal });
+    expect(first.status).toBeGreaterThanOrEqual(400);
+    const start = await call(path, { body: { type: "startMatch", matchId: "A-r1-1" } });
+    expect(start.status).toBe(200);
+    const again = await call(path, { body: goal });
+    const body = await json<Body & { data?: { duplicate?: boolean } }>(again);
+    const outcome = {
+      status: again.status,
+      changed: body.changed,
+      duplicate: body.data?.duplicate,
+    };
+    expect(outcome).toEqual({ status: 200, changed: true, duplicate: undefined });
+  });
+});
