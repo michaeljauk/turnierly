@@ -1,3 +1,4 @@
+import { isParticipantRef } from "./refs";
 import type {
   Group,
   Match,
@@ -172,6 +173,8 @@ interface Bucket {
   decidedBy: Decider | null;
   shared: boolean;
   needsDecider: PendingDecider | null;
+  /** Set when the tie stopped for an override: the criterion index to go on with. */
+  resumeAt?: number;
 }
 
 /** Table of one group. See `rankGroup` for the rules. */
@@ -192,9 +195,12 @@ export function groupStandings(input: GroupStandingsInput): StandingRow[] {
  *   Without a record the tie stops here with `needsDecider: "shootout"`.
  * - lots: hash of the drawn seed, the group and the team. Without a seed the tie stops here
  *   with `needsDecider: "lots"`.
- * A manual override is the last stage. It only resolves a tie that is still shared: the team
- * must be in that tie and the rank inside the tie's ranks. Anything else is rejected with a
- * reason, so ranks always rise from row to row.
+ * A manual override settles a tie that would otherwise need an organiser decider (shoot-out,
+ * lots) or that no criterion separates. The team must be in that tie and the rank inside the
+ * tie's ranks. Anything else is rejected with a reason, so ranks always rise from row to row.
+ * The override applies whether the decider is already available or not, so the result does
+ * not change when a seed or a shoot-out record arrives later. Teams of the tie without an
+ * override go on with the remaining criteria.
  */
 export function rankGroup(input: GroupStandingsInput): {
   rows: StandingRow[];
@@ -282,9 +288,39 @@ export function rankGroup(input: GroupStandingsInput): {
   };
 
   const criteria = settings.tiebreakOrder;
-  const separate = (ids: string[], idx: number, decidedBy: Decider | null): Bucket[] => {
+  const ownOverrides = input.overrides.filter(
+    (o) => o.groupId === groupId && o.stageId === input.stageId,
+  );
+  const hasOverride = (ids: readonly string[]): boolean =>
+    ownOverrides.some((o) => ids.includes(o.teamId));
+  const decider = (criterion: TiebreakCriterion | undefined): boolean =>
+    criterion === undefined || criterion === "lots" || criterion === "shootout";
+
+  /**
+   * `allowStop`: a tie that an override targets stops before the first organiser decider
+   * (shoot-out record, lot draw) or at the end of the list, whether that decider is already
+   * available or not. So the override, not the later draw, settles it, and a placeholder that
+   * resolved through the override never changes team when a seed or a record arrives.
+   */
+  const separate = (
+    ids: string[],
+    idx: number,
+    decidedBy: Decider | null,
+    allowStop: boolean,
+  ): Bucket[] => {
     if (ids.length === 1) return [{ teamIds: ids, decidedBy, shared: false, needsDecider: null }];
     const criterion = criteria[idx];
+    if (allowStop && decider(criterion) && hasOverride(ids)) {
+      return [
+        {
+          teamIds: ids,
+          decidedBy,
+          shared: true,
+          needsDecider: criterion === "lots" || criterion === "shootout" ? criterion : null,
+          resumeAt: idx,
+        },
+      ];
+    }
     if (criterion === undefined) {
       return [{ teamIds: ids, decidedBy: null, shared: true, needsDecider: null }];
     }
@@ -299,15 +335,15 @@ export function rankGroup(input: GroupStandingsInput): {
         },
       ];
     }
-    if (parts.length === 1) return separate(ids, idx + 1, decidedBy);
-    return parts.flatMap((p) => separate(p, idx + 1, criterion));
+    if (parts.length === 1) return separate(ids, idx + 1, decidedBy, allowStop);
+    return parts.flatMap((p) => separate(p, idx + 1, criterion, allowStop));
   };
 
   // Before the first counted match, the table keeps the seed order and nothing is decided.
   const buckets: Bucket[] =
     counted.length === 0
       ? teamIds.map((id) => ({ teamIds: [id], decidedBy: null, shared: false, needsDecider: null }))
-      : separate([...teamIds], 0, null);
+      : separate([...teamIds], 0, null, true);
 
   const firstLevel = new Map<string, string[]>();
   if (counted.length > 0) {
@@ -338,8 +374,7 @@ export function rankGroup(input: GroupStandingsInput): {
   const accepted = new Map<number, RankOverride[]>();
   const usedTeams = new Set<string>();
   const usedRanks = new Set<number>();
-  for (const o of input.overrides) {
-    if (o.groupId !== groupId || o.stageId !== input.stageId) continue;
+  for (const o of ownOverrides) {
     const reject = (reason: string): void => {
       rejectedOverrides.push({ override: o, reason });
     };
@@ -348,8 +383,9 @@ export function rankGroup(input: GroupStandingsInput): {
     const start = bi === undefined ? 0 : (starts[bi] ?? 0);
     if (bi === undefined || !bucket) reject("team is not in this group");
     else if (usedTeams.has(o.teamId)) reject("team already has an override");
-    else if (!bucket.shared) reject("team is not in a shared tie; criteria already decide it");
-    else if (
+    else if (bucket.resumeAt === undefined) {
+      reject("team is not in a shared tie; criteria already decide it");
+    } else if (
       !Number.isInteger(o.rank) ||
       o.rank < start ||
       o.rank >= start + bucket.teamIds.length
@@ -405,38 +441,56 @@ export function rankGroup(input: GroupStandingsInput): {
       needsDecider: bucket.needsDecider,
     };
   };
+  /** Rows for buckets laid out on the given ranks, in order. */
+  const layout = (list: readonly Bucket[], ranks: readonly number[]): StandingRow[] => {
+    const out: StandingRow[] = [];
+    let i = 0;
+    for (const b of list) {
+      const first = ranks[i] ?? 0;
+      for (const id of b.teamIds) {
+        out.push(row(id, b.shared ? first : (ranks[i] ?? 0), b));
+        i++;
+      }
+    }
+    return out;
+  };
 
   const rows: StandingRow[] = [];
   buckets.forEach((bucket, bi) => {
     const start = starts[bi] ?? 1;
-    const list = accepted.get(bi);
-    if (!list) {
-      bucket.teamIds.forEach((id, i) => {
-        rows.push(row(id, bucket.shared ? start : start + i, bucket));
-      });
+    const span = bucket.teamIds.map((_, i) => start + i);
+    if (bucket.resumeAt === undefined) {
+      rows.push(...layout([bucket], span));
       return;
     }
+    // A tie stopped for overrides: placed teams take their ranks, the rest goes on with the
+    // remaining criteria (without stopping again) on the free ranks.
+    const list = accepted.get(bi) ?? [];
     const placed = new Map(list.map((o) => [o.rank, o]));
     const rest = bucket.teamIds.filter((id) => !list.some((o) => o.teamId === id));
-    const restRanks = bucket.teamIds.map((_, i) => start + i).filter((r) => !placed.has(r));
-    const restShared = rest.length > 1;
-    for (let r = start; r < start + bucket.teamIds.length; r++) {
+    const restRanks = span.filter((r) => !placed.has(r));
+    const restRows =
+      rest.length === 1 && list.length > 0
+        ? [
+            row(rest[0] as string, restRanks[0] ?? 0, {
+              decidedBy: "override",
+              shared: false,
+              needsDecider: null,
+            }),
+          ]
+        : layout(separate(rest, bucket.resumeAt, bucket.decidedBy, false), restRanks);
+    let restIndex = 0;
+    for (const r of span) {
       const o = placed.get(r);
       if (o) {
         rows.push({
           ...row(o.teamId, r, { decidedBy: "override", shared: false, needsDecider: null }),
           overrideReason: o.reason,
         });
-        continue;
+      } else {
+        const next = restRows[restIndex++];
+        if (next) rows.push(next);
       }
-      const id = rest[restRanks.indexOf(r)] as string;
-      rows.push(
-        row(
-          id,
-          restShared ? (restRanks[0] ?? r) : r,
-          restShared ? bucket : { decidedBy: "override", shared: false, needsDecider: null },
-        ),
-      );
     }
   });
   return { rows, rejectedOverrides };
@@ -538,7 +592,8 @@ export function standings(
         group,
         stage,
         matches,
-        resolveTeam: (ref) => (ref.kind === "team" ? ref.teamId : undefined),
+        resolveTeam: (ref) =>
+          isParticipantRef(ref) && ref.kind === "team" ? ref.teamId : undefined,
         settings,
         overrides,
         ...options,

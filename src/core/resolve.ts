@@ -1,6 +1,7 @@
 import type { Messages } from "../i18n";
 import { type Issue, IssueList } from "./issues";
-import { refKey } from "./refs";
+import { normalizeState } from "./normalize";
+import { isParticipantRef, refKey } from "./refs";
 import { type GroupTable, groupTable, lotValue, type StandingRow } from "./standings";
 import type { Match, ParticipantRef, TournamentState } from "./types";
 
@@ -55,9 +56,10 @@ export interface EvaluateOptions {
  * one bad edit cannot break the public plan or the TV view.
  */
 export function evaluateTournament(
-  state: TournamentState,
+  input: TournamentState,
   options: EvaluateOptions = {},
 ): Evaluation {
+  const state = normalizeState(input);
   const issues = new IssueList();
   const teams = new Set(state.teams.map((t) => t.id));
   const groups = new Map(state.groups.map((g) => [g.id, g]));
@@ -170,7 +172,7 @@ export function evaluateTournament(
   };
 
   const unknown = (
-    code: "unknownTeam" | "unknownMatch" | "unknownGroup" | "unknownStage",
+    code: "unknownTeam" | "unknownMatch" | "unknownGroup" | "unknownStage" | "unknownRef",
     id: string,
   ) => issues.add({ severity: "error", code, message: `unknown id ${id}`, subject: id });
 
@@ -178,6 +180,10 @@ export function evaluateTournament(
     const key = refKey(ref);
     if (teamMemo.has(key)) return teamMemo.get(key);
     const result = guard(`ref:${key}`, undefined, (): string | undefined => {
+      if (!isParticipantRef(ref)) {
+        unknown("unknownRef", key);
+        return undefined;
+      }
       switch (ref.kind) {
         case "team":
           if (!teams.has(ref.teamId)) {
@@ -214,6 +220,7 @@ export function evaluateTournament(
   }
 
   const label = (ref: ParticipantRef): PlaceholderLabel => {
+    if (!isParticipantRef(ref)) return { key: "unknownTeam" };
     switch (ref.kind) {
       case "team":
         return { key: "unknownTeam" };

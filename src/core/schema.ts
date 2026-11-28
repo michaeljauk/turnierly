@@ -104,13 +104,19 @@ const tournamentStateShape = z.object({
   shootouts: z.array(shootoutSchema).optional(),
 });
 
-/** Shape plus every cross-reference error from `validateTournament`. Warnings do not fail. */
-export const tournamentStateSchema = tournamentStateShape.superRefine((state, ctx) => {
-  for (const issue of validateTournament(state)) {
-    if (issue.severity !== "error") continue;
-    ctx.addIssue({ code: "custom", message: `${issue.code}: ${issue.message}` });
-  }
-});
+/**
+ * Shape plus every cross-reference error from `validateTournament`. The cross-reference check
+ * runs only after the shape parsed clean (pipe), so it never sees malformed data. Warnings do
+ * not fail.
+ */
+export const tournamentStateSchema = tournamentStateShape.pipe(
+  z.custom<z.output<typeof tournamentStateShape>>().superRefine((state, ctx) => {
+    for (const issue of validateTournament(state)) {
+      if (issue.severity !== "error") continue;
+      ctx.addIssue({ code: "custom", message: `${issue.code}: ${issue.message}` });
+    }
+  }),
+);
 
 // Compile-time check: what the schema accepts fits the core types.
 export type ParsedTournamentState = z.infer<typeof tournamentStateSchema>;

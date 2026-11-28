@@ -1,5 +1,5 @@
-import { refKey, sourceMatchId } from "./refs";
-import { addMinutes, toMinutes } from "./time";
+import { expandRef, isParticipantRef, refKey, sourceMatchId } from "./refs";
+import { addMinutes, isLocalDateTime, toMinutes } from "./time";
 import type { Group, LocalDateTime, Match, ParticipantRef, Stage } from "./types";
 
 /** A match before it has a slot, a field, a time and a number. */
@@ -79,6 +79,16 @@ export function groupStageSpecs(stage: Stage, groups: readonly Group[]): MatchSp
   return specs;
 }
 
+/** Union of `expandRef` over refs. */
+function matchKeys(
+  refs: readonly ParticipantRef[],
+  sources: (matchId: string) => readonly ParticipantRef[] | undefined,
+): Set<string> {
+  const keys = new Set<string>();
+  for (const ref of refs) for (const k of expandRef(ref, sources)) keys.add(k);
+  return keys;
+}
+
 interface Placed {
   spec: MatchSpec;
   slot: number;
@@ -95,6 +105,10 @@ interface Placed {
 export function packSlots(specs: readonly MatchSpec[], fields: number): Placed[] {
   if (fields < 1) throw new RangeError("a stage needs at least one field");
   const byId = new Map(specs.map((s) => [s.id, s]));
+  const sourcesOf = (id: string): ParticipantRef[] | undefined => {
+    const s = byId.get(id);
+    return s ? [s.home, s.away] : undefined;
+  };
   const groupOrder = [...new Set(specs.map((s) => s.groupId ?? s.stageId))];
   const groupIndex = new Map(groupOrder.map((g, i) => [g, i]));
 
@@ -103,14 +117,8 @@ export function packSlots(specs: readonly MatchSpec[], fields: number): Placed[]
   const restKeys = (spec: MatchSpec): Set<string> => {
     const cached = restKeysMemo.get(spec.id);
     if (cached) return cached;
-    const keys = new Set<string>();
+    const keys = matchKeys([spec.home, spec.away], sourcesOf);
     restKeysMemo.set(spec.id, keys);
-    for (const ref of [spec.home, spec.away]) {
-      const source = sourceMatchId(ref);
-      const sourceSpec = source === undefined ? undefined : byId.get(source);
-      if (sourceSpec) for (const k of restKeys(sourceSpec)) keys.add(k);
-      else keys.add(refKey(ref));
-    }
     return keys;
   };
 
@@ -229,34 +237,57 @@ export interface Conflict {
   matchId: string;
   /** The other match, or the ref key for a source. */
   detail: string;
+  /** The source ref, for sourceNotFinished and sourceUnchecked. */
+  source?: ParticipantRef;
 }
 
 interface Timed {
   match: Match;
   start: number;
   end: number;
+  /** Direct keys of home and away. */
+  direct: string[];
+  /** Keys home and away can stand for, through winner and loser refs. */
+  expanded: Set<string>;
 }
 
 /**
  * Tournament-wide schedule check over every match, every ref kind and every field. A source
  * must end before the match that uses it starts. Two matches overlap when their time spans
- * (start to start + match minutes of their stage) intersect.
+ * (start to start + match minutes of their stage) intersect. A participant overlaps when one
+ * match names it directly and the other can stand for it: "winner of m1" overlaps with team A
+ * if A plays m1. Winner and loser of one match do not overlap with each other. Matches with a
+ * malformed time are skipped; validateTournament reports them.
  */
 export function scheduleConflicts(context: {
   stages: readonly Stage[];
   matches: readonly Match[];
 }): Conflict[] {
   const minutesOf = new Map(context.stages.map((s) => [s.id, s.matchMinutes]));
-  const timed: Timed[] = context.matches.map((m) => {
-    const start = toMinutes(m.scheduledAt);
-    return { match: m, start, end: start + (minutesOf.get(m.stageId) ?? 0) };
-  });
+  const all = new Map(context.matches.map((m) => [m.id, m]));
+  const sourcesOf = (id: string): ParticipantRef[] | undefined => {
+    const m = all.get(id);
+    return m ? [m.home, m.away] : undefined;
+  };
+  const timed: Timed[] = context.matches
+    .filter((m) => typeof m.scheduledAt === "string" && isLocalDateTime(m.scheduledAt))
+    .map((m) => {
+      const start = toMinutes(m.scheduledAt);
+      return {
+        match: m,
+        start,
+        end: start + (minutesOf.get(m.stageId) ?? 0),
+        direct: [refKey(m.home), refKey(m.away)],
+        expanded: matchKeys([m.home, m.away], sourcesOf),
+      };
+    });
   const byId = new Map(timed.map((t) => [t.match.id, t]));
   const lastEnd = (pick: (m: Match) => boolean): number | undefined => {
     const ends = timed.filter((t) => pick(t.match)).map((t) => t.end);
     return ends.length === 0 ? undefined : Math.max(...ends);
   };
   const sourceEnd = (ref: ParticipantRef): number | undefined => {
+    if (!isParticipantRef(ref)) return undefined;
     switch (ref.kind) {
       case "team":
         return undefined;
@@ -277,23 +308,44 @@ export function scheduleConflicts(context: {
     for (const ref of [a.match.home, a.match.away]) {
       const end = sourceEnd(ref);
       if (end !== undefined && end > a.start) {
-        conflicts.push({ kind: "sourceNotFinished", matchId: a.match.id, detail: refKey(ref) });
+        conflicts.push({
+          kind: "sourceNotFinished",
+          matchId: a.match.id,
+          detail: refKey(ref),
+          source: ref,
+        });
       }
     }
-    const keysA = [refKey(a.match.home), refKey(a.match.away)];
     for (let j = i + 1; j < sorted.length; j++) {
       const b = sorted[j] as Timed;
       if (b.start >= a.end) break;
       if (b.match.field === a.match.field) {
         conflicts.push({ kind: "fieldOverlap", matchId: b.match.id, detail: a.match.id });
       }
-      const keysB = [refKey(b.match.home), refKey(b.match.away)];
-      if (keysB.some((k) => keysA.includes(k))) {
+      const overlap =
+        b.direct.some((k) => a.expanded.has(k)) || a.direct.some((k) => b.expanded.has(k));
+      if (overlap) {
         conflicts.push({ kind: "participantOverlap", matchId: b.match.id, detail: a.match.id });
       }
     }
   }
   return conflicts;
+}
+
+/** True when the ref's source is one of the given matches, or a group or stage they play in. */
+function sourceInside(ref: ParticipantRef, matches: readonly Match[]): boolean {
+  if (!isParticipantRef(ref)) return false;
+  switch (ref.kind) {
+    case "team":
+      return true;
+    case "matchWinner":
+    case "matchLoser":
+      return matches.some((m) => m.id === ref.matchId);
+    case "groupRank":
+      return matches.some((m) => m.groupId === ref.groupId);
+    case "bestOfRank":
+      return matches.some((m) => m.stageId === ref.stageId);
+  }
 }
 
 /**
@@ -302,8 +354,8 @@ export function scheduleConflicts(context: {
  * and printed plans refer to them. Rule breaks are reported, not repaired.
  *
  * With `context` (all stages and matches of the tournament), the check runs tournament-wide:
- * the feeding group stage, other stages on the same fields. Without it, sources outside
- * `ordered` cannot be checked and come back as `sourceUnchecked`.
+ * the feeding group stage, dependent matches in later stages, other stages on the same fields.
+ * Without it, sources outside `ordered` cannot be checked and come back as `sourceUnchecked`.
  */
 export function retime(
   stage: Stage,
@@ -311,6 +363,7 @@ export function retime(
   start: LocalDateTime,
   context?: { stages: readonly Stage[]; matches: readonly Match[] },
 ): { matches: Match[]; conflicts: Conflict[] } {
+  if (!(stage.fields >= 1)) throw new RangeError("a stage needs at least one field");
   const matches = ordered.map((m, i) => ({
     ...m,
     field: (i % stage.fields) + 1,
@@ -322,20 +375,27 @@ export function retime(
     const stages = context.stages.some((s) => s.id === stage.id)
       ? context.stages
       : [...context.stages, stage];
+    // Keep what touches the moved matches: their own conflicts, overlaps with them, and
+    // matches elsewhere whose source is now one of them.
     const conflicts = scheduleConflicts({ stages, matches: merged }).filter(
-      (c) => ids.has(c.matchId) || ids.has(c.detail),
+      (c) =>
+        ids.has(c.matchId) ||
+        ids.has(c.detail) ||
+        (c.source !== undefined && c.source.kind !== "team" && sourceInside(c.source, matches)),
     );
     return { matches, conflicts };
   }
   const conflicts = scheduleConflicts({ stages: [stage], matches });
   for (const m of matches) {
     for (const ref of [m.home, m.away]) {
-      const inside =
-        ref.kind === "team" ||
-        ((ref.kind === "matchWinner" || ref.kind === "matchLoser") && ids.has(ref.matchId)) ||
-        (ref.kind === "groupRank" && matches.some((x) => x.groupId === ref.groupId)) ||
-        (ref.kind === "bestOfRank" && matches.some((x) => x.stageId === ref.stageId));
-      if (!inside) conflicts.push({ kind: "sourceUnchecked", matchId: m.id, detail: refKey(ref) });
+      if (!sourceInside(ref, matches)) {
+        conflicts.push({
+          kind: "sourceUnchecked",
+          matchId: m.id,
+          detail: refKey(ref),
+          source: ref,
+        });
+      }
     }
   }
   return { matches, conflicts };

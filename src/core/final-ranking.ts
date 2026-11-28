@@ -1,3 +1,4 @@
+import { normalizeState } from "./normalize";
 import type { Evaluation } from "./resolve";
 import type { TournamentState } from "./types";
 
@@ -27,7 +28,8 @@ export interface FinalRanking {
  * further (later stage, later knockout round) come first, then the better group rank in the
  * latest group stage they played. Teams with the same group rank share a place.
  */
-export function finalRanking(state: TournamentState, evaluation: Evaluation): FinalRanking {
+export function finalRanking(input: TournamentState, evaluation: Evaluation): FinalRanking {
+  const state = normalizeState(input);
   const known = new Set(state.teams.map((t) => t.id));
   const fixed = new Map<string, Omit<FinalRankingRow, "teamId">>();
   const taken = new Set<number>();

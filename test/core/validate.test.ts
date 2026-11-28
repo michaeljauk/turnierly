@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { semifinalBracket } from "../../src/core/bracket";
 import type { IssueCode } from "../../src/core/issues";
+import { refKey } from "../../src/core/refs";
 import { evaluateTournament } from "../../src/core/resolve";
-import { scheduleGroupStage, scheduleSpecs, stageEnd } from "../../src/core/schedule";
+import { finalRanking } from "../../src/core/final-ranking";
+import { normalizeState } from "../../src/core/normalize";
+import {
+  retime,
+  scheduleConflicts,
+  scheduleGroupStage,
+  scheduleSpecs,
+  stageEnd,
+} from "../../src/core/schedule";
 import { tournamentStateSchema } from "../../src/core/schema";
 import { standings } from "../../src/core/standings";
 import {
@@ -122,6 +131,31 @@ describe("validateTournament", () => {
         s.overrides.push({ stageId: "groups", groupId: "A", teamId: "B1", rank: 1, reason: "x" }),
     ],
     [
+      "a pair meeting more often than the legs",
+      "extraMatch",
+      (s) => {
+        const m = s.matches.find((x) => x.groupId === "A")!;
+        s.matches.push({ ...m, id: "extra", number: 99, scheduledAt: "2027-01-09T15:00" });
+      },
+    ],
+    [
+      "a final knockout match level without a deciding shoot-out",
+      "undecidedKnockout",
+      (s) => {
+        const sf1 = s.matches.find((m) => m.id === "ko-sf1")!;
+        sf1.status = "final";
+        sf1.score = { home: 2, away: 2 };
+        sf1.penalties = { home: 4, away: 4 };
+      },
+    ],
+    [
+      "a placement match and a placing group on one place",
+      "duplicatePlace",
+      (s) => (s.groups[0]!.placesFrom = 3),
+    ],
+    ["a malformed time", "invalidTime", (s) => (s.matches[0]!.scheduledAt = "9 Uhr")],
+    ["a malformed source", "unknownRef", (s) => (s.matches[0]!.home = null as never)],
+    [
       "shoot-out naming an outsider",
       "invalidShootout",
       (s) => (s.shootouts = [{ groupId: "A", teamIds: ["A1", "B1"] }]),
@@ -150,7 +184,11 @@ describe("validateTournament", () => {
 
   it("reports an override that resolves no tie as a warning", () => {
     const s = planned();
-    for (const m of s.matches.filter((x) => x.groupId === "A")) play(s.matches, m.id, 1, 0);
+    // The lower id wins every match: A1, A2, A3 by points. A3 on rank 1 resolves no tie.
+    for (const m of s.matches.filter((x) => x.groupId === "A")) {
+      const homeFirst = refKey(m.home) < refKey(m.away);
+      play(s.matches, m.id, homeFirst ? 1 : 0, homeFirst ? 0 : 1);
+    }
     s.overrides.push({ stageId: "groups", groupId: "A", teamId: "A3", rank: 1, reason: "x" });
     const issues = validateTournament(s);
     expect(issues.filter((i) => i.severity === "error")).toEqual([]);
@@ -310,5 +348,97 @@ describe("completeness and the single table path", () => {
       "headToHead",
       "lots",
     ]);
+  });
+});
+
+describe("overrides and later deciders", () => {
+  // A, B and C level on everything (all 1:1, all beat D).
+  const matches = [
+    result("A", "A", 1, 1, "B"),
+    result("A", "B", 1, 1, "C"),
+    result("A", "C", 1, 1, "A"),
+    result("A", "A", 1, 0, "D"),
+    result("A", "B", 1, 0, "D"),
+    result("A", "C", 1, 0, "D"),
+  ];
+  const base = (lotSeed: string | undefined, rank: number): TournamentState => {
+    const st = settings({ tiebreakOrder: ["points", "goalDifference", "lots"] });
+    if (lotSeed === undefined) delete st.lotSeed;
+    else st.lotSeed = lotSeed;
+    return state({
+      settings: st,
+      teams: ["A", "B", "C", "D"].map(team),
+      stages: [groupStage()],
+      groups: [group("A", ["A", "B", "C", "D"])],
+      matches,
+      overrides: [{ stageId: "groups", groupId: "A", teamId: "C", rank, reason: "jury" }],
+    });
+  };
+  const ranks = (s: TournamentState) =>
+    evaluateTournament(s).tables.A?.rows.map((r) => [r.teamId, r.rank, r.needsDecider]);
+
+  it("keeps the overridden team when the seed arrives, and draws the rest", () => {
+    const before = ranks(base(undefined, 1));
+    expect(before).toEqual([
+      ["C", 1, null],
+      ["A", 2, "lots"],
+      ["B", 2, "lots"],
+      ["D", 4, null],
+    ]);
+    for (let i = 0; i < 10; i++) {
+      const after = evaluateTournament(base(`seed-${i}-0123456789abcdef`, 1));
+      const rows = after.tables.A?.rows ?? [];
+      expect(rows[0]).toMatchObject({ teamId: "C", rank: 1, decidedBy: "override" });
+      expect(rows.slice(1, 3).map((r) => [r.rank, r.decidedBy, r.needsDecider])).toEqual([
+        [2, "lots", null],
+        [3, "lots", null],
+      ]);
+    }
+  });
+
+  it("does not freeze a tie when its override is rejected", () => {
+    // Rank 2 would split A and B onto ranks 1 and 3: rejected, so lots decide all three.
+    const ev = evaluateTournament(base("seed-0-0123456789abcdef", 2));
+    expect(ev.tables.A?.rejectedOverrides).toHaveLength(1);
+    expect(ev.tables.A?.rows.map((r) => r.rank)).toEqual([1, 2, 3, 4]);
+    expect(ev.tables.A?.rows.slice(0, 3).every((r) => r.decidedBy === "lots")).toBe(true);
+  });
+});
+
+describe("robust input", () => {
+  it("does not report winner and loser of one match as overlapping", () => {
+    const s = planned();
+    const third = s.matches.find((m) => m.id === "ko-third")!;
+    const final = s.matches.find((m) => m.id === "ko-final")!;
+    third.scheduledAt = final.scheduledAt;
+    third.field = 2;
+    const conflicts = scheduleConflicts({
+      stages: [s.stages[0]!, { ...s.stages[1]!, fields: 2 }],
+      matches: s.matches,
+    });
+    expect(conflicts.filter((c) => c.kind === "participantOverlap")).toEqual([]);
+  });
+
+  it("refuses a stage without fields in retime", () => {
+    const s = planned();
+    expect(() =>
+      retime({ ...s.stages[1]!, fields: 0 }, s.matches.slice(-2), "2027-01-09T12:00"),
+    ).toThrow(RangeError);
+  });
+
+  it("fills missing collections of an old state", () => {
+    const old = { settings: { points: { win: 3, draw: 1, loss: 0 } } } as never;
+    const n = normalizeState(old);
+    expect(n.settings.tiebreakOrder).toEqual(DEFAULT_TIEBREAK_ORDER);
+    expect([n.teams, n.stages, n.groups, n.matches, n.overrides, n.shootouts]).toEqual([
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+    ]);
+    expect(() => validateTournament(old)).not.toThrow();
+    expect(() => finalRanking(old, evaluateTournament(old))).not.toThrow();
   });
 });

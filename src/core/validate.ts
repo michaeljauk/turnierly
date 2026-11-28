@@ -1,7 +1,9 @@
 import { type Issue, IssueList } from "./issues";
-import { refKey } from "./refs";
+import { normalizeState } from "./normalize";
+import { isParticipantRef, refKey } from "./refs";
 import { evaluateTournament } from "./resolve";
 import { scheduleConflicts } from "./schedule";
+import { isLocalDateTime } from "./time";
 import type { Group, Match, ParticipantRef, TournamentState } from "./types";
 
 /**
@@ -9,7 +11,8 @@ import type { Group, Match, ParticipantRef, TournamentState } from "./types";
  * refuses the write if an issue has severity `error`. Warnings (schedule clashes, overrides that
  * do not apply) are shown to the organiser.
  */
-export function validateTournament(state: TournamentState): Issue[] {
+export function validateTournament(input: TournamentState): Issue[] {
+  const state = normalizeState(input);
   const issues = new IssueList();
   const error = (code: Issue["code"], message: string, subject?: string): void =>
     issues.add({ severity: "error", code, message, ...(subject === undefined ? {} : { subject }) });
@@ -59,6 +62,10 @@ export function validateTournament(state: TournamentState): Issue[] {
   const matches = new Map(state.matches.map((m) => [m.id, m]));
 
   const checkRef = (ref: ParticipantRef, where: string): void => {
+    if (!isParticipantRef(ref)) {
+      error("unknownRef", `${where}: malformed source ${refKey(ref)}`, where);
+      return;
+    }
     switch (ref.kind) {
       case "team":
         if (!teams.has(ref.teamId))
@@ -112,10 +119,35 @@ export function validateTournament(state: TournamentState): Issue[] {
     }
   }
 
-  // Matches.
+  // Matches. Places decided by a group with placesFrom share the map with placement matches.
   const places = new Map<number, string>();
+  const claimPlace = (place: number, by: string, subject: string): void => {
+    const other = places.get(place);
+    if (other !== undefined) {
+      error("duplicatePlace", `place ${place} is decided by ${other} and ${by}`, subject);
+    }
+    places.set(place, by);
+  };
+  for (const g of state.groups) {
+    if (g.placesFrom === undefined) continue;
+    for (let i = 0; i < g.entrants.length; i++) claimPlace(g.placesFrom + i, `group ${g.id}`, g.id);
+  }
+  const pairCount = new Map<string, number>();
   for (const m of state.matches) {
     const where = `match ${m.id}`;
+    if (typeof m.scheduledAt !== "string" || !isLocalDateTime(m.scheduledAt)) {
+      error("invalidTime", `${where}: time ${String(m.scheduledAt)} is not YYYY-MM-DDTHH:MM`, m.id);
+    }
+    const level = (x: { home: number; away: number } | null): boolean =>
+      x !== null && x.home === x.away;
+    if (
+      m.groupId === undefined &&
+      m.status === "final" &&
+      level(m.score) &&
+      (m.penalties === null || level(m.penalties))
+    ) {
+      error("undecidedKnockout", `${where}: final and level without a deciding shoot-out`, m.id);
+    }
     const stage = stages.get(m.stageId);
     if (!stage) error("unknownStage", `${where}: unknown stage ${m.stageId}`, m.id);
     else if (m.field < 1 || m.field > stage.fields) {
@@ -144,11 +176,19 @@ export function validateTournament(state: TournamentState): Issue[] {
       }
     }
     for (const place of m.decides ? [m.decides.winner, m.decides.loser] : []) {
-      const other = places.get(place);
-      if (other !== undefined) {
-        error("duplicatePlace", `place ${place} is decided by ${other} and ${m.id}`, m.id);
+      claimPlace(place, `match ${m.id}`, m.id);
+    }
+    // A pair that meets more often than the stage's legs would never let the group complete.
+    const g = m.groupId === undefined ? undefined : groups.get(m.groupId);
+    if (g) {
+      const pair = [refKey(m.home), refKey(m.away)].sort().join("|");
+      const key = `${g.id}|${pair}`;
+      const count = (pairCount.get(key) ?? 0) + 1;
+      pairCount.set(key, count);
+      const legs = stages.get(g.stageId)?.legs ?? 1;
+      if (count > legs) {
+        error("extraMatch", `${where}: ${pair} meet more than ${legs}x in ${g.name}`, m.id);
       }
-      places.set(place, m.id);
     }
   }
 
@@ -209,6 +249,7 @@ export function validateTournament(state: TournamentState): Issue[] {
 function findCycles(state: TournamentState): string[][] {
   const deps = new Map<string, string[]>();
   const refDeps = (ref: ParticipantRef): string[] => {
+    if (!isParticipantRef(ref)) return [];
     switch (ref.kind) {
       case "team":
         return [];
