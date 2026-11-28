@@ -24,7 +24,9 @@ const FINAL_CLOSE = { 4403: "linkRevoked", 4404: "notPublic" };
  * "notPublic". `goneState`: the final state when polling answers 404 (the helper link or the
  * public tournament is gone); without it, a 404 counts as offline. A socket that gives no answer
  * to its keep-alive `ping` in time (`heartbeat`) counts as lost: the page reports "connecting",
- * polls, and opens a new socket. `pingMs` and `pongMs` are for tests.
+ * polls, and opens a new socket. A socket that closes without a final code reports "connecting",
+ * or "offline" when the last poll got no answer or the browser says it is offline: a network may
+ * block the WebSocket upgrade and still pass HTTP. `pingMs` and `pongMs` are for tests.
  * @param {{ wsPath: string, pollPath: string, version: number, goneState?: string,
  *   onSnapshot: (snapshot: object) => void, onStatus?: (state: string, version: number) => void,
  *   pingMs?: number, pongMs?: number }} options
@@ -39,6 +41,11 @@ export function connectLive(options) {
   let beat = null;
   /** Set once the room ended the connection for good. */
   let ended = null;
+  /**
+   * False after a poll that got no answer, true after a poll that got one. Until the first poll
+   * nothing says that the network is down.
+   */
+  let pollAnswered = true;
 
   const status = (state) => options.onStatus?.(ended ?? state, version);
 
@@ -79,6 +86,7 @@ export function connectLive(options) {
         credentials: "same-origin",
         cache: "no-store",
       });
+      pollAnswered = true;
       if (ended) return;
       if (res.status === 404 && options.goneState) {
         end(options.goneState);
@@ -88,6 +96,7 @@ export function connectLive(options) {
       // "online" only with an open socket: a new socket after a lost one may hang in CONNECTING.
       if (res.status === 200 || res.status === 304) status(pollState());
     } catch {
+      pollAnswered = false;
       status("offline");
     }
   }
@@ -179,7 +188,10 @@ export function connectLive(options) {
         return;
       }
       if (ended) return;
-      status("offline");
+      // A network that passes HTTP but blocks the WebSocket upgrade closes every socket (error,
+      // then 1006) while commands and polls get answers. So a close alone does not say offline:
+      // only a poll without an answer, or a browser that says it is offline, does.
+      status(pollAnswered && globalThis.navigator?.onLine !== false ? "connecting" : "offline");
       // A link or tournament that is gone fails the upgrade without a close code: ask once.
       if (retry === 0) void poll();
       startPolling();

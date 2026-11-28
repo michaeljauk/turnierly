@@ -27,6 +27,11 @@ export function rememberEntry(
   matchId: string,
   version: number,
 ): Record<string, number[]>;
+export function normaliseEntries(entries: Record<string, number[]>): Record<string, number[]>;
+export function sortedEntriesStore(store: {
+  load: () => Record<string, number[]>;
+  save: (value: Record<string, number[]>) => void;
+}): { load: () => Record<string, number[]>; save: (value: Record<string, number[]>) => void };
 export function forgetEntry(
   entries: Record<string, number[]>,
   matchId: string,
@@ -79,7 +84,7 @@ export function canUndo(
   matchId: string,
 ): boolean;
 export function requestBody<C extends object>(
-  entry: { clientId: string; after?: string[] },
+  entry: { clientId: string; after?: string[]; target?: string },
   command: C,
 ): C & { clientId: string; after?: string[] };
 export function pendingEntries<E extends { command: { matchId?: string }; stuck?: boolean }>(

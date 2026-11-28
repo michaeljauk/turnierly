@@ -47,7 +47,11 @@ open socket sees no close: they show the connection as connecting, poll, and rec
 that gets an answer shows the connection as live only while a socket is open; while the new
 socket still connects, it stays connecting. The reconnect wait starts again at 1 to 2 seconds
 after each socket that opens, so on a path that keeps the socket open but drops the `pong`, a page
-reconnects about every 42 seconds and its state changes between live and connecting.
+reconnects about every 42 seconds and its state changes between live and connecting. A socket
+that closes without a final code (see below) shows the connection as connecting, not offline: a
+network may block the WebSocket upgrade (the socket fails and closes with `1006`) and still pass
+HTTP. The connection shows offline only after a poll that got no answer, or while the browser
+says it is offline.
 
 Close codes:
 
@@ -256,32 +260,39 @@ Result commands (organisers and helpers):
 | `finishMatch`  | `matchId`                                         | a level knockout match needs penalties       |
 | `undo`         | `matchId`, `entryVersion?`, `after?`              | reverts the latest result entry of the match |
 
-**Undo** reverts the newest result entry of the match that no undo reverted yet. `entryVersion`
-is the `version` the answer of that entry reported. If a later entry changed the match since, the
-undo is refused with `409 undoStale`. Only the later result entries of the match that the sender
-names in `after` (same link or organiser, see "Client ids") do not count: the sender may have no
-version of its own entry, e.g. an entry it discarded after server errors that the room did store.
-A later entry of another phone on the same link counts, because the phone did not name it. An
-`entryVersion` above the current version is refused with `409 versionConflict`. The answer names
-the entry it took back: `data: { "undid": <version of that entry> }`, also in the answer to a
-resend (`duplicate`).
+**Undo** reverts the newest result entry of the match that no undo reverted yet. `entryVersion` is
+the `version` the answer of that entry reported. If a later entry changed the match since, the undo
+is refused with `409 undoStale`. Only the later result entries of the match that the sender names in
+`after` (same link or organiser, see "Client ids") do not count as such a change: the sender may
+have no version of its own entry, e.g. an entry it discarded after server errors that the room did
+store. A later entry of another phone on the same link counts, because the phone did not name it. An
+`entryVersion` above the current version is refused with `409 versionConflict`. The answer names the
+entry it took back: `data: { "undid": <version of that entry> }`, also in the answer to a resend
+(`duplicate`).
 
-An organiser may undo any entry, also without `entryVersion`. A helper may undo only an entry of
-its own phone: the newest entry must be the one `entryVersion` names, or one whose client id the
-undo names in `after`, and it must come from the same link. Otherwise the answer is
-`409 notYourEntry`, also for a helper undo without `entryVersion` and `after`; an undo on a match
+An organiser may undo any entry, also without `entryVersion`. A helper may undo only an entry of its
+own phone, from the same link. A helper undo with `entryVersion` takes back only the entry with that
+version, never another one. The room takes back only the newest entry of a match, so when a later
+entry that `after` excuses is newer (an own entry the phone discarded and the room stored), the room
+refuses the undo with `409 undoNotNewest` and takes back nothing; it does not take back that newer
+entry in its place. For a helper undo with `entryVersion`, `after` only decides between this refusal
+and `undoStale`. A helper undo without `entryVersion` (the narrowed undo below) names its entry
+through `after`, and only through an `after` with exactly one client id: the newest entry must have
+that client id. Another client id in `after` never makes an entry the target. Otherwise the answer
+is `409 notYourEntry`, also for a helper undo without `entryVersion` and `after`; an undo on a match
 without entries is `409 nothingToUndo`. The helper page keeps the versions of its own entries per
-match, sends the newest with each undo and disables the undo button when it has none. The newest
-is the highest version, not the last answer to arrive: a late answer for an older entry does not
-make an undo name that older entry. After a
-lost answer it resends the entry first; the `duplicate` answer gives the entry's version, so the
-undo behind it names that version. If the helper discards an undo after server errors, the page
-cannot know whether the room stored it; if the room refuses an undo for good, the page's idea of
-its newest entry was wrong. In both cases the page does not guess: it forgets its own entries of
-that match, and the undo button of the match stays off until the page has a new own entry there.
-The undos of that match queued behind it are not sent either, unless a newer queued entry of the
-page comes before them; the page lists them as not sent. The helper can still correct the score
-with the score controls, and the organiser can correct it too.
+match, sends the newest with each undo and disables the undo button when it has none. The newest is
+the highest version, not the last answer to arrive: a late answer for an older entry does not make
+an undo name that older entry. The page sorts the stored lists each time it reads them, so a list
+that an older page stored in arrival order counts the same way. After a lost answer it resends the
+entry first; the `duplicate` answer gives the entry's version, so the undo behind it names that
+version. If the helper discards an undo after server errors, the page cannot know whether the room
+stored it; if the room refuses an undo for good, the page's idea of its newest entry was wrong. In
+both cases the page does not guess: it forgets its own entries of that match, and the undo button of
+the match stays off until the page has a new own entry there. The undos of that match queued behind
+it are not sent either, unless a newer queued entry of the page comes before them; the page lists
+them as not sent. The helper can still correct the score with the score controls, and the organiser
+can correct it too.
 
 An undo can also rest on a result entry that waits before it in the queue: the helper entered a
 wrong goal and pressed undo, and no newer queued entry of the page comes between them. If the
@@ -297,19 +308,36 @@ entry for good, there is nothing to take back: the page forgets its own entries 
 and does not send the undo. In both cases the further undos of the match that rested on the
 forgotten entries are not sent either. Such a narrowed undo stays bound to its discarded entry:
 when another entry of the match is discarded or refused later, the narrowed undo stays in the
-queue, and it does not count against the page's own entries for the undo button. If a stored
-answer (`200`) for the discarded entry arrives later, because another tab of the phone still had
-a request for it in flight, the page records the entry's version as an own entry and the undo is
-no longer narrowed: it is bound to that version and leaves with that entry's `entryVersion`.
-While that version is still an own entry of the page, the bound undo counts against the page's
-own entries for the undo button, so the button does not allow a second undo for the same entry;
-once the page forgot that version, the bound undo no longer counts. The undo stays bound to that
-version: when another entry of the match is discarded or refused later, the undo stays in the
-queue and is not counted as resting on that entry. The room takes it back only when that version
-is still the newest entry of the match. If an earlier undo of the page took back that entry
-first (the room reports its version as `undid`), the page unbinds the queued undo again: it
-leaves as any other undo, with the version of the newest own entry left, so two undos take back
-two own entries and never an entry of another phone.
+queue, and it does not count against the page's own entries for the undo button. An undo that
+leaves without `entryVersion` and is not narrowed (the page has no own entry of the match left)
+leaves without `after`, so the room refuses it and never takes back a discarded entry that the
+helper did not mean. If a stored answer (`200`) for the discarded entry arrives later, because
+another tab of the phone still had a request for it in flight, the page records the entry's
+version as an own entry and the undo is no longer narrowed: it is bound to that version and
+leaves with that entry's `entryVersion`. While that version is still an own entry of the page,
+the bound undo counts against the page's own entries for the undo button, so the button does not
+allow a second undo for the same entry; once the page forgot that version, the bound undo no
+longer counts. The undo stays bound to that version: when another entry of the match is
+discarded or refused later, the undo stays in the queue and is not counted as resting on that
+entry. The room takes it back only when that version is still the newest entry of the match.
+
+Such a late answer can make the discarded entry the newest own entry of the match, although the
+helper pressed the queued undos of the match before it came. So the late answer does not change
+what those undos take back: each queued undo of the match that is not bound yet and that no
+queued result entry covers is bound to the version it named before the answer (the first one to
+the newest own entry, the next one to the entry before it). While the late entry is the newest
+entry of the match, the room refuses such an undo with `undoNotNewest`. The page treats that as
+any refused undo: the notice names the undo and says that nothing was taken back, the page
+forgets its own entries of that match, and the undo button of the match stays off until the page
+has a new own entry there. The undo bound to the late entry itself stays in the queue and takes
+that entry back if it is still the newest. If an earlier undo of the page took back the entry of
+a bound undo first (the room reports its version as `undid`), the page unbinds the queued undo
+again: it leaves with the version of the newest own entry left, but it keeps its narrowed
+`after`, which names only the discarded entry, not the `after` of an undo queued now. So a newer
+stored entry that the phone discarded does not count as excused, and the room refuses the undo
+with `undoStale` or `undoNotNewest` instead of taking an entry back. Without an own entry left,
+the unbound undo leaves without `entryVersion` and without `after`, and the room refuses it. It
+never takes back an entry of another phone.
 
 The page lists the undos it did not send in a "not sent" list. The list stays in localStorage per
 helper link, with the last 20 entries, and every tab of the phone shows it. It stays on the page

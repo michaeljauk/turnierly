@@ -286,6 +286,8 @@ export const de: Messages = {
       stageStarted: "Spiele dieser Phase haben begonnen.",
       nothingToUndo: "Für dieses Spiel gibt es nichts rückgängig zu machen.",
       undoStale: "Das Spiel hat sich seit diesem Eintrag geändert.",
+      undoNotNewest:
+        "Nach diesem Eintrag kam noch eine Eingabe dieses Geräts an. Nichts wurde zurückgenommen; korrigiere den Stand mit +1 und -1.",
       notYourEntry:
         "Die letzte Eingabe zu diesem Spiel kam nicht von diesem Gerät. Sie bleibt; frag die Turnierleitung.",
       stateInvalid: "Das Turnier lässt sich gerade nicht laden. Die Turnierleitung ist informiert.",

@@ -39,6 +39,7 @@ import {
   retryDelay,
   saveChanged,
   sentCommand,
+  sortedEntriesStore,
 } from "./policy.js";
 
 const token = location.pathname.split("/")[2];
@@ -118,11 +119,13 @@ function stored(key, empty = () => ({})) {
 }
 
 /**
- * Versions of this phone's own result entries per match, newest last. An undo names the newest
- * one (`outgoing` in policy.js), so it never takes back an organiser's correction or another
- * phone's entry: the room refuses a helper undo that names no entry of this phone.
+ * Versions of this phone's own result entries per match, sorted by version (newest last). An
+ * undo names the newest one (`outgoing` in policy.js), so it never takes back an organiser's
+ * correction or another phone's entry: the room refuses a helper undo that names no entry of this
+ * phone. Every read sorts the lists (`sortedEntriesStore`): an older page stored them in arrival
+ * order.
  */
-const ownEntries = stored(`turnierly-entries-${token.slice(0, 8)}`);
+const ownEntries = sortedEntriesStore(stored(`turnierly-entries-${token.slice(0, 8)}`));
 /** Client ids of discarded entries per match: later entries name them in `after`. */
 const discardedEntries = stored(`turnierly-discarded-${token.slice(0, 8)}`);
 /**
@@ -330,6 +333,9 @@ async function flush() {
     // a try without network. An error while the page shows a stored answer (render, notice)
     // keeps the try status recorded for that answer.
     if (inRequest) lastTry = { status: 0, code: "network" };
+    // Also an error while the page shows a stored answer waits `retryDelay` before the next
+    // entry, so the rest of the queue pauses although the network did not fail. Such an error is
+    // a bug of the page, and the pause only delays the queue; nothing is lost.
     clearTimeout(retryTimer);
     retryTimer = setTimeout(flush, retryDelay(attempts));
     attempts += 1;

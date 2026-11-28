@@ -296,6 +296,8 @@ export const en = {
       stageStarted: "Matches of this stage have started.",
       nothingToUndo: "Nothing to undo for this match.",
       undoStale: "The match changed since that entry.",
+      undoNotNewest:
+        "A later entry of this phone arrived after that one. Nothing was taken back; correct the score with +1 and -1.",
       notYourEntry:
         "The latest entry of this match did not come from this phone. It stays; ask the organisers.",
       stateInvalid: "The tournament cannot be loaded right now. The organisers see the issue.",

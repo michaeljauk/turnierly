@@ -178,6 +178,41 @@ export function rememberEntry(entries, matchId, version) {
 }
 
 /**
+ * `entries` as loaded from storage, with each match's list sorted by version (`rememberEntry`
+ * keeps it so). A list that an older page stored in arrival order would make `outgoing` and
+ * `forgetEntry` read a wrong newest entry. Lists that are sorted already stay the same objects;
+ * when all are, `entries` itself is returned. The `UNDONE_KEY` list keeps its order.
+ * @param {Record<string, number[]>} entries
+ * @returns {Record<string, number[]>}
+ */
+export function normaliseEntries(entries) {
+  if (!entries || typeof entries !== "object") return entries;
+  let next = entries;
+  for (const [key, list] of Object.entries(entries)) {
+    if (key === UNDONE_KEY || !Array.isArray(list)) continue;
+    if (list.every((v, i) => i === 0 || list[i - 1] < v)) continue;
+    const sorted = [...new Set(list)].sort((a, b) => a - b).slice(-MAX_OWN_ENTRIES);
+    next = { ...next, [key]: sorted };
+  }
+  return next;
+}
+
+/**
+ * The store of the own entries (`entries`) that helper.js reads and writes: every read sorts the
+ * lists (`normaliseEntries`), so each reader of the stored lists (the queue state, `sentCommand`,
+ * the Undo button) sees them sorted. Writes go through unchanged.
+ * @template {{ load: () => Record<string, number[]>, save: (value: Record<string, number[]>) => void }} S
+ * @param {S} store
+ * @returns {{ load: () => Record<string, number[]>, save: (value: Record<string, number[]>) => void }}
+ */
+export function sortedEntriesStore(store) {
+  return {
+    load: () => normaliseEntries(store.load()),
+    save: (value) => store.save(value),
+  };
+}
+
+/**
  * `entries` with `version` in the list of versions the phone no longer counts (`UNDONE_KEY`).
  * @param {Record<string, number[]>} entries
  * @param {number} version
@@ -425,13 +460,19 @@ export function canUndo(entries, queue, matchId) {
 
 /**
  * The request body of a queue entry: the command as it leaves (`command`, e.g. an undo with the
- * version of its entry), its client id and its `after` list when that is not empty.
- * @template {object} C
- * @param {{ clientId: string, after?: string[] }} entry
+ * version of its entry), its client id and its `after` list when that is not empty. An undo
+ * without a version names its entry only through `after`, so only an undo narrowed to a
+ * discarded entry (`target`, whose `after` names only that entry) sends `after` then. Any other
+ * undo without a version leaves without `after`: its `after` may name a discarded entry that the
+ * helper did not mean, and the room refuses the undo instead of taking that entry back.
+ * @template {{ type?: string, entryVersion?: number }} C
+ * @param {{ clientId: string, after?: string[], target?: string }} entry
  * @param {C} command
  */
 export function requestBody(entry, command) {
-  const after = entry.after ?? [];
+  const unnamed =
+    command.type === "undo" && command.entryVersion === undefined && entry.target === undefined;
+  const after = unnamed ? [] : (entry.after ?? []);
   return { ...command, clientId: entry.clientId, ...(after.length > 0 ? { after } : {}) };
 }
 
@@ -533,12 +574,56 @@ function releaseTarget(queue, clientId, version) {
 }
 
 /**
+ * The queue after a late stored answer added `version` to the own entries of the match: the
+ * entry had left this queue already (the helper discarded it, and another tab's request for it
+ * reached the room). That version may be newer than the entries the queued undos of the match
+ * were meant for, because the helper pressed them before the answer came. So each queued undo of
+ * the match that is not bound yet (`boundUndo`) and that no queued result entry covers is bound
+ * to the version it named before the answer (`entryVersion` on its command): the first one to
+ * the newest own entry in `known`, the next one to the entry before, and so on, without the
+ * versions that bound undos name already. An undo for which no version is left stays as it is.
+ * The late version thus never becomes the entry such an undo takes back. While the late entry is
+ * newer, the room refuses the bound undo (`undoNotNewest`), and the page treats that as any
+ * refused undo (`abandonUndo`).
+ * @template {{ command: { type: string, matchId?: string, entryVersion?: number }, target?: string }} E
+ * @param {E[]} queue
+ * @param {number[]} known own entries of the match before the answer, sorted by version
+ * @param {string} matchId
+ * @returns {E[]}
+ */
+function keepNamedVersions(queue, known, matchId) {
+  const ofMatch = queue.filter((e) => e.command.matchId === matchId);
+  const taken = new Set(ofMatch.filter(boundUndo).map((e) => e.command.entryVersion));
+  const free = known.filter((v) => !taken.has(v));
+  const binds = new Map();
+  let own = 0;
+  for (const e of ofMatch) {
+    if (boundUndo(e)) continue;
+    if (e.command.type !== "undo") own += 1;
+    else if (own > 0) own -= 1;
+    else {
+      const version = free.at(-1 - binds.size);
+      if (version === undefined) break;
+      binds.set(e, version);
+    }
+  }
+  if (binds.size === 0) return queue;
+  return queue.map((e) => {
+    const version = binds.get(e);
+    if (version === undefined) return e;
+    return /** @type {E} */ ({ ...e, command: { ...e.command, entryVersion: version } });
+  });
+}
+
+/**
  * The queue state after the answer to `entry`, sent as `command` (`sentCommand`). Pass the state
  * as stored now, not as it was before the request: another tab may have changed it meanwhile.
  * - "sent": the entry leaves the queue, `entries` records the answer (`recordAnswer`). When it
  *   records the version of a result entry, an undo narrowed to that entry is bound to that
- *   version instead (`releaseTarget`). When an undo took back an entry (`data.undid`), a queued
- *   undo bound to that version is unbound again (`unbindUndone`).
+ *   version instead (`releaseTarget`). When that entry had left this queue already (a late
+ *   answer from another tab), the other queued undos of the match keep the entries they named
+ *   (`keepNamedVersions`). When an undo took back an entry (`data.undid`), a queued undo bound to
+ *   that version is unbound again (`unbindUndone`).
  * - "retry": the entry stays. A server error (`countsAsServerError`) counts one try; at
  *   `MAX_SERVER_TRIES` the queue gives up on the entry (`stuck`) until the helper sends it again
  *   or discards it. The other retry answers do not count.
@@ -575,6 +660,11 @@ export function applyAnswer(state, entry, command, status, body) {
     const stored = command.type !== "undo" && entries !== state.entries && version !== undefined;
     const undid = command.type === "undo" && version !== undefined ? body?.data?.undid : undefined;
     let queue = stored ? releaseTarget(rest, entry.clientId, version) : rest;
+    const late = stored && rest.length === state.queue.length;
+    if (late) {
+      const matchId = command.matchId ?? "";
+      queue = keepNamedVersions(queue, state.entries[matchId] ?? [], matchId);
+    }
     if (typeof undid === "number") queue = unbindUndone(queue, undid);
     return { ...result, state: { ...state, queue, entries } };
   }

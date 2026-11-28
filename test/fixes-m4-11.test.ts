@@ -72,57 +72,62 @@ describe("a bound undo whose entry an earlier own undo took back (M1)", () => {
     return { ...ctx, dVersion: lateBody.version, g7Version };
   }
 
-  it("the two undos take back both own entries (probe_boundUndoOvertake)", async () => {
-    const { phone, dVersion, g7Version } = await overtake("fix11-overtake");
-    // u1 takes back the newest entry, which is d.
-    const first = await undid(await phone.sendFirst());
-    expect(first.undid).toBe(dVersion);
-    // u2 lost its binding to d's version: it names the newest own entry left, g7.
-    expect(phone.queue[0]?.command.entryVersion).toBeUndefined();
+  // Round 12 (M1 of the round-11 review) rebuilt the four tests below. In round 11, u1 left with
+  // the newest own version, d's, and took back d, although the helper meant g7; u2 was then
+  // unbound and took back g7. Now the late answer binds u1 to g7, the version it named before,
+  // and the room takes back only that version: u1 is refused (`undoNotNewest`) because d is
+  // newer, and u2, bound to d, takes back d. g7 stays; nothing takes back an entry not meant.
+  it("u1 is refused instead of taking back d, u2 takes back d (probe_boundUndoOvertake)", async () => {
+    const { phone, matchId, dVersion, g7Version } = await overtake("fix11-overtake");
+    // u1 keeps the version it named before d's late answer: g7.
     expect(sentCommand(phone.next(), phone.entries).entryVersion).toBe(g7Version);
+    const first = await undid(await phone.sendFirst());
+    expect(first).toEqual({ status: 409, undid: undefined, code: "undoNotNewest" });
+    // u2 stays bound to d's version.
+    expect(phone.queue[0]?.command.entryVersion).toBe(dVersion);
     const second = await undid(await phone.sendFirst());
-    expect({ first: first.undid, second: second.undid }).toEqual({
-      first: dVersion,
-      second: g7Version,
-    });
+    expect(second).toEqual({ status: 200, undid: dVersion, code: undefined });
     expect(phone.queue).toEqual([]);
+    expect(phone.entries[matchId]).toEqual([]);
   });
 
-  it("the second undo is stored, not refused as stale (probe_boundUndoOvertakeCode)", async () => {
-    const { phone, g7Version } = await overtake("fix11-overtake-code");
+  it("u2 is stored after u1's refusal, not refused as stale (probe_boundUndoOvertakeCode)", async () => {
+    const { cookie, phone, matchId, dVersion } = await overtake("fix11-overtake-code");
     await phone.sendFirst();
     expect(await undid(await phone.sendFirst())).toEqual({
       status: 200,
-      undid: g7Version,
+      undid: dVersion,
       code: undefined,
     });
+    // d (home) is gone, g7 (away) stays.
+    const snap = await json<{ state: { matches: { id: string; score: object }[] } }>(
+      await call(`/api/v1/admin/tournaments/fix11-overtake-code/state`, { cookie }),
+    );
+    expect(snap.state.matches.find((m) => m.id === matchId)?.score).toEqual({ home: 0, away: 1 });
   });
 
-  it("Undo is off while the unbound undo uses up the last own entry (probe_boundUndoOvertakeButton)", async () => {
-    const { phone, matchId, g7Version } = await overtake("fix11-overtake-button");
-    await phone.sendFirst(); // u1 takes back d
-    // Own entries [g7], queued u2 (unbound) means g7: no entry left for a third undo.
-    expect(phone.entries[matchId]).toEqual([g7Version]);
+  it("Undo is off after u1's refusal (probe_boundUndoOvertakeButton)", async () => {
+    const { phone, matchId, dVersion } = await overtake("fix11-overtake-button");
+    await phone.sendFirst(); // u1 is refused: the page forgets its own entries of the match
+    expect(phone.entries[matchId]).toEqual([]);
     expect(phone.mayUndo(matchId)).toBe(false);
     expect(() => phone.enqueue({ type: "undo", matchId })).toThrow();
     const u2 = await undid(await phone.sendFirst());
-    expect(u2).toEqual({ status: 200, undid: g7Version, code: undefined });
+    expect(u2).toEqual({ status: 200, undid: dVersion, code: undefined });
     expect(phone.dropped).toEqual([]);
     expect(phone.mayUndo(matchId)).toBe(false);
   });
 
-  it("control: with the round-9 release (no entryVersion) u2 takes back g7 (control_overtakeUnbound)", async () => {
-    const { phone, dVersion, g7Version } = await overtake("fix11-overtake-unbound");
-    const first = await undid(await phone.sendFirst());
-    const u2 = phone.queue[0];
-    if (!u2) throw new Error("no u2");
-    const { entryVersion: _v, ...unbound } = u2.command;
-    phone.queue = [{ ...u2, command: unbound as typeof u2.command }];
-    const second = await undid(await phone.sendFirst());
-    expect({ first: first.undid, second: second.undid }).toEqual({
-      first: dVersion,
-      second: g7Version,
-    });
+  it("control: unbound as in round 11, u1 names d's version (control_overtakeUnbound)", async () => {
+    const { phone, dVersion } = await overtake("fix11-overtake-unbound");
+    const u1 = phone.queue[0];
+    if (!u1) throw new Error("no u1");
+    const { entryVersion: _v, ...unbound } = u1.command;
+    phone.queue = [{ ...u1, command: unbound as typeof u1.command }, ...phone.queue.slice(1)];
+    // Without the binding the late version is the newest own entry, and the room takes back the
+    // version an undo names: the binding is what keeps u1 on g7.
+    expect(sentCommand(phone.next(), phone.entries).entryVersion).toBe(dVersion);
+    expect((await undid(await phone.sendFirst())).undid).toBe(dVersion);
   });
 });
 
@@ -383,6 +388,13 @@ describe("live status after a poll without an open socket (L1)", () => {
     stubPage();
     const live = start(statuses);
     FakeSocket.all[0]?.open();
+    // Round 12 (M2): a close reports "offline" only after a poll without an answer, so the test
+    // makes one poll fail first. Round 11 expected "offline" from the close alone.
+    answer = async () => {
+      throw new TypeError("no network");
+    };
+    await live.refresh();
+    answer = async () => new Response(null, { status: 304 });
     FakeSocket.all[0]?.emit("close", { code: 1006 });
     expect(statuses.at(-1)).toBe("offline");
     await live.refresh();

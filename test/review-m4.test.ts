@@ -171,11 +171,13 @@ describe("review m4: live entry", () => {
       clientId: "undo-one-0003",
       after: ["goal-two-0002"],
     });
-    // The newest entry is the helper's own goal: the undo must work. Before the fix round the
-    // room answered 409 undoStale, because it counted the helper's own later goal.
+    // The helper's own later goal does not make the undo stale (before the m4 fix round the room
+    // answered 409 undoStale). Since fix round 12 the room takes back only the version the undo
+    // names: the newest entry is the second goal, not the first, so the room refuses with
+    // `undoNotNewest` and takes back nothing (it took back the second goal until round 11).
     expect({ status: undo.status, code: (await json(undo)).code }).toEqual({
-      status: 200,
-      code: undefined,
+      status: 409,
+      code: "undoNotNewest",
     });
   });
 });
@@ -192,6 +194,7 @@ describe("review m4: German UI", () => {
       "unknownGroup",
       "crossSite",
       "notFound",
+      "undoNotNewest", // helper undo whose entry is no longer the newest own entry
     ];
     const missing = reachable.filter((code) => !(code in de.ui.errors));
     expect(missing).toEqual([]);
