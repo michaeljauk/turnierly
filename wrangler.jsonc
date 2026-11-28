@@ -1,0 +1,29 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "turnierly",
+  "main": "src/index.tsx",
+  "compatibility_date": "2026-10-25",
+  // Invocation logs record the request URL. `console` output is a separate kind of log and stays
+  // in Workers Logs.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  "upload_source_maps": true,
+  "assets": { "directory": "./public" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "turnierly",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations",
+    },
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "TOURNAMENT", "class_name": "TournamentRoom" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TournamentRoom"] }],
+  // Access and URL settings are not listed under "vars" on purpose. A "vars" entry here, even an
+  // empty one, replaces the value that you set in the Cloudflare dashboard on every deploy. Set
+  // them in the dashboard (Workers & Pages > your Worker > Settings > Variables and Secrets) or in
+  // .dev.vars for local development. "keep_vars" keeps dashboard values that this file does not
+  // name.
+  "keep_vars": true,
+}
