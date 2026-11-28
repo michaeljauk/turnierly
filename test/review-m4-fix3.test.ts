@@ -71,8 +71,11 @@ describe("review m4-fix3: undo never takes back another phone's entry", () => {
     await b.sendFirst();
     b.enqueue({ type: "goal", matchId, side: "away", delta: 1 });
     await b.sendFirst();
-    // Phone A (same link, nothing entered on this match yet) presses undo on the live card.
-    a.enqueue({ type: "undo", matchId });
+    // Phone A (same link, nothing entered on this match yet): its Undo button is off, so the
+    // page does not queue an undo. An older page or a crafted request still sends one.
+    expect(a.mayUndo(matchId)).toBe(false);
+    expect(() => a.enqueue({ type: "undo", matchId })).toThrow(/does not queue/);
+    a.enqueueUnchecked({ type: "undo", matchId });
     const res = await a.sendFirst();
     const m = (await adminState(cookie, slug)).state.matches.find((x) => x.id === matchId);
     // Phone B's goal must stay.
@@ -104,8 +107,11 @@ describe("review m4-fix3: undo never takes back another phone's entry", () => {
     await b.sendFirst();
     b.enqueue({ type: "goal", matchId, side: "away", delta: 1 });
     await b.sendFirst();
-    // Phone A presses undo again.
-    a.enqueue({ type: "undo", matchId });
+    // Phone A has no own entry left: its Undo button is off. An older page or a crafted
+    // request still sends the undo.
+    expect(a.mayUndo(matchId)).toBe(false);
+    expect(() => a.enqueue({ type: "undo", matchId })).toThrow(/does not queue/);
+    a.enqueueUnchecked({ type: "undo", matchId });
     const res = await a.sendFirst();
     const m = (await adminState(cookie, slug)).state.matches.find((x) => x.id === matchId);
     expect({ status: res?.status, score: m?.score }).toEqual({

@@ -21,14 +21,20 @@ import {
 } from "./core.js";
 import { connectLive } from "./live.js";
 import {
+  addEntry,
   applyAnswer,
   canUndo,
+  closeNotSent,
+  connectionState,
   discardEntry,
   nextSendable,
+  notSentMarks,
   pendingEntries,
-  queueEntry,
+  queuedKey,
   requestBody,
+  resendEntry,
   retryDelay,
+  saveChanged,
   sentCommand,
 } from "./policy.js";
 
@@ -42,6 +48,15 @@ let retryTimer = 0;
 let attempts = 0;
 const openPenalties = new Set();
 let live = null;
+/** The last state `connectLive` reported. */
+let liveStatus = "connecting";
+/**
+ * HTTP status of the queue's last failed try, 0 without network; undefined after an answer the
+ * queue accepted. The header and the queued count use it (`connectionState`, `queuedKey`).
+ */
+let lastStatus;
+/** Match cards with entries that are not sent (`notSentMarks`), set on each render. */
+let cardMarks = new Map();
 
 /** The queue survives a reload. Storage can be missing (private mode): then it lives in memory. */
 let memoryQueue = [];
@@ -112,7 +127,10 @@ const discardedEntries = stored(`turnierly-discarded-${token.slice(0, 8)}`);
  */
 const notSentEntries = stored(`turnierly-not-sent-${token.slice(0, 8)}`, () => []);
 
-/** The queue state of policy.js (`QueueState`), as stored now. */
+/**
+ * The queue state of policy.js (`QueueState`), as stored now. Every action loads it right before
+ * it runs and saves right after, with no wait in between.
+ */
 function loadState() {
   return {
     queue: loadQueue(),
@@ -121,11 +139,18 @@ function loadState() {
     notSent: notSentEntries.load(),
   };
 }
-function saveState(state) {
-  saveQueue(state.queue);
-  ownEntries.save(state.entries);
-  discardedEntries.save(state.discarded);
-  notSentEntries.save(state.notSent);
+const stateParts = {
+  queue: { save: saveQueue },
+  entries: ownEntries,
+  discarded: discardedEntries,
+  notSent: notSentEntries,
+};
+/**
+ * Saves only the parts of the state that the action changed (`saveChanged`): a part this tab did
+ * not change may hold a fresh record of another tab.
+ */
+function saveState(before, after) {
+  saveChanged({ save: (key, value) => stateParts[key].save(value) }, before, after);
 }
 // An earlier version kept client ids by version here; nothing reads them any more.
 try {
@@ -134,21 +159,22 @@ try {
   // No storage: nothing to remove.
 }
 
+/**
+ * Queues a command (`addEntry`). An undo that the page does not allow right now is not queued:
+ * the button may be stale after another tab changed the state.
+ */
 function enqueue(command) {
-  const queue = loadQueue();
-  saveQueue([...queue, queueEntry(queue, newClientId(), command, discardedEntries.load())]);
+  const before = loadState();
+  const after = addEntry(before, newClientId(), command);
+  if (after) saveState(before, after);
   render();
-  void flush();
-}
-
-/** Changes the fields of one queued entry, if it is still in the queue. */
-function updateEntry(clientId, fields) {
-  saveQueue(loadQueue().map((e) => (e.clientId === clientId ? { ...e, ...fields } : e)));
+  if (after) void flush();
 }
 
 /** "Erneut senden" on an entry the queue gave up on: it goes back into the queue. */
 function resend(clientId) {
-  updateEntry(clientId, { stuck: false, tries: 0 });
+  const before = loadState();
+  saveState(before, resendEntry(before, clientId));
   attempts = 0;
   render();
   void flush();
@@ -164,7 +190,8 @@ function resend(clientId) {
  */
 function discard(entry) {
   if (!confirm(fmt(t.helper.discardConfirm, { entry: describe(entry.command) }))) return;
-  saveState(discardEntry(loadState(), entry).state);
+  const before = loadState();
+  saveState(before, discardEntry(before, entry).state);
   render();
   void flush();
 }
@@ -232,20 +259,30 @@ async function flush() {
     for (;;) {
       const queue = loadQueue();
       const at = nextSendable(queue);
-      if (at < 0) break;
+      if (at < 0) {
+        // Nothing waits (another tab may have sent it): a failed try no longer says anything.
+        lastStatus = undefined;
+        break;
+      }
       const entry = queue[at];
       const command = sentCommand(entry, ownEntries.load());
       const res = await api(commandPath, requestBody(entry, command));
       const code = res.body?.code;
       // The state as stored now: another tab may have changed it during the request.
-      const result = applyAnswer(loadState(), entry, command, res.status, res.body);
-      saveState(result.state);
+      const before = loadState();
+      const result = applyAnswer(before, entry, command, res.status, res.body);
+      saveState(before, result.state);
       if (result.outcome === "retry") {
-        const offline = res.status === 0;
-        slot("offline").hidden = !offline;
-        if (offline) showConnection("offline", snapshot);
-        else if (code === "stateInvalid") notice(t.helper.waitingRepair);
-        else notice(fmt(t.helper.retrying, { message: errorText(res.body) }));
+        lastStatus = res.status;
+        showLink();
+        // Without network the banner and the header say so; a server answer gets a notice.
+        if (res.status !== 0) {
+          notice(
+            code === "stateInvalid"
+              ? t.helper.waitingRepair
+              : fmt(t.helper.retrying, { message: errorText(res.body) }),
+          );
+        }
         if (result.stuck) {
           attempts = 0;
           notice("");
@@ -257,7 +294,8 @@ async function flush() {
         break;
       }
       attempts = 0;
-      slot("offline").hidden = true;
+      lastStatus = undefined;
+      showLink();
       if (result.outcome === "linkGone") {
         showDropped(result.gone);
         break;
@@ -382,6 +420,23 @@ function penaltiesForm(match) {
   return form;
 }
 
+/** The queued count, worded by why the queue waits (`queuedKey`). */
+const queuedText = (n) => fmt(t.helper[queuedKey(n, lastStatus)], { n });
+
+/**
+ * A note on a match card whose entries are not sent, with a link to the list at the top of the
+ * page: the block with "send again" and "discard", or the "not sent" list.
+ */
+function notSentNote(match) {
+  const mark = cardMarks.get(match.id);
+  if (!mark) return null;
+  return h("a", {
+    class: "tag not-sent-tag",
+    href: mark === "stuck" ? "#stuck" : "#not-sent",
+    text: t.helper.cardNotSent,
+  });
+}
+
 function matchHead(match) {
   const pending = pendingFor(match.id);
   return h(
@@ -392,12 +447,8 @@ function matchHead(match) {
       text: `${timeOf(match.scheduledAt)} · ${fmt(t.common.field, { n: match.field })}`,
     }),
     h("span", { text: matchContext(snapshot, match) }),
-    pending > 0
-      ? h("span", {
-          class: "tag",
-          text: pending === 1 ? t.helper.queuedOne : fmt(t.helper.queued, { n: pending }),
-        })
-      : null,
+    pending > 0 ? h("span", { class: "tag", text: queuedText(pending) }) : null,
+    notSentNote(match),
   );
 }
 
@@ -569,7 +620,8 @@ function renderNotSent() {
             class: "button ghost small",
             text: t.helper.closeList,
             onClick: () => {
-              notSentEntries.save([]);
+              // Only the entries this tab showed: another tab may have added one meanwhile.
+              notSentEntries.save(closeNotSent(notSentEntries.load(), list));
               render();
             },
           }),
@@ -589,14 +641,24 @@ function fieldFilter() {
   return new URLSearchParams(location.search).get("field") ?? "";
 }
 
+/**
+ * The connection state in the header and the offline banner (`connectionState`): an open socket
+ * does not show "Live" while the browser is offline or the last command got no answer.
+ */
+function showLink() {
+  const base = live?.connected ? "online" : liveStatus === "online" ? "connecting" : liveStatus;
+  const state = connectionState(base, navigator.onLine, lastStatus);
+  // The banner says that entries wait for the network: not when only the live socket is down.
+  const noNetwork = !navigator.onLine || lastStatus === 0;
+  slot("offline").hidden = !noNetwork || state !== "offline";
+  if (snapshot) showConnection(state, snapshot);
+}
+
 function render() {
   if (!snapshot) return;
   const name = slot("name");
   if (name) name.textContent = snapshot.tournament.name;
-  showConnection(
-    live?.connected ? "online" : navigator.onLine ? "connecting" : "offline",
-    snapshot,
-  );
+  showLink();
   const select = slot("field-filter");
   const fields = [...new Set(snapshot.matches.map((m) => m.field))].sort((a, b) => a - b);
   const current = fieldFilter();
@@ -624,10 +686,10 @@ function render() {
     .slice(0, 2);
   const queue = loadQueue();
   const waiting = pendingEntries(queue);
+  cardMarks = notSentMarks(queue, notSentEntries.load());
   const queued = slot("queue");
   queued.hidden = waiting.length === 0;
-  queued.textContent =
-    waiting.length === 1 ? t.helper.queuedOne : fmt(t.helper.queued, { n: waiting.length });
+  queued.textContent = queuedText(waiting.length);
   renderStuck(queue.filter((e) => !waiting.includes(e)));
   renderNotSent();
   const sections = [];
@@ -663,7 +725,11 @@ slot("field-filter").addEventListener("change", (event) => {
   history.replaceState(null, "", `${location.pathname}${query ? `?${query}` : ""}`);
   render();
 });
-window.addEventListener("online", () => void flush());
+window.addEventListener("online", () => {
+  render();
+  void flush();
+});
+window.addEventListener("offline", () => render());
 // Another tab of this phone changed the queue, the own entries or the "not sent" list: show the
 // stored state, so a button of this tab does not act on an entry that is gone.
 window.addEventListener("storage", () => render());
@@ -678,7 +744,8 @@ live = connectLive({
     render();
   },
   onStatus: (state) => {
-    if (snapshot) showConnection(state, snapshot);
+    liveStatus = state;
+    showLink();
     if (state === "online") void flush();
     // The room closed the socket for good: list what still waits, the next send says why.
     if (state === "linkRevoked") {

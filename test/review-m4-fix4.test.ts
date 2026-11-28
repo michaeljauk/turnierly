@@ -68,12 +68,15 @@ describe("review m4-fix4: own newest entry stays undoable (invariant 2)", () => 
     expect(await score(cookie, slug, matchId)).toEqual({ home: 1, away: 0 });
     // The newest live entry of the match is the phone's own first goal.
     const enabled = canUndo(phone.entries, phone.queue, matchId);
+    // Either the button is off (the page then does not queue an undo), or the undo takes back
+    // the phone's own first goal.
+    if (!enabled) {
+      expect(() => phone.enqueue({ type: "undo", matchId })).toThrow(/does not queue/);
+      return;
+    }
     phone.enqueue({ type: "undo", matchId });
     const res = await outcome(await phone.sendFirst());
-    // Either the button is off, or the undo takes back the phone's own first goal.
-    expect({ enabled, res }).toEqual(
-      enabled ? { enabled, res: { status: 200, code: undefined } } : { enabled, res },
-    );
+    expect({ enabled, res }).toEqual({ enabled, res: { status: 200, code: undefined } });
   });
 
   it("two tabs: a late duplicate answer does not bring back an entry the room already undid", async () => {

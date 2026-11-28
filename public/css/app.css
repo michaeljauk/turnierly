@@ -943,6 +943,8 @@ tr.sortable {
   border-radius: 8px;
   padding: 8px 12px;
   margin: 0 0 14px;
+  /* A match card links here; keep the list clear of the sticky helper bar. */
+  scroll-margin-top: 84px;
 }
 
 .stuck p {
@@ -980,6 +982,12 @@ tr.sortable {
 
 .not-sent-head p {
   margin: 0;
+}
+
+.tag.not-sent-tag {
+  background: var(--warn-soft);
+  color: var(--warn);
+  text-decoration: underline;
 }
 
 .helper-card {

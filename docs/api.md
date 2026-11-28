@@ -280,21 +280,34 @@ wrong goal and pressed undo, and no newer queued entry of the page comes between
 helper discards that result entry after server errors, the room may have stored it or not. The
 page forgets its own entries of that match, as above, and sends the undo without `entryVersion`
 and with only the discarded entry's client id in `after`. So the room takes back that entry if
-it stored it and it is still the newest entry of the match, and refuses the undo with
-`409 notYourEntry` otherwise; it never takes back the confirmed entry before it. If the room
-refuses that result entry for good, there is nothing to take back: the page forgets its own
-entries of that match and does not send the undo. In both cases the further undos of the match
-that rested on the forgotten entries are not sent either.
+it stored it and it is still the newest entry of the match; it never takes back the confirmed
+entry before it. Otherwise the room refuses the undo: `409 notYourEntry` when the newest entry is
+another one, `409 nothingToUndo` when the match has no entry left, `409 undoStale` when a later
+entry changed the match, `409 dependentStarted` when a match that depends on it has started. The
+page treats all of these the same, as a refused undo (see above). If the room refuses that result
+entry for good, there is nothing to take back: the page forgets its own entries of that match
+and does not send the undo. In both cases the further undos of the match that rested on the
+forgotten entries are not sent either. Such a narrowed undo stays bound to its discarded entry:
+when another entry of the match is discarded or refused later, the narrowed undo stays in the
+queue, and it does not count against the page's own entries for the undo button.
 
 The page lists the undos it did not send in a "not sent" list. The list stays in localStorage per
 helper link, with the last 20 entries, and every tab of the phone shows it. It stays on the page
-across later entries and notices until the helper closes it.
+across later entries and notices until the helper closes it. Closing it in one tab removes only
+the entries that tab showed; an entry that another tab added meanwhile stays. The card of each
+affected match shows a short "not sent" note that links to the list.
 
 The page also keeps the versions that the room reported as taken back (`undid`) and the versions
 it forgot, the last 200 for the tournament: two tabs of one phone share this record, so a late
-answer in one tab does not bring back such an entry. If one tab gets an answer for an entry, or
+answer in one tab does not bring back such an entry. If one tab gets a refusal for an entry, or
 the helper discards an entry, that the other tab already handled, nothing changes: the entry is
-no longer in the shared queue. Each tab shows the shared queue again when another tab changes it.
+no longer in the shared queue. A late stored answer (`200`) for such an entry still records the
+entry's version as an own entry, because the room stored it, unless the version was taken back
+or forgotten. Each tab writes only the parts of the shared record that its action changed, and
+reads them right before the change, so two tabs that act in the same moment do not overwrite
+each other's fresh record. Each tab shows the shared queue again when another tab changes it.
+The page does not queue an undo while the undo button would be off, also when another tab made
+the button stale.
 
 A final result cannot change (`setScore`, `setPenalties`, `undo`) once a match that depends on it
 has started: `409 dependentStarted`.
@@ -324,7 +337,11 @@ not load (`stateInvalid`) and on a server error. After 8 server errors for one e
 entry stays on the page as not sent, with buttons to send it again or discard it. Later entries of
 the same match wait behind it; entries of other matches go on. The queued count, the queued tag
 of a match card and the shown score count only the entries the queue still sends on its own; the
-entries it gave up on and the entries behind them are listed in the not-sent block.
+entries it gave up on and the entries behind them are listed in the not-sent block, and the card
+of their match links to that block. The queued count says that entries wait for the network
+until a try gets an answer; after a server answer that the queue retries it says that entries
+are sent again. The connection state in the header shows offline while the browser is offline
+or the last try got no answer, also when the live connection still looks open.
 
 ## Helpers
 

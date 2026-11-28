@@ -391,6 +391,9 @@ export const de: Messages = {
       undoOwnOnly: "Nur eigene Einträge können zurückgenommen werden.",
       queued: "{n} Eingaben warten auf das Netz.",
       queuedOne: "1 Eingabe wartet auf das Netz.",
+      resending: "{n} Eingaben werden erneut gesendet.",
+      resendingOne: "1 Eingabe wird erneut gesendet.",
+      cardNotSent: "Nicht gesendet, siehe Liste",
       offlineBanner:
         "Offline. Eingaben werden gespeichert und gesendet, sobald das Netz zurück ist.",
       noMatches: "Keine offenen Spiele.",

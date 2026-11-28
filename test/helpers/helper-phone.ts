@@ -1,17 +1,21 @@
 /**
  * One phone on a helper link, with the queue and undo bookkeeping of helper.js. helper.js cannot
  * load in a test (it reads `location` and the DOM), but its decisions are the policy.js functions
- * used here: `queueEntry`, `nextSendable`, `sentCommand`, `requestBody`, `applyAnswer` and
- * `discardEntry`. helper.js only wires them to localStorage and the DOM.
+ * used here: `addEntry` (with the Undo gate `canUndo`), `nextSendable`, `sentCommand`,
+ * `requestBody`, `applyAnswer`, `discardEntry` and `resendEntry`. helper.js only wires them to
+ * localStorage and the DOM.
  */
 import {
+  addEntry,
   applyAnswer,
+  canUndo,
   discardEntry,
   nextSendable,
   type NotSent,
   type QueueState,
   queueEntry,
   requestBody,
+  resendEntry,
   sentCommand,
 } from "../../public/js/policy.js";
 import { call, json } from "./api";
@@ -68,12 +72,48 @@ export class HelperPhone {
     this.notSent = next.notSent;
   }
 
-  /** helper.js enqueue(): the entry gets `after` from the queue before it and the discards. */
+  /**
+   * helper.js enqueue(): the entry gets `after` from the queue before it and the discards. An
+   * undo that the page does not allow (`canUndo`, the gate of the Undo button) is not queued:
+   * this throws, so a test cannot send an undo that no helper could send.
+   */
   enqueue(command: Command): Entry {
     this.n += 1;
     const clientId = `${this.name}-entry-${this.n}`;
-    const entry = queueEntry<Command>(this.queue, clientId, command, this.discarded) as Entry;
+    const next = addEntry(this.state, clientId, command);
+    if (!next) throw new Error(`the page does not queue this ${command.type}`);
+    this.state = next;
+    const entry = this.queue.at(-1);
+    if (!entry) throw new Error("no entry queued");
+    return entry;
+  }
+
+  /**
+   * Queues a command past the Undo gate: the request of an older page or a crafted request. The
+   * room must refuse such an undo on its own; tests of that check use this.
+   */
+  enqueueUnchecked(command: Command): Entry {
+    this.n += 1;
+    const entry = queueEntry<Command>(
+      this.queue,
+      `${this.name}-entry-${this.n}`,
+      command,
+      this.discarded,
+    ) as Entry;
     this.queue.push(entry);
+    return entry;
+  }
+
+  /** True when the Undo button of the match is on (helper.js `undoable`). */
+  mayUndo(matchId: string): boolean {
+    return canUndo(this.entries, this.queue, matchId);
+  }
+
+  /** helper.js resend(): "Erneut senden" on the stuck entry at `index`. */
+  resend(index: number): Entry {
+    const entry = this.queue[index];
+    if (!entry) throw new Error(`no entry at ${index}`);
+    this.state = resendEntry(this.state, entry.clientId);
     return entry;
   }
 

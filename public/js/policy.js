@@ -293,8 +293,10 @@ function forgetMatch(entries, matchId) {
 /**
  * The queued undos of the match behind `queue[start]` that no queued result entry between
  * covers. Each queued result entry of the match covers the first undo behind it that no other
- * entry covers yet, as the room takes back the newest entry first.
- * @template {{ command: { type: string, matchId?: string } }} E
+ * entry covers yet, as the room takes back the newest entry first. An undo already narrowed to a
+ * discarded entry (`target`, see `abandonEntry`) is bound to that entry: it neither rests on
+ * `queue[start]` nor uses up a result entry, so it is skipped.
+ * @template {{ command: { type: string, matchId?: string }, target?: string }} E
  * @param {E[]} queue
  * @param {number} start
  * @returns {E[]}
@@ -304,7 +306,7 @@ function uncoveredUndos(queue, start) {
   const uncovered = [];
   let own = 0;
   for (const e of queue.slice(start + 1)) {
-    if (e.command.matchId !== matchId) continue;
+    if (e.command.matchId !== matchId || e.target !== undefined) continue;
     if (e.command.type !== "undo") own += 1;
     else if (own > 0) own -= 1;
     else uncovered.push(e);
@@ -385,15 +387,16 @@ export function abandonEntry(entries, queue, entry, how) {
 /**
  * True when an undo of the match can name an entry of this phone: own entries with a known
  * version, plus result entries in the queue (their version comes with the answer), minus the
- * undos already in the queue.
+ * undos already in the queue. An undo narrowed to a discarded entry (`target`) names that entry,
+ * not one of these, so it does not count.
  * @param {Record<string, number[]>} entries
- * @param {{ command: { type: string, matchId?: string } }[]} queue
+ * @param {{ command: { type: string, matchId?: string }, target?: string }[]} queue
  * @param {string} matchId
  */
 export function canUndo(entries, queue, matchId) {
   let own = (entries[matchId] ?? []).length;
-  for (const { command } of queue) {
-    if (command.matchId !== matchId) continue;
+  for (const { command, target } of queue) {
+    if (command.matchId !== matchId || target !== undefined) continue;
     own += command.type === "undo" ? -1 : 1;
   }
   return own > 0;
@@ -458,7 +461,8 @@ export function noteNotSent(list, dropped) {
  * - `discarded`: client ids of discarded entries per match (see `noteDiscarded`).
  * - `notSent`: the "not sent" list (see `noteNotSent`).
  * @typedef {{ clientId: string, command: { type: string, matchId?: string }, after?: string[], target?: string, tries?: number, stuck?: boolean }} QueueEntry
- * @typedef {{ queue: QueueEntry[], entries: Record<string, number[]>, discarded: Record<string, string[]>, notSent: { clientId: string, command: object }[] }} QueueState
+ * @typedef {{ clientId: string, command: object }} NotSentEntry
+ * @typedef {{ queue: QueueEntry[], entries: Record<string, number[]>, discarded: Record<string, string[]>, notSent: NotSentEntry[] }} QueueState
  */
 
 /**
@@ -541,4 +545,129 @@ export function discardEntry(state, entry) {
     },
     dropped: next.dropped,
   };
+}
+
+/**
+ * The queue state with a new entry for `command` (`queueEntry`), or null when the page does not
+ * take the command: an undo while `canUndo` is false for its match. The Undo button is off then;
+ * this check also covers a button that another tab made stale.
+ * @param {QueueState} state
+ * @param {string} clientId
+ * @param {{ type: string, matchId?: string }} command
+ * @returns {QueueState | null}
+ */
+export function addEntry(state, clientId, command) {
+  const matchId = command.matchId ?? "";
+  if (command.type === "undo" && !canUndo(state.entries, state.queue, matchId)) return null;
+  const entry = queueEntry(state.queue, clientId, command, state.discarded);
+  return { ...state, queue: [...state.queue, entry] };
+}
+
+/**
+ * The queue state after "Erneut senden" on an entry the queue gave up on: the entry is sent
+ * again, with a fresh count of server errors. If the entry is no longer in the queue (another
+ * tab sent or discarded it), nothing changes.
+ * @param {QueueState} state
+ * @param {string} clientId
+ * @returns {QueueState}
+ */
+export function resendEntry(state, clientId) {
+  if (!state.queue.some((e) => e.clientId === clientId)) return state;
+  const queue = state.queue.map((e) =>
+    e.clientId === clientId ? { ...e, stuck: false, tries: 0 } : e,
+  );
+  return { ...state, queue };
+}
+
+/** The parts of `QueueState`, each stored under its own key. */
+export const STATE_KEYS = /** @type {const} */ (["queue", "entries", "discarded", "notSent"]);
+
+/**
+ * The parts of the queue state that an action changed. The functions above return an unchanged
+ * part as the same object, so a part counts as changed when it is another object.
+ * @param {QueueState} before the state as loaded right before the action
+ * @param {QueueState} after the state the action returned
+ * @returns {("queue" | "entries" | "discarded" | "notSent")[]}
+ */
+export function changedKeys(before, after) {
+  return STATE_KEYS.filter((key) => before[key] !== after[key]);
+}
+
+/**
+ * Writes the parts of the queue state that an action changed, and only those. Two tabs of one
+ * phone share the stored state: a part this tab did not change may hold a fresh record of the
+ * other tab, and writing it back would overwrite that record.
+ * @param {{ save: (key: "queue" | "entries" | "discarded" | "notSent", value: unknown) => void }} store
+ * @param {QueueState} before the state as loaded right before the action
+ * @param {QueueState} after the state the action returned
+ */
+export function saveChanged(store, before, after) {
+  for (const key of changedKeys(before, after)) store.save(key, after[key]);
+}
+
+/**
+ * The "not sent" list after the helper closed it in one tab: only the entries that this tab
+ * showed leave. An entry that another tab added meanwhile stays until the helper sees and
+ * closes it.
+ * @param {NotSentEntry[]} list the list as stored now
+ * @param {NotSentEntry[]} shown the entries this tab showed
+ * @returns {NotSentEntry[]}
+ */
+export function closeNotSent(list, shown) {
+  const ids = new Set(shown.map((e) => e.clientId));
+  return list.filter((e) => !ids.has(e.clientId));
+}
+
+/**
+ * The connection state the helper page shows. `live` is the state of the live connection
+ * (`connectLive`). An open WebSocket does not notice that the browser went offline, so the page
+ * shows "offline" when the browser says so (`browserOnline` false) or when the last command got
+ * no answer from the network (`lastStatus` 0). A final state of the link wins.
+ * @param {string} live "online", "connecting", "offline", "linkRevoked" or "notPublic"
+ * @param {boolean} browserOnline `navigator.onLine`
+ * @param {number | undefined} lastStatus HTTP status of the last failed try of the queue, 0
+ *   without network; undefined after an answer the queue accepted
+ * @returns {string}
+ */
+export function connectionState(live, browserOnline, lastStatus) {
+  if (live === "linkRevoked" || live === "notPublic") return live;
+  if (!browserOnline || lastStatus === 0) return "offline";
+  return live;
+}
+
+/**
+ * The message key for the queued count in the header and on a match card: "queued" while the
+ * queue waits for the network (no failed try yet, or no network on the last one), "resending"
+ * when the server answered the last try with an error that the queue retries.
+ * @param {number} count queued entries (`pendingEntries`)
+ * @param {number | undefined} lastStatus as in `connectionState`
+ * @returns {"queued" | "queuedOne" | "resending" | "resendingOne"}
+ */
+export function queuedKey(count, lastStatus) {
+  const server = lastStatus !== undefined && lastStatus > 0;
+  if (server) return count === 1 ? "resendingOne" : "resending";
+  return count === 1 ? "queuedOne" : "queued";
+}
+
+/**
+ * Matches with entries the queue does not send on its own, and where the helper finds them:
+ * "stuck" for an entry the queue gave up on or one waiting behind it (the block with "send
+ * again" and "discard"), "notSent" for an entry in the "not sent" list. A match with both
+ * gets "stuck": it needs the helper's action. The page marks the match card with a link to
+ * the list.
+ * @param {QueueEntry[]} queue
+ * @param {NotSentEntry[]} notSent
+ * @returns {Map<string, "stuck" | "notSent">}
+ */
+export function notSentMarks(queue, notSent) {
+  const marks = new Map();
+  for (const e of notSent) {
+    const matchId = /** @type {{ matchId?: string }} */ (e.command).matchId;
+    if (matchId !== undefined) marks.set(matchId, "notSent");
+  }
+  const pending = new Set(pendingEntries(queue));
+  for (const e of queue) {
+    if (!pending.has(e) && e.command.matchId !== undefined) marks.set(e.command.matchId, "stuck");
+  }
+  return marks;
 }

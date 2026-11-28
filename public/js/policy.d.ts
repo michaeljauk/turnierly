@@ -75,7 +75,7 @@ export function noteDiscarded(
 ): Record<string, string[]>;
 export function canUndo(
   entries: Record<string, number[]>,
-  queue: { command: { type: string; matchId?: string } }[],
+  queue: { command: { type: string; matchId?: string }; target?: string }[],
   matchId: string,
 ): boolean;
 export function requestBody<C extends object>(
@@ -130,3 +130,34 @@ export function discardEntry<E extends QueueEntry>(
   state: QueueState<E>,
   entry: E,
 ): { state: QueueState<E>; dropped: E[] };
+export function addEntry<E extends QueueEntry>(
+  state: QueueState<E>,
+  clientId: string,
+  command: { type: string; matchId?: string },
+): QueueState<E> | null;
+export function resendEntry<E extends QueueEntry>(
+  state: QueueState<E>,
+  clientId: string,
+): QueueState<E>;
+export type StateKey = "queue" | "entries" | "discarded" | "notSent";
+export const STATE_KEYS: readonly StateKey[];
+export function changedKeys(before: QueueState, after: QueueState): StateKey[];
+export function saveChanged<E extends QueueEntry>(
+  store: { save: (key: StateKey, value: unknown) => void },
+  before: QueueState<E>,
+  after: QueueState<E>,
+): void;
+export function closeNotSent(list: NotSent[], shown: NotSent[]): NotSent[];
+export function connectionState(
+  live: string,
+  browserOnline: boolean,
+  lastStatus: number | undefined,
+): string;
+export function queuedKey(
+  count: number,
+  lastStatus: number | undefined,
+): "queued" | "queuedOne" | "resending" | "resendingOne";
+export function notSentMarks(
+  queue: QueueEntry[],
+  notSent: NotSent[],
+): Map<string, "stuck" | "notSent">;
