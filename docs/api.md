@@ -12,6 +12,10 @@ absent.
   (`Sec-Fetch-Site: same-origin`, or an `Origin` header of this deployment). Other requests get
   `403 crossSite` or `415 jsonOnly`.
 - **Body size**: at most 64 KB, else `413 bodyTooLarge`.
+- **Headers**: every response carries `Content-Security-Policy` (`default-src 'self'; img-src
+  'self' https:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'`),
+  `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`. Only the embed page allows
+  framing (`frame-ancestors *`).
 - **Times** are local wall-clock strings `YYYY-MM-DDTHH:MM` in the tournament's `timezone`.
 
 ## Public
@@ -35,8 +39,23 @@ change:
 { "type": "snapshot", "version": 42, "snapshot": { "...": "public snapshot" } }
 ```
 
-Clients send nothing. A text message `ping` gets `pong` (keep-alive for clients that cannot send
-protocol pings). Reconnect after a close and compare `version`.
+Clients send nothing but the text message `ping`, which gets `pong` (keep-alive for clients that
+cannot send protocol pings). Any other message closes the socket with `1008`. Reconnect after a
+close and compare `version`.
+
+Close codes:
+
+| Code   | Meaning                                                              |
+| ------ | -------------------------------------------------------------------- |
+| `1008` | the client sent something other than `ping`                          |
+| `1013` | the room is full (500 public sockets, 100 organiser and helper ones) |
+| `4401` | organiser socket: the session ended (logout, a new login, expiry)    |
+| `4403` | helper socket: the link was revoked or replaced                      |
+| `4404` | public socket: the tournament went back to draft                     |
+
+Public sockets are open to any origin, because their data is public. Organiser and helper sockets
+carry a session cookie or a helper token and must come from this site (`403 crossSite`
+otherwise).
 
 ## Public snapshot
 
@@ -133,22 +152,36 @@ or `.get()` (for example with `@simplewebauthn/browser`) and send the JSON crede
 
 **First admin:** setup is open while the secret `SETUP_TOKEN` is set and no admin exists. The
 token is compared in constant time. After the first passkey, setup closes for good. Further
-organisers come by invite: single use, 7 days.
+organisers come by invite: single use, 7 days. The invite is used in the same transaction that
+stores the new user and passkey: a registration that cannot be stored (`409 passkeyExists`) leaves
+the invite open.
+
+Signing in ends a session the browser still holds. Logout ends the session and closes its
+organiser sockets in every room.
 
 ### Tournaments
 
-| Method | Path                                | Answer                                                 |
-| ------ | ----------------------------------- | ------------------------------------------------------ |
-| GET    | `/admin/tournaments`                | tournaments of the user's org                          |
-| POST   | `/admin/tournaments`                | create: `{ slug, name, date, venue?, settings }`       |
-| GET    | `/admin/tournaments/:slug/state`    | admin snapshot                                         |
-| POST   | `/admin/tournaments/:slug/commands` | run one command                                        |
-| GET    | `/admin/tournaments/:slug/audit`    | `{ entries }`, newest first; `?before=<seq>&limit=<n>` |
-| GET    | `/admin/tournaments/:slug/ws`       | WebSocket with admin snapshots                         |
+| Method | Path                                | Answer                                                               |
+| ------ | ----------------------------------- | -------------------------------------------------------------------- |
+| GET    | `/admin/tournaments`                | tournaments of the user's org                                        |
+| POST   | `/admin/tournaments`                | create: `{ slug, name, date, venue?, settings }`                     |
+| GET    | `/admin/tournaments/:slug/state`    | admin snapshot                                                       |
+| POST   | `/admin/tournaments/:slug/commands` | run one command                                                      |
+| GET    | `/admin/tournaments/:slug/audit`    | `{ entries }`, newest first; `?before=<seq>&limit=<n>` (at most 100) |
+| GET    | `/admin/tournaments/:slug/ws`       | WebSocket with admin snapshots                                       |
 
 The **admin snapshot** is the public snapshot plus `visibility`, `state` (the editable
 `TournamentState` without the lot seed), `issues` (from `validateTournament`), `conflicts`
 (schedule conflicts) and `helperLinks` (`{ id, label, createdAt, revokedAt }`).
+
+Audit entries with a `before` or `after` value over 2000 characters show
+`{ "truncated": true, "length": n }` in its place.
+
+If the room cannot load its stored state (it is normalized and must pass the schema), the admin
+snapshot is `{ "broken": true, "lastGood": <public snapshot>, "version", "visibility", "state",
+"issues", "conflicts": [], "helperLinks" }` with an issue `storedStateInvalid`. The public routes
+keep serving the last good snapshot. Result entry and the commands that write D1 answer
+`409 stateInvalid` until an organiser command produces a valid state again.
 
 ### Commands
 
@@ -179,7 +212,7 @@ change that `validateTournament` reports as an error is refused with `422 invali
 | `setRankOverride`       | `groupId`, `teamId`, `rank` (null removes), `reason`                                       |
 | `setShootout`           | `groupId`, `teamIds` (best first, null removes)                                            |
 | `drawLots`              | draws the lot seed once, from a cryptographic source                                       |
-| `setVisibility`         | `visibility`: `draft` / `public`                                                           |
+| `setVisibility`         | `visibility`: `draft` / `public`; the same value again changes nothing                     |
 | `rotateHelperLink`      | `label`, `replaces?`; answers `data.token` and `data.linkId` once                          |
 | `revokeHelperLink`      | `linkId`                                                                                   |
 
@@ -192,7 +225,13 @@ Result commands (organisers and helpers):
 | `setScore`     | `matchId`, `score`, `expectedVersion`             | correction, also after the end               |
 | `setPenalties` | `matchId`, `penalties` or null, `expectedVersion` | only for a level score                       |
 | `finishMatch`  | `matchId`                                         | a level knockout match needs penalties       |
-| `undo`         | `matchId`                                         | reverts the latest result entry of the match |
+| `undo`         | `matchId`, `entryVersion?`                        | reverts the latest result entry of the match |
+
+**Undo** reverts the newest result entry of the match that no undo reverted yet. `entryVersion`
+is the `version` the answer of that entry reported. If a later entry changed the match since, the
+undo is refused with `409 undoStale`. A helper may undo only entries of its own link: when the
+newest entry came from an organiser or another link, the answer is `409 notYourEntry`. The helper
+page keeps the versions of its own entries per match and sends the newest with each undo.
 
 A final result cannot change (`setScore`, `setPenalties`, `undo`) once a match that depends on it
 has started: `409 dependentStarted`.

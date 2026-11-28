@@ -49,13 +49,25 @@ async function storeChallenge(
   user?: { id: string; displayName: string },
 ): Promise<string> {
   const id = randomId();
-  const exp = Math.floor(Date.now() / 1000) + CHALLENGE_TTL_SECONDS;
-  await env.DB.prepare(
-    `INSERT INTO auth_challenges (id, challenge, purpose, user_id, display_name, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-  )
-    .bind(id, challenge, purpose, user?.id ?? null, user?.displayName ?? null, exp)
-    .run();
+  const now = Math.floor(Date.now() / 1000);
+  // Anyone may start a login, so every insert also removes expired rows (bounded per request).
+  await env.DB.batch([
+    env.DB.prepare(
+      `DELETE FROM auth_challenges WHERE id IN
+         (SELECT id FROM auth_challenges WHERE expires_at <= ? LIMIT 100)`,
+    ).bind(now),
+    env.DB.prepare(
+      `INSERT INTO auth_challenges (id, challenge, purpose, user_id, display_name, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).bind(
+      id,
+      challenge,
+      purpose,
+      user?.id ?? null,
+      user?.displayName ?? null,
+      now + CHALLENGE_TTL_SECONDS,
+    ),
+  ]);
   return id;
 }
 

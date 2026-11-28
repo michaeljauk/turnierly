@@ -30,7 +30,9 @@ export type IssueCode =
   | "cycle"
   | "overrideRejected"
   | "invalidShootout"
-  | "scheduleConflict";
+  | "scheduleConflict"
+  /** The room could not load its stored state; it serves the last good snapshot. */
+  | "storedStateInvalid";
 
 export interface Issue {
   severity: "error" | "warning";

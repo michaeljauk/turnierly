@@ -1,7 +1,7 @@
 import type { Context } from "hono";
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
-import type { AppEnv } from "../http";
+import { type AppEnv, contentSecurityPolicy } from "../http";
 import { format, isLocale, type Locale, messagesFor, type Messages, uiCatalogJson } from "../i18n";
 
 /**
@@ -9,21 +9,9 @@ import { format, isLocale, type Locale, messagesFor, type Messages, uiCatalogJso
  * the room's snapshot JSON into the page unparsed, and small browser modules in `public/js/`
  * render the plan from it. A page request stays far below 10 ms CPU this way.
  *
- * Content Security Policy: scripts, styles and connections from this origin only. Images may
- * also come from https hosts, for sponsor logos. Data blocks (`type="application/json"`) are not
- * executed, so they need no `unsafe-inline`.
+ * Content Security Policy: `contentSecurityPolicy` in http.ts. Data blocks
+ * (`type="application/json"`) are not executed, so they need no `unsafe-inline`.
  */
-export function contentSecurityPolicy(frameAncestors: "'none'" | "*" = "'none'"): string {
-  return [
-    "default-src 'self'",
-    "img-src 'self' https:",
-    `frame-ancestors ${frameAncestors}`,
-    "base-uri 'none'",
-    "object-src 'none'",
-    "form-action 'self'",
-  ].join("; ");
-}
-
 export interface PageContext {
   locale: Locale;
   t: Messages["ui"];

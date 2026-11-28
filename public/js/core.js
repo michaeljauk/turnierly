@@ -195,8 +195,26 @@ export async function api(path, body, method) {
   }
 }
 
-/** Shows the connection state in `[data-slot=connection]`. */
-export function showConnection(state, version) {
+/** "14:05": the time of an ISO instant in the tournament's timezone. */
+export function changeTime(iso, timeZone) {
+  const date = new Date(iso ?? "");
+  if (Number.isNaN(date.getTime())) return "";
+  try {
+    return new Intl.DateTimeFormat(locale === "de" ? "de-AT" : "en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone: timeZone || "Europe/Vienna",
+    }).format(date);
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Shows the connection state in `[data-slot=connection]` with the time of the last change. The
+ * version stays in `data-version` for support and tests; people read the time.
+ */
+export function showConnection(state, snapshot) {
   const node = slot("connection");
   if (!node) return;
   node.dataset.state = state;
@@ -206,8 +224,9 @@ export function showConnection(state, version) {
       : state === "offline"
         ? t.common.offline
         : t.common.connecting;
-  node.textContent =
-    version === undefined ? label : `${label} · ${fmt(t.common.versionLabel, { version })}`;
+  if (snapshot?.version !== undefined) node.dataset.version = String(snapshot.version);
+  const time = changeTime(snapshot?.updatedAt, snapshot?.tournament?.timezone);
+  node.textContent = time ? `${label} · ${fmt(t.common.asOfLabel, { time })}` : label;
 }
 
 /** The sign-out button of the organiser bar. */

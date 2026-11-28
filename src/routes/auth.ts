@@ -32,7 +32,13 @@ const displayName = z.string().trim().min(1).max(80);
 // The browser's credential JSON. SimpleWebAuthn checks its content.
 const credentialJson = z.looseObject({ id: z.string().min(1).max(1024), type: z.string() });
 
+/**
+ * Starts a session. A session the browser still holds ends first: one browser, one session,
+ * and a fixated or shared older cookie stops working.
+ */
 async function signIn(c: Context<AppEnv>, userId: string): Promise<void> {
+  const previous = await readSession(c.env, getCookie(c, SESSION_COOKIE));
+  if (previous) await revokeSession(c.env, previous.sessionId);
   const session = await createSession(c.env, userId);
   setCookie(c, SESSION_COOKIE, session.cookie, {
     path: "/",
@@ -216,34 +222,52 @@ auth.post("/invites/verify", async (c) => {
   );
   if (!credential) return jsonError(c, 400, "passkeyRejected", "the passkey did not verify");
   const db = c.env.DB;
-  // Use the invite: the conditional update succeeds once, also for two visitors at once.
-  const invite = await db
-    .prepare(
-      `UPDATE invites SET used_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-       WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?
-       RETURNING id, org_id, role`,
-    )
-    .bind(await sha256Hex(body.data.token), Math.floor(Date.now() / 1000))
-    .first<{ id: string; org_id: string; role: SessionUser["role"] }>();
-  if (!invite) return jsonError(c, 404, "inviteInvalid", "the invite is used, expired or unknown");
-  await db.batch([
-    db
-      .prepare("INSERT INTO users (id, org_id, display_name, role) VALUES (?, ?, ?, ?)")
-      .bind(credential.userId, invite.org_id, credential.displayName, invite.role),
-    db
-      .prepare(
-        `INSERT INTO passkey_credentials (id, user_id, public_key, counter, transports)
-         VALUES (?, ?, ?, ?, ?)`,
-      )
-      .bind(
-        credential.credentialId,
-        credential.userId,
-        credential.publicKey,
-        credential.counter,
-        credential.transports,
-      ),
-    db.prepare("UPDATE invites SET used_by = ? WHERE id = ?").bind(credential.userId, invite.id),
-  ]);
+  const tokenHash = await sha256Hex(body.data.token);
+  const now = Math.floor(Date.now() / 1000);
+  // One transaction: the user, the passkey and the use of the invite. Each statement depends on
+  // the invite still being open, so two visitors cannot both use it, and a failed insert (for
+  // example a passkey that exists) rolls back and leaves the invite open.
+  let results: D1Result[];
+  try {
+    results = await db.batch([
+      db
+        .prepare(
+          `INSERT INTO users (id, org_id, display_name, role)
+           SELECT ?, org_id, ?, role FROM invites
+           WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?`,
+        )
+        .bind(credential.userId, credential.displayName, tokenHash, now),
+      db
+        .prepare(
+          `INSERT INTO passkey_credentials (id, user_id, public_key, counter, transports)
+           SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM users WHERE id = ?)`,
+        )
+        .bind(
+          credential.credentialId,
+          credential.userId,
+          credential.publicKey,
+          credential.counter,
+          credential.transports,
+          credential.userId,
+        ),
+      db
+        .prepare(
+          `UPDATE invites SET used_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), used_by = ?
+           WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?
+           RETURNING org_id`,
+        )
+        .bind(credential.userId, tokenHash, now),
+    ]);
+  } catch {
+    if (!(await findInvite(c.env, body.data.token))) {
+      return jsonError(c, 404, "inviteInvalid", "the invite is used, expired or unknown");
+    }
+    return jsonError(c, 409, "passkeyExists", "this passkey is registered already");
+  }
+  const invite = (results[2]?.results as { org_id: string }[] | undefined)?.[0];
+  if (!invite || results[0]?.meta.changes !== 1) {
+    return jsonError(c, 404, "inviteInvalid", "the invite is used, expired or unknown");
+  }
   await signIn(c, credential.userId);
   return c.json({ ok: true, userId: credential.userId, orgId: invite.org_id });
 });

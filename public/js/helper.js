@@ -58,6 +58,47 @@ function notice(text) {
   node.hidden = !text;
 }
 
+/**
+ * Versions of this link's own result entries per match, newest last. An undo names the newest
+ * one, so it never takes back an organiser's correction or another helper's entry: the room
+ * refuses the undo when a later entry changed the match.
+ */
+const entriesKey = `turnierly-entries-${token.slice(0, 8)}`;
+let memoryEntries = {};
+function loadEntries() {
+  try {
+    const raw = localStorage.getItem(entriesKey);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return memoryEntries;
+  }
+}
+function saveEntries(entries) {
+  memoryEntries = entries;
+  try {
+    localStorage.setItem(entriesKey, JSON.stringify(entries));
+  } catch {
+    // Kept in memory only.
+  }
+}
+function rememberEntry(matchId, version) {
+  const entries = loadEntries();
+  entries[matchId] = [...(entries[matchId] ?? []), version].slice(-50);
+  saveEntries(entries);
+}
+function forgetEntry(matchId) {
+  const entries = loadEntries();
+  entries[matchId] = (entries[matchId] ?? []).slice(0, -1);
+  saveEntries(entries);
+}
+/** The command as it leaves: an undo gets the version of this link's newest entry. */
+function outgoing(command) {
+  if (command.type !== "undo" || command.entryVersion !== undefined) return command;
+  const own = loadEntries()[command.matchId] ?? [];
+  const last = own[own.length - 1];
+  return last === undefined ? command : { ...command, entryVersion: last };
+}
+
 function enqueue(command) {
   saveQueue([...loadQueue(), { clientId: newClientId(), command }]);
   render();
@@ -74,16 +115,21 @@ async function flush() {
       const queue = loadQueue();
       const entry = queue[0];
       if (!entry) break;
-      const res = await api(commandPath, { ...entry.command, clientId: entry.clientId });
+      const command = outgoing(entry.command);
+      const res = await api(commandPath, { ...command, clientId: entry.clientId });
       if (res.status === 0 || res.status >= 500) {
         slot("offline").hidden = false;
-        showConnection("offline", snapshot?.version);
+        showConnection("offline", snapshot);
         retryTimer = setTimeout(flush, 4000);
         break;
       }
       slot("offline").hidden = true;
       saveQueue(loadQueue().filter((e) => e.clientId !== entry.clientId));
       if (res.status === 200 && res.body?.snapshot) {
+        if (res.body.changed && !res.body.data?.duplicate) {
+          if (command.type === "undo") forgetEntry(command.matchId);
+          else rememberEntry(command.matchId, res.body.version);
+        }
         if (res.body.snapshot.version >= (snapshot?.version ?? -1)) snapshot = res.body.snapshot;
         notice("");
       } else if (res.status === 404 && res.body?.code === "linkInvalid") {
@@ -322,7 +368,7 @@ function render() {
   if (name) name.textContent = snapshot.tournament.name;
   showConnection(
     live?.connected ? "online" : navigator.onLine ? "connecting" : "offline",
-    snapshot.version,
+    snapshot,
   );
   const select = slot("field-filter");
   const fields = [...new Set(snapshot.matches.map((m) => m.field))].sort((a, b) => a - b);
@@ -398,7 +444,7 @@ live = connectLive({
     render();
   },
   onStatus: (state) => {
-    if (snapshot) showConnection(state, snapshot.version);
+    if (snapshot) showConnection(state, snapshot);
     if (state === "online") void flush();
   },
 });

@@ -41,4 +41,6 @@ helper.post("/:token/commands", async (c) => {
   return roomResponse(result);
 });
 
-helper.get("/:token/ws", (c) => upgradeToRoom(c, c.get("tournamentId"), "public"));
+helper.get("/:token/ws", (c) =>
+  upgradeToRoom(c, c.get("tournamentId"), { role: "helper", linkId: c.get("helperLinkId") }),
+);

@@ -89,5 +89,5 @@ connectLive({
     snapshot = next;
     render();
   },
-  onStatus: showConnection,
+  onStatus: (state) => showConnection(state, snapshot),
 });

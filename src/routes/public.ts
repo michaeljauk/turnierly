@@ -34,5 +34,5 @@ publicApi.get("/tournaments/:slug", publicTournament, async (c) => {
 });
 
 publicApi.get("/tournaments/:slug/ws", publicTournament, (c) =>
-  upgradeToRoom(c, c.get("tournamentId"), "public"),
+  upgradeToRoom(c, c.get("tournamentId"), { role: "public" }),
 );

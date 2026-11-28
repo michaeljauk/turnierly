@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { getCookie } from "hono/cookie";
 import { z } from "zod";
 import { randomId } from "../auth/crypto";
-import { readSession, SESSION_COOKIE } from "../auth/session";
+import { readSession, recordSessionSocket, SESSION_COOKIE } from "../auth/session";
 import { type AppEnv, jsonError, readJson, room, roomResponse, upgradeToRoom } from "../http";
 import { createInvite } from "./auth";
 
@@ -10,10 +10,11 @@ import { createInvite } from "./auth";
 export const admin = new Hono<AppEnv>();
 
 admin.use("*", async (c, next) => {
+  // Also the 401 must not be cached.
+  c.header("Cache-Control", "no-store");
   const user = await readSession(c.env, getCookie(c, SESSION_COOKIE));
   if (!user) return jsonError(c, 401, "signedOut", "sign in first");
   c.set("user", user);
-  c.header("Cache-Control", "no-store");
   return next();
 });
 
@@ -86,4 +87,18 @@ admin.get("/tournaments/:slug/audit", async (c) => {
   return roomResponse(result);
 });
 
-admin.get("/tournaments/:slug/ws", (c) => upgradeToRoom(c, c.get("tournamentId"), "admin"));
+/**
+ * Organiser socket. The room closes it at logout (through `session_sockets`) and at the end of
+ * the session at the latest.
+ */
+admin.get("/tournaments/:slug/ws", async (c) => {
+  const user = c.get("user");
+  const tournamentId = c.get("tournamentId");
+  // Recorded first, so a logout during the upgrade still finds this room.
+  await recordSessionSocket(c.env, user, tournamentId);
+  return upgradeToRoom(c, tournamentId, {
+    role: "admin",
+    sessionId: user.sessionId,
+    expiresAt: user.expiresAt,
+  });
+});

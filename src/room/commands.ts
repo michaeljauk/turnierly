@@ -180,7 +180,15 @@ export const resultCommandSchema = z.discriminatedUnion("type", [
     expectedVersion,
   }),
   z.object({ type: z.literal("finishMatch"), matchId: id }),
-  z.object({ type: z.literal("undo"), matchId: id }),
+  z.object({
+    type: z.literal("undo"),
+    matchId: id,
+    /**
+     * Version of the entry to undo, as its command answer reported it. The undo is refused when
+     * a later entry changed the match since. Without it, the newest entry is meant.
+     */
+    entryVersion: z.number().int().min(1).optional(),
+  }),
 ]);
 
 export const commandSchema = z.union([adminCommandSchema, resultCommandSchema]);

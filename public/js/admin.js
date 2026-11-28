@@ -1675,5 +1675,5 @@ connectLive({
       render();
     }
   },
-  onStatus: (state) => showConnection(state, snap.version),
+  onStatus: (state) => showConnection(state, snap),
 });

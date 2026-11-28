@@ -99,7 +99,7 @@ export const shootoutSchema = z.object({
  * depth of winner chains: 128 teams, 16 stages, 64 groups, 1000 matches, 256 overrides and
  * shoot-out records.
  */
-const tournamentStateShape = z.object({
+export const tournamentStateShape = z.object({
   settings: settingsSchema,
   teams: z.array(teamSchema).max(128),
   stages: z.array(stageSchema).max(16),

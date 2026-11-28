@@ -16,6 +16,8 @@ export interface SessionUser {
   orgId: string;
   role: Role;
   displayName: string;
+  /** Unix seconds. Organiser sockets close at this time at the latest. */
+  expiresAt: number;
 }
 
 interface SessionPayload {
@@ -34,17 +36,33 @@ export function sessionSecret(env: Env): string {
   return secret;
 }
 
-/** Inserts a session row and returns the signed cookie value. */
+/** Rows one prune removes at most, so a request does bounded work. */
+const PRUNE_LIMIT = 100;
+
+/** Inserts a session row and returns the signed cookie value. Prunes expired sessions. */
 export async function createSession(
   env: Env,
   userId: string,
   now = Date.now(),
 ): Promise<{ id: string; cookie: string; exp: number }> {
   const id = randomToken();
-  const exp = Math.floor(now / 1000) + SESSION_TTL_SECONDS;
-  await env.DB.prepare("INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)")
-    .bind(id, userId, exp)
-    .run();
+  const seconds = Math.floor(now / 1000);
+  const exp = seconds + SESSION_TTL_SECONDS;
+  await env.DB.batch([
+    env.DB.prepare(
+      `DELETE FROM sessions WHERE id IN
+         (SELECT id FROM sessions WHERE expires_at <= ? LIMIT ${PRUNE_LIMIT})`,
+    ).bind(seconds),
+    env.DB.prepare(
+      `DELETE FROM session_sockets WHERE rowid IN
+         (SELECT rowid FROM session_sockets WHERE expires_at <= ? LIMIT ${PRUNE_LIMIT})`,
+    ).bind(seconds),
+    env.DB.prepare("INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)").bind(
+      id,
+      userId,
+      exp,
+    ),
+  ]);
   return { id, cookie: await signPayload({ sid: id, exp }, sessionSecret(env)), exp };
 }
 
@@ -57,13 +75,14 @@ export async function readSession(
   const payload = await verifyPayload<SessionPayload>(cookie, sessionSecret(env), now);
   if (!payload || typeof payload.sid !== "string") return null;
   const row = await env.DB.prepare(
-    `SELECT s.id AS session_id, u.id AS user_id, u.org_id, u.role, u.display_name
+    `SELECT s.id AS session_id, s.expires_at, u.id AS user_id, u.org_id, u.role, u.display_name
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.id = ? AND s.revoked_at IS NULL AND s.expires_at > ?`,
   )
     .bind(payload.sid, Math.floor(now / 1000))
     .first<{
       session_id: string;
+      expires_at: number;
       user_id: string;
       org_id: string;
       role: Role;
@@ -76,13 +95,45 @@ export async function readSession(
     orgId: row.org_id,
     role: row.role,
     displayName: row.display_name,
+    expiresAt: row.expires_at,
   };
 }
 
+/** Rooms that close a session's sockets per logout at most (Free plan: 50 subrequests). */
+const SOCKET_ROOMS_LIMIT = 40;
+
+/**
+ * Ends a session: revokes the row and closes the organiser sockets it opened in every room.
+ * The rooms come from `session_sockets`, which the socket upgrade fills.
+ */
 export async function revokeSession(env: Env, sessionId: string): Promise<void> {
+  const [, rooms] = await env.DB.batch<{ tournament_id: string }>([
+    env.DB.prepare(
+      "UPDATE sessions SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
+    ).bind(sessionId),
+    env.DB.prepare(
+      `DELETE FROM session_sockets WHERE session_id = ?
+       RETURNING tournament_id`,
+    ).bind(sessionId),
+  ]);
+  const ids = (rooms?.results ?? []).map((r) => r.tournament_id).slice(0, SOCKET_ROOMS_LIMIT);
+  await Promise.all(
+    ids.map((tournamentId) =>
+      env.TOURNAMENT.get(env.TOURNAMENT.idFromName(tournamentId)).closeSessionSockets(sessionId),
+    ),
+  );
+}
+
+/** Records that a session opened an organiser socket in a tournament's room. */
+export async function recordSessionSocket(
+  env: Env,
+  user: SessionUser,
+  tournamentId: string,
+): Promise<void> {
   await env.DB.prepare(
-    "UPDATE sessions SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
+    `INSERT INTO session_sockets (session_id, tournament_id, expires_at) VALUES (?, ?, ?)
+     ON CONFLICT (session_id, tournament_id) DO NOTHING`,
   )
-    .bind(sessionId)
+    .bind(user.sessionId, tournamentId, user.expiresAt)
     .run();
 }

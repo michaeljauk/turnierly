@@ -2,7 +2,8 @@ import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 import { randomId, randomToken, sha256Hex } from "./auth/crypto";
 import type { Issue } from "./core/issues";
-import { tournamentStateSchema } from "./core/schema";
+import { normalizeState } from "./core/normalize";
+import { tournamentStateSchema, tournamentStateShape } from "./core/schema";
 import type { TournamentState } from "./core/types";
 import { validateTournament } from "./core/validate";
 import {
@@ -19,7 +20,7 @@ import {
   settingsInputSchema,
   UNDOABLE,
 } from "./room/commands";
-import { buildAdminSnapshot, buildPublicSnapshot } from "./room/snapshot";
+import { buildAdminSnapshot, buildPublicSnapshot, withoutSeed } from "./room/snapshot";
 import type { Actor, RoomMeta } from "./room/types";
 
 /** Answer of the room: a status and a ready JSON body, so the Worker only passes it on. */
@@ -90,6 +91,43 @@ interface CommitExtra {
   clientId?: string;
 }
 
+/** Socket roles. Helpers get the public snapshot, also while the tournament is a draft. */
+type SocketRole = "public" | "admin" | "helper";
+
+/** What the room remembers about a socket across hibernation. */
+interface SocketInfo {
+  role: SocketRole;
+  /** Organiser sockets: end of the session, Unix seconds. */
+  expiresAt?: number;
+}
+
+/** Sockets per room. Viewers beyond it get close code 1013 ("try again later"). */
+const MAX_PUBLIC_SOCKETS = 500;
+const MAX_OTHER_SOCKETS = 100;
+
+/** Close codes. 4000-4999 are free for applications. */
+export const CLOSE = {
+  /** The viewer sent something other than "ping". */
+  policy: 1008,
+  /** The room is full. */
+  full: 1013,
+  /** The organiser's session ended (logout or expiry). */
+  sessionEnded: 4401,
+  /** The helper link was revoked or replaced. */
+  linkRevoked: 4403,
+  /** The tournament is no longer public. */
+  notPublic: 4404,
+} as const;
+
+/** Before and after values longer than this are cut in the audit list. */
+const AUDIT_VALUE_LIMIT = 2000;
+
+const auditValue = (raw: string | null): unknown => {
+  if (raw === null) return null;
+  if (raw.length > AUDIT_VALUE_LIMIT) return { truncated: true, length: raw.length };
+  return JSON.parse(raw) as unknown;
+};
+
 const json = (status: number, value: unknown, version?: number): RoomResponse => ({
   status,
   body: JSON.stringify(value),
@@ -125,6 +163,12 @@ export class TournamentRoom extends DurableObject<Env> {
   private readonly sql: SqlStorage;
   private doc: Doc | null;
   private publicBody: string | null = null;
+  /**
+   * Set when the stored state does not load (normalize, then the schema). The room then serves
+   * the last good public snapshot, shows the issue to organisers, refuses result entry and
+   * evaluates nothing until an organiser command produces a valid state again.
+   */
+  private broken: Issue[] | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -155,6 +199,12 @@ export class TournamentRoom extends DurableObject<Env> {
       client_id TEXT PRIMARY KEY,
       version INTEGER NOT NULL
     )`);
+    // The public snapshot of the last version that loaded and validated.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS last_good (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      version INTEGER NOT NULL,
+      body TEXT NOT NULL
+    )`);
     // Answered by the runtime without waking the room.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     const row = this.sql
@@ -162,14 +212,36 @@ export class TournamentRoom extends DurableObject<Env> {
         "SELECT version, meta, state, updated_at FROM doc WHERE id = 1",
       )
       .toArray()[0];
-    this.doc = row
-      ? {
-          version: row.version,
-          meta: JSON.parse(row.meta) as RoomMeta,
-          state: JSON.parse(row.state) as TournamentState,
-          updatedAt: row.updated_at,
-        }
-      : null;
+    this.doc = row ? this.load(row) : null;
+  }
+
+  /**
+   * Loads the stored document. The state is normalized and must pass the schema (shape, then
+   * every cross check). Otherwise the room keeps the last good snapshot and reports the issue.
+   */
+  private load(row: { version: number; meta: string; state: string; updated_at: string }): Doc {
+    const meta = JSON.parse(row.meta) as RoomMeta;
+    let state: TournamentState;
+    try {
+      state = normalizeState(JSON.parse(row.state) as TournamentState);
+    } catch {
+      state = normalizeState({} as TournamentState);
+    }
+    const parsed = tournamentStateSchema.safeParse(state);
+    if (!parsed.success) {
+      this.broken = [
+        {
+          severity: "error",
+          code: "storedStateInvalid",
+          message: `the stored state does not load: ${z.prettifyError(parsed.error).slice(0, 500)}`,
+        },
+      ];
+      const good = this.sql
+        .exec<{ body: string }>("SELECT body FROM last_good WHERE id = 1")
+        .toArray()[0];
+      this.publicBody = good?.body ?? null;
+    }
+    return { version: row.version, meta, state, updatedAt: row.updated_at };
   }
 
   ping(): string {
@@ -259,6 +331,12 @@ export class TournamentRoom extends DurableObject<Env> {
     if (clientId !== undefined && this.knownClientId(clientId)) {
       return this.answer(false, [], { duplicate: true });
     }
+    // With a broken stored state only organiser commands that rebuild the state may run.
+    if (this.broken && (RESULT_COMMANDS.has(cmd.type) || EXTERNAL.has(cmd.type))) {
+      return failure(409, "stateInvalid", "the stored tournament does not load", {
+        issues: this.broken,
+      });
+    }
     if (EXTERNAL.has(cmd.type)) {
       return this.ctx.blockConcurrencyWhile(() => this.runExternal(actor, cmd, clientId));
     }
@@ -310,6 +388,22 @@ export class TournamentRoom extends DurableObject<Env> {
         }
         case "undo": {
           const target = this.undoTarget(cmd.matchId);
+          if (target && cmd.entryVersion !== undefined && target.version !== cmd.entryVersion) {
+            return failure(409, "undoStale", "a later entry changed the match since", {
+              version: doc.version,
+            });
+          }
+          // A helper takes back only what its own link entered, never an organiser's correction
+          // or another helper's entry.
+          if (
+            target &&
+            actor.kind === "helper" &&
+            !(target.actor.kind === "helper" && target.actor.linkId === actor.linkId)
+          ) {
+            return failure(409, "notYourEntry", "the latest entry of this match is not yours", {
+              version: doc.version,
+            });
+          }
           applied = applyUndo(state, cmd.matchId, target);
           undoes = target?.seq;
           break;
@@ -330,16 +424,17 @@ export class TournamentRoom extends DurableObject<Env> {
           applied = applyAdminCommand(state, cmd);
       }
       if (!applied.changed) return this.answer(false, [], applied.data);
+      // Shape first: the cross checks evaluate the state and must only see a well-formed one.
+      const shape = tournamentStateShape.safeParse(applied.state);
+      if (!shape.success) {
+        return failure(422, "invalidState", z.prettifyError(shape.error));
+      }
       const issues = validateTournament(applied.state);
       const errors = issues.filter((i) => i.severity === "error");
       if (errors.length > 0) {
         return failure(422, "invalidState", "the change would make the tournament inconsistent", {
           issues: errors,
         });
-      }
-      const shape = tournamentStateSchema.safeParse(applied.state);
-      if (!shape.success) {
-        return failure(422, "invalidState", z.prettifyError(shape.error));
       }
       return this.commit(actor, cmd.type, cmd, applied, doc.meta, {
         ...(undoes === undefined ? {} : { undoes }),
@@ -348,6 +443,11 @@ export class TournamentRoom extends DurableObject<Env> {
       });
     } catch (error) {
       if (error instanceof CommandError) return failure(error.status, error.code, error.message);
+      if (this.broken) {
+        return failure(409, "stateInvalid", "the stored tournament does not load", {
+          issues: this.broken,
+        });
+      }
       throw error;
     }
   }
@@ -363,10 +463,13 @@ export class TournamentRoom extends DurableObject<Env> {
     const by = actor.kind === "admin" ? actor.userId : actor.linkId;
     switch (cmd.type) {
       case "setVisibility": {
+        if (meta.visibility === cmd.visibility) return this.answer(false, []);
         await this.env.DB.prepare("UPDATE tournaments SET visibility = ? WHERE id = ?")
           .bind(cmd.visibility, meta.tournamentId)
           .run();
         const next = { ...meta, visibility: cmd.visibility };
+        // Back to draft: public viewers get nothing more, not even this change.
+        if (cmd.visibility === "draft") this.closeSockets("public", CLOSE.notPublic, "not public");
         return this.commit(
           actor,
           cmd.type,
@@ -403,6 +506,9 @@ export class TournamentRoom extends DurableObject<Env> {
           );
         }
         await this.env.DB.batch(statements);
+        if (cmd.replaces !== undefined) {
+          this.closeSockets(`link:${cmd.replaces}`, CLOSE.linkRevoked, "link replaced");
+        }
         const link = { id: linkId, label: cmd.label, createdAt: now, revokedAt: null };
         const next: RoomMeta = {
           ...meta,
@@ -468,6 +574,7 @@ export class TournamentRoom extends DurableObject<Env> {
         )
           .bind(now, cmd.linkId, meta.tournamentId)
           .run();
+        this.closeSockets(`link:${cmd.linkId}`, CLOSE.linkRevoked, "link revoked");
         const next: RoomMeta = {
           ...meta,
           helperLinks: meta.helperLinks.map((l) =>
@@ -491,11 +598,20 @@ export class TournamentRoom extends DurableObject<Env> {
   /** The newest result event of a match that no undo reverted yet. */
   private undoTarget(
     matchId: string,
-  ): { seq: number; before: MatchResult; after: MatchResult } | undefined {
+  ):
+    | { seq: number; version: number; actor: Actor; before: MatchResult; after: MatchResult }
+    | undefined {
     const types = [...UNDOABLE];
     const row = this.sql
-      .exec<{ seq: number; before: string; after: string }>(
-        `SELECT seq, before, after FROM events
+      .exec<{
+        seq: number;
+        version: number;
+        actor_kind: Actor["kind"];
+        actor_id: string;
+        before: string;
+        after: string;
+      }>(
+        `SELECT seq, version, actor_kind, actor_id, before, after FROM events
          WHERE subject = ? AND type IN (${types.map(() => "?").join(", ")})
            AND seq NOT IN (SELECT undoes FROM events WHERE undoes IS NOT NULL)
          ORDER BY seq DESC LIMIT 1`,
@@ -506,6 +622,11 @@ export class TournamentRoom extends DurableObject<Env> {
     if (!row) return undefined;
     return {
       seq: row.seq,
+      version: row.version,
+      actor:
+        row.actor_kind === "admin"
+          ? { kind: "admin", userId: row.actor_id }
+          : { kind: "helper", linkId: row.actor_id },
       before: JSON.parse(row.before) as MatchResult,
       after: JSON.parse(row.after) as MatchResult,
     };
@@ -525,7 +646,15 @@ export class TournamentRoom extends DurableObject<Env> {
     const doc = this.doc as Doc;
     const version = doc.version + 1;
     const at = new Date().toISOString();
+    // The snapshot is stored with the state, so a later load that fails can still serve it.
+    const publicBody = JSON.stringify(buildPublicSnapshot(meta, applied.state, version, at));
     this.ctx.storage.transactionSync(() => {
+      this.sql.exec(
+        `INSERT INTO last_good (id, version, body) VALUES (1, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET version = excluded.version, body = excluded.body`,
+        version,
+        publicBody,
+      );
       this.sql.exec(
         "UPDATE doc SET version = ?, meta = ?, state = ?, updated_at = ? WHERE id = 1",
         version,
@@ -558,7 +687,8 @@ export class TournamentRoom extends DurableObject<Env> {
       }
     });
     this.doc = { version, meta, state: applied.state, updatedAt: at };
-    this.publicBody = null;
+    this.publicBody = publicBody;
+    this.broken = null;
     this.broadcast();
     return this.answer(
       true,
@@ -585,6 +715,7 @@ export class TournamentRoom extends DurableObject<Env> {
   /** The cached public snapshot as JSON. Recomputed after a write or a restart. */
   private publicSnapshotBody(): string {
     const doc = this.doc as Doc;
+    if (this.broken) return this.publicBody ?? "null";
     this.publicBody ??= JSON.stringify(
       buildPublicSnapshot(doc.meta, doc.state, doc.version, doc.updatedAt),
     );
@@ -593,6 +724,15 @@ export class TournamentRoom extends DurableObject<Env> {
 
   private adminSnapshotBody(): string {
     const doc = this.doc as Doc;
+    if (this.broken) {
+      // No evaluation of a state that failed to load: the last good view plus the issue.
+      const last = this.publicBody ?? "null";
+      return `{"broken":true,"lastGood":${last},"version":${doc.version},"visibility":${JSON.stringify(
+        doc.meta.visibility,
+      )},"state":${JSON.stringify(withoutSeed(doc.state))},"issues":${JSON.stringify(
+        this.broken,
+      )},"conflicts":[],"helperLinks":${JSON.stringify(doc.meta.helperLinks)}}`;
+    }
     return JSON.stringify(buildAdminSnapshot(doc.meta, doc.state, doc.version, doc.updatedAt));
   }
 
@@ -602,6 +742,9 @@ export class TournamentRoom extends DurableObject<Env> {
    */
   publicSnapshot(knownVersion?: number): RoomResponse {
     if (!this.doc) return failure(404, "notFound", "no such tournament");
+    if (this.broken && this.publicBody === null) {
+      return failure(503, "stateInvalid", "the tournament cannot be shown right now");
+    }
     if (knownVersion === this.doc.version) {
       return { status: 304, body: "", version: this.doc.version };
     }
@@ -625,7 +768,7 @@ export class TournamentRoom extends DurableObject<Env> {
 
   /** Audit entries, newest first, as `{ "entries": AuditEntry[] }`. */
   audit(options: { limit?: number; before?: number } = {}): RoomResponse {
-    const limit = Math.min(Math.max(options.limit ?? 100, 1), 500);
+    const limit = Math.min(Math.max(options.limit ?? 100, 1), 100);
     const rows = this.sql
       .exec<{
         seq: number;
@@ -656,16 +799,18 @@ export class TournamentRoom extends DurableObject<Env> {
       type: r.type,
       subject: r.subject,
       command: JSON.parse(r.command) as unknown,
-      before: r.before === null ? null : (JSON.parse(r.before) as unknown),
-      after: r.after === null ? null : (JSON.parse(r.after) as unknown),
+      before: auditValue(r.before),
+      after: auditValue(r.after),
       undoes: r.undoes,
     }));
     return json(200, { entries });
   }
 
   /**
-   * WebSocket upgrade. The Worker authorizes the viewer and sets the role header itself; the
-   * room cannot be reached from outside. Viewers send nothing but pings.
+   * WebSocket upgrade. The Worker authorizes the viewer and sets the viewer headers itself; the
+   * room cannot be reached from outside. The room checks again what it knows: a public socket
+   * needs a public tournament, a helper socket an active link, an organiser socket a session
+   * that has not ended. Viewers send nothing but pings.
    */
   override async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -674,31 +819,79 @@ export class TournamentRoom extends DurableObject<Env> {
       return new Response("expected a websocket upgrade", { status: 426 });
     }
     if (!this.doc) return new Response("not found", { status: 404 });
-    const role = request.headers.get("x-turnierly-role") === "admin" ? "admin" : "public";
+    const header = (name: string): string => request.headers.get(name) ?? "";
+    const roleHeader = header("x-turnierly-role");
+    const role: SocketRole =
+      roleHeader === "admin" ? "admin" : roleHeader === "helper" ? "helper" : "public";
+    const tags: string[] = [role];
+    const info: SocketInfo = { role };
+    if (role === "public" && this.doc.meta.visibility !== "public") {
+      return new Response("not found", { status: 404 });
+    }
+    if (role === "helper") {
+      const linkId = header("x-turnierly-link");
+      const link = this.doc.meta.helperLinks.find((l) => l.id === linkId);
+      if (!link || link.revokedAt !== null) return new Response("not found", { status: 404 });
+      tags.push(`link:${linkId}`);
+    }
+    if (role === "admin") {
+      const sessionId = header("x-turnierly-session");
+      const expiresAt = Number(header("x-turnierly-expires"));
+      if (!sessionId || !(expiresAt * 1000 > Date.now())) {
+        return new Response("session ended", { status: 401 });
+      }
+      tags.push(`session:${sessionId}`);
+      info.expiresAt = expiresAt;
+      await this.scheduleSessionEnd(expiresAt);
+    }
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
-    this.ctx.acceptWebSocket(server, [role]);
-    server.send(this.message(role));
+    this.ctx.acceptWebSocket(server, tags);
+    server.serializeAttachment(info);
+    const limit = role === "public" ? MAX_PUBLIC_SOCKETS : MAX_OTHER_SOCKETS;
+    const count =
+      role === "public"
+        ? this.ctx.getWebSockets("public").length
+        : this.ctx.getWebSockets("admin").length + this.ctx.getWebSockets("helper").length;
+    if (count > limit) {
+      server.close(CLOSE.full, "room full, try again later");
+    } else {
+      server.send(this.message(role === "admin" ? "admin" : "public"));
+    }
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  private message(role: "admin" | "public"): string {
+  private message(kind: "admin" | "public"): string {
     const doc = this.doc as Doc;
-    const snapshot = role === "admin" ? this.adminSnapshotBody() : this.publicSnapshotBody();
+    const snapshot = kind === "admin" ? this.adminSnapshotBody() : this.publicSnapshotBody();
     return `{"type":"snapshot","version":${doc.version},"snapshot":${snapshot}}`;
   }
 
-  /** Sends the new snapshot to every viewer. Admin viewers get the admin snapshot. */
+  /**
+   * Sends the new snapshot to every viewer. Organisers get the admin snapshot until their
+   * session ends, helpers the public one, public viewers only while the tournament is public.
+   */
   private broadcast(): void {
-    const publicSockets = this.ctx.getWebSockets("public");
-    const adminSockets = this.ctx.getWebSockets("admin");
-    if (publicSockets.length > 0) {
+    const doc = this.doc as Doc;
+    const publicSockets = doc.meta.visibility === "public" ? this.ctx.getWebSockets("public") : [];
+    const viewers = [...publicSockets, ...this.ctx.getWebSockets("helper")];
+    if (viewers.length > 0) {
       const message = this.message("public");
-      for (const ws of publicSockets) this.send(ws, message);
+      for (const ws of viewers) this.send(ws, message);
     }
+    const adminSockets = this.ctx.getWebSockets("admin");
     if (adminSockets.length > 0) {
-      const message = this.message("admin");
-      for (const ws of adminSockets) this.send(ws, message);
+      const now = Date.now();
+      let message: string | undefined;
+      for (const ws of adminSockets) {
+        const info = ws.deserializeAttachment() as SocketInfo | null;
+        if (!info?.expiresAt || info.expiresAt * 1000 <= now) {
+          this.close(ws, CLOSE.sessionEnded, "session ended");
+          continue;
+        }
+        message ??= this.message("admin");
+        this.send(ws, message);
+      }
     }
   }
 
@@ -710,8 +903,58 @@ export class TournamentRoom extends DurableObject<Env> {
     }
   }
 
-  override webSocketMessage(): void {
-    // Viewers send nothing. "ping" is answered by the auto response without waking the room.
+  private close(ws: WebSocket, code: number, reason: string): void {
+    try {
+      ws.close(code, reason);
+    } catch {
+      // Already closed.
+    }
+  }
+
+  /** Closes every socket with the tag. */
+  private closeSockets(tag: string, code: number, reason: string): void {
+    for (const ws of this.ctx.getWebSockets(tag)) this.close(ws, code, reason);
+  }
+
+  /** Wakes the room when the earliest organiser session ends, to close its sockets. */
+  private async scheduleSessionEnd(expiresAt: number): Promise<void> {
+    const current = await this.ctx.storage.getAlarm();
+    if (current === null || expiresAt * 1000 < current) {
+      await this.ctx.storage.setAlarm(expiresAt * 1000);
+    }
+  }
+
+  /** Closes organiser sockets whose session ended and waits for the next one. */
+  override async alarm(): Promise<void> {
+    const now = Date.now();
+    let next: number | undefined;
+    for (const ws of this.ctx.getWebSockets("admin")) {
+      const info = ws.deserializeAttachment() as SocketInfo | null;
+      const end = (info?.expiresAt ?? 0) * 1000;
+      if (end <= now) this.close(ws, CLOSE.sessionEnded, "session ended");
+      else next = next === undefined ? end : Math.min(next, end);
+    }
+    if (next !== undefined) await this.ctx.storage.setAlarm(next);
+  }
+
+  /** Closes the organiser sockets of a session. The Worker calls it at logout. */
+  closeSessionSockets(sessionId: string): number {
+    const sockets = this.ctx.getWebSockets(`session:${sessionId}`);
+    for (const ws of sockets) this.close(ws, CLOSE.sessionEnded, "session ended");
+    return sockets.length;
+  }
+
+  /**
+   * Viewers send nothing. The runtime answers "ping" with "pong" without waking the room, so
+   * any message that reaches this handler breaks the protocol: the socket closes with 1008.
+   * Each such message would wake the room and count against the request budget.
+   */
+  override webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): void {
+    if (message === "ping") {
+      this.send(ws, "pong");
+      return;
+    }
+    this.close(ws, CLOSE.policy, "viewers send only ping");
   }
 
   override webSocketClose(ws: WebSocket, code: number): void {

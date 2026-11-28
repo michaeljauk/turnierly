@@ -27,11 +27,33 @@ export function roomResponse(r: RoomResponse, headers: Record<string, string> = 
   });
 }
 
-/** Headers for every response. Helper tokens sit in URLs, so no referrer leaves the site. */
+/**
+ * Content Security Policy: scripts, styles and connections from this origin only. Images may
+ * also come from https hosts, for sponsor logos. No page may be framed, except the embed page,
+ * which sets `frame-ancestors *` itself.
+ */
+export function contentSecurityPolicy(frameAncestors: "'none'" | "*" = "'none'"): string {
+  return [
+    "default-src 'self'",
+    "img-src 'self' https:",
+    `frame-ancestors ${frameAncestors}`,
+    "base-uri 'none'",
+    "object-src 'none'",
+    "form-action 'self'",
+  ].join("; ");
+}
+
+/**
+ * Headers for every response. Helper tokens sit in URLs, so no referrer leaves the site. A
+ * response without its own CSP (JSON, errors, redirects) gets the strict one.
+ */
 export const securityHeaders: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
   c.header("Referrer-Policy", "no-referrer");
   c.header("X-Content-Type-Options", "nosniff");
+  if (!c.res.headers.has("Content-Security-Policy")) {
+    c.header("Content-Security-Policy", contentSecurityPolicy());
+  }
 };
 
 /** Refuses request bodies over 64 KB, also when the length header is missing or wrong. */
@@ -104,16 +126,33 @@ export function room(
   return env.TOURNAMENT.get(env.TOURNAMENT.idFromName(tournamentId));
 }
 
-/** Forwards a WebSocket upgrade to the room with the role the Worker decided. */
+/** Who opens a socket. The room tags the socket with it and closes it when access ends. */
+export type SocketViewer =
+  | { role: "public" }
+  | { role: "admin"; sessionId: string; expiresAt: number }
+  | { role: "helper"; linkId: string };
+
+/**
+ * Forwards a WebSocket upgrade to the room with the viewer the Worker decided. Sockets that
+ * carry a session cookie or a helper token must come from this site's own pages: browsers send
+ * cookies on a cross-site WebSocket handshake, and CORS does not apply to it.
+ */
 export function upgradeToRoom(
   c: Context<AppEnv>,
   tournamentId: string,
-  role: "public" | "admin",
+  viewer: SocketViewer,
 ): Promise<Response> | Response {
   if (c.req.header("upgrade")?.toLowerCase() !== "websocket") {
     return jsonError(c, 400, "expectedWebSocket", "expected a websocket upgrade");
   }
-  return room(c.env, tournamentId).fetch("https://room/ws", {
-    headers: { Upgrade: "websocket", "x-turnierly-role": role },
-  });
+  if (viewer.role !== "public" && !sameOriginRequest(c.req.raw, c.env.PUBLIC_URL)) {
+    return jsonError(c, 403, "crossSite", "cross-site sockets are not allowed");
+  }
+  const headers: Record<string, string> = { Upgrade: "websocket", "x-turnierly-role": viewer.role };
+  if (viewer.role === "admin") {
+    headers["x-turnierly-session"] = viewer.sessionId;
+    headers["x-turnierly-expires"] = String(viewer.expiresAt);
+  }
+  if (viewer.role === "helper") headers["x-turnierly-link"] = viewer.linkId;
+  return room(c.env, tournamentId).fetch("https://room/ws", { headers });
 }
