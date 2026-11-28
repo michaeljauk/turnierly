@@ -41,7 +41,9 @@ change:
 
 Clients send nothing but the text message `ping`, which gets `pong` (keep-alive for clients that
 cannot send protocol pings). Any other message closes the socket with `1008`. Reconnect after a
-close and compare `version`.
+close and compare `version`. The pages send `ping` every 30 seconds; without any message within
+10 seconds after a ping they treat the socket as lost, because on a network without uplink an
+open socket sees no close: they show the connection as connecting, poll, and reconnect.
 
 Close codes:
 
@@ -289,7 +291,11 @@ entry for good, there is nothing to take back: the page forgets its own entries 
 and does not send the undo. In both cases the further undos of the match that rested on the
 forgotten entries are not sent either. Such a narrowed undo stays bound to its discarded entry:
 when another entry of the match is discarded or refused later, the narrowed undo stays in the
-queue, and it does not count against the page's own entries for the undo button.
+queue, and it does not count against the page's own entries for the undo button. If a stored
+answer (`200`) for the discarded entry arrives later, because another tab of the phone still had
+a request for it in flight, the page records the entry's version as an own entry and the undo is
+no longer narrowed: it counts against the page's own entries for the undo button and leaves with
+that entry's `entryVersion`, so the button does not allow a second undo for the same entry.
 
 The page lists the undos it did not send in a "not sent" list. The list stays in localStorage per
 helper link, with the last 20 entries, and every tab of the phone shows it. It stays on the page
@@ -340,8 +346,13 @@ of a match card and the shown score count only the entries the queue still sends
 entries it gave up on and the entries behind them are listed in the not-sent block, and the card
 of their match links to that block. The queued count says that entries wait for the network
 until a try gets an answer; after a server answer that the queue retries it says that entries
-are sent again. The connection state in the header shows offline while the browser is offline
-or the last try got no answer, also when the live connection still looks open.
+are sent again, and after `stateInvalid` it says, like the notice, that entries wait until the
+organisers have repaired the tournament. A try that gets no answer within 15 seconds counts as a
+try without network; the room runs a resend once, so a command that arrived despite the timeout
+is not stored twice. The connection state in the header shows offline while the browser is
+offline or the last try got no answer, also when the live connection still looks open. When
+another tab of the phone sent the queue, the tab drops its own failed try, so an idle tab does
+not keep showing offline.
 
 ## Helpers
 

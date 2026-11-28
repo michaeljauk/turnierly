@@ -393,6 +393,8 @@ export const de: Messages = {
       queuedOne: "1 Eingabe wartet auf das Netz.",
       resending: "{n} Eingaben werden erneut gesendet.",
       resendingOne: "1 Eingabe wird erneut gesendet.",
+      queuedRepair: "{n} Eingaben warten, bis die Turnierleitung das Turnier repariert hat.",
+      queuedRepairOne: "1 Eingabe wartet, bis die Turnierleitung das Turnier repariert hat.",
       cardNotSent: "Nicht gesendet, siehe Liste",
       offlineBanner:
         "Offline. Eingaben werden gespeichert und gesendet, sobald das Netz zurück ist.",

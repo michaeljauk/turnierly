@@ -388,7 +388,8 @@ export function abandonEntry(entries, queue, entry, how) {
  * True when an undo of the match can name an entry of this phone: own entries with a known
  * version, plus result entries in the queue (their version comes with the answer), minus the
  * undos already in the queue. An undo narrowed to a discarded entry (`target`) names that entry,
- * not one of these, so it does not count.
+ * not one of these, so it does not count. Once a stored answer for that entry arrives (another
+ * tab's late answer), the undo is no longer narrowed (`releaseTarget`) and counts.
  * @param {Record<string, number[]>} entries
  * @param {{ command: { type: string, matchId?: string }, target?: string }[]} queue
  * @param {string} matchId
@@ -466,9 +467,31 @@ export function noteNotSent(list, dropped) {
  */
 
 /**
+ * The queue after a stored answer recorded the version of the result entry `clientId` as an own
+ * entry: an undo narrowed to that entry (`target`, see `abandonEntry`) loses its `target`. The
+ * entry is now a known own entry, so the undo counts against the own entries for the Undo button
+ * (`canUndo`) and leaves with the entry's version (`outgoing`), like any other undo. A late
+ * answer from another tab gets here: the entry left this queue when the helper discarded it.
+ * @template {{ target?: string }} E
+ * @param {E[]} queue
+ * @param {string} clientId
+ * @returns {E[]}
+ */
+function releaseTarget(queue, clientId) {
+  if (!queue.some((e) => e.target === clientId)) return queue;
+  return queue.map((e) => {
+    if (e.target !== clientId) return e;
+    const { target: _target, ...rest } = e;
+    return /** @type {E} */ (rest);
+  });
+}
+
+/**
  * The queue state after the answer to `entry`, sent as `command` (`sentCommand`). Pass the state
  * as stored now, not as it was before the request: another tab may have changed it meanwhile.
- * - "sent": the entry leaves the queue, `entries` records the answer (`recordAnswer`).
+ * - "sent": the entry leaves the queue, `entries` records the answer (`recordAnswer`). When it
+ *   records the version of a result entry, an undo narrowed to that entry loses its `target`
+ *   (`releaseTarget`).
  * - "retry": the entry stays. A server error (`countsAsServerError`) counts one try; at
  *   `MAX_SERVER_TRIES` the queue gives up on the entry (`stuck`) until the helper sends it again
  *   or discards it. The other retry answers do not count.
@@ -499,8 +522,10 @@ export function applyAnswer(state, entry, command, status, body) {
     return { ...result, state: { ...state, queue: [] }, gone: state.queue };
   }
   if (outcome === "sent") {
-    const queue = state.queue.filter((e) => e.clientId !== entry.clientId);
+    const rest = state.queue.filter((e) => e.clientId !== entry.clientId);
     const entries = recordAnswer(state.entries, command, body ?? {});
+    const stored = command.type !== "undo" && entries !== state.entries;
+    const queue = stored ? releaseTarget(rest, entry.clientId) : rest;
     return { ...result, state: { ...state, queue, entries } };
   }
   const next =
@@ -636,14 +661,32 @@ export function connectionState(live, browserOnline, lastStatus) {
 }
 
 /**
+ * The last failed try of the queue after another tab changed the stored queue: when no entry
+ * waits that the queue sends on its own (`nextSendable`), the failed try no longer says anything
+ * and the page drops it, as `flush` does when it finds nothing to send. So an idle tab does not
+ * keep showing "Offline" after the other tab sent the queue.
+ * @template T
+ * @param {{ command: { matchId?: string }, stuck?: boolean }[]} queue the queue as stored now
+ * @param {T | undefined} lastTry
+ * @returns {T | undefined}
+ */
+export function lastTryAfterChange(queue, lastTry) {
+  return nextSendable(queue) < 0 ? undefined : lastTry;
+}
+
+/**
  * The message key for the queued count in the header and on a match card: "queued" while the
  * queue waits for the network (no failed try yet, or no network on the last one), "resending"
- * when the server answered the last try with an error that the queue retries.
+ * when the server answered the last try with an error that the queue retries, "queuedRepair"
+ * when the last answer said that the tournament waits for the organiser's repair
+ * (`stateInvalid`), with the same words as the notice.
  * @param {number} count queued entries (`pendingEntries`)
  * @param {number | undefined} lastStatus as in `connectionState`
- * @returns {"queued" | "queuedOne" | "resending" | "resendingOne"}
+ * @param {string} [lastCode] `code` of the answer to the last failed try
+ * @returns {"queued" | "queuedOne" | "resending" | "resendingOne" | "queuedRepair" | "queuedRepairOne"}
  */
-export function queuedKey(count, lastStatus) {
+export function queuedKey(count, lastStatus, lastCode) {
+  if (lastCode === "stateInvalid") return count === 1 ? "queuedRepairOne" : "queuedRepair";
   const server = lastStatus !== undefined && lastStatus > 0;
   if (server) return count === 1 ? "resendingOne" : "resending";
   return count === 1 ? "queuedOne" : "queued";

@@ -153,10 +153,15 @@ export function connectionState(
   browserOnline: boolean,
   lastStatus: number | undefined,
 ): string;
+export function lastTryAfterChange<T>(
+  queue: { command: { matchId?: string }; stuck?: boolean }[],
+  lastTry: T | undefined,
+): T | undefined;
 export function queuedKey(
   count: number,
   lastStatus: number | undefined,
-): "queued" | "queuedOne" | "resending" | "resendingOne";
+  lastCode?: string,
+): "queued" | "queuedOne" | "resending" | "resendingOne" | "queuedRepair" | "queuedRepairOne";
 export function notSentMarks(
   queue: QueueEntry[],
   notSent: NotSent[],

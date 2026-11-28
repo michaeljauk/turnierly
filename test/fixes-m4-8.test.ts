@@ -20,6 +20,7 @@ import {
   queuedKey,
   resendEntry,
   saveChanged,
+  sentCommand,
   type StateKey,
 } from "../public/js/policy.js";
 import { de } from "../src/i18n/de";
@@ -79,8 +80,26 @@ describe("an undo narrowed to a discarded entry stays bound to it (F1)", () => {
     const s1 = discardEntry({ queue: [g2, u], entries: { m1: [3] }, ...empty() }, g2).state;
     expect(s1.queue.map((e) => e.target)).toEqual(["g2"]);
     expect(canUndo(s1.entries, s1.queue, "m1")).toBe(false);
-    // A new goal of the phone, confirmed with version 7: the narrowed undo names g2, not it.
-    expect(canUndo({ ...s1.entries, m1: [7] }, s1.queue, "m1")).toBe(true);
+    // The helper enters a new goal G5 behind the narrowed undo: Undo is on for it.
+    const s2 = addEntry(s1, "g5", { type: "goal", matchId: "m1" });
+    expect(s2 && canUndo(s2.entries, s2.queue, "m1")).toBe(true);
+    const s3 = s2 ? addEntry(s2, "u5", { type: "undo", matchId: "m1" }) : null;
+    expect(s3?.queue.map((e) => [e.clientId, e.target])).toEqual([
+      ["u", "g2"],
+      ["g5", undefined],
+      ["u5", undefined],
+    ]);
+    if (!s3) throw new Error("no queue");
+    // The narrowed undo takes back g2 (version 7), G5 is stored at version 9: the undo for G5
+    // names version 9.
+    const [nu, g5, u5] = s3.queue;
+    if (!nu || !g5 || !u5) throw new Error("queue");
+    const body = { changed: true, version: 8, data: { undid: 7 } };
+    const s4 = applyAnswer(s3, nu, sentCommand(nu, s3.entries), 200, body).state;
+    const s5 = applyAnswer(s4, g5, g5.command, 200, { changed: true, version: 9 }).state;
+    expect(s5.entries.m1).toEqual([9]);
+    expect(sentCommand(u5, s5.entries)).toEqual({ type: "undo", matchId: "m1", entryVersion: 9 });
+    expect(canUndo(s5.entries, s5.queue, "m1")).toBe(false);
   });
 });
 

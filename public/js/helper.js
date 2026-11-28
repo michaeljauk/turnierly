@@ -20,6 +20,7 @@ import {
   timeOf,
 } from "./core.js";
 import { connectLive } from "./live.js";
+import { COMMAND_TIMEOUT_MS } from "./net.js";
 import {
   addEntry,
   applyAnswer,
@@ -27,6 +28,7 @@ import {
   closeNotSent,
   connectionState,
   discardEntry,
+  lastTryAfterChange,
   nextSendable,
   notSentMarks,
   pendingEntries,
@@ -51,10 +53,12 @@ let live = null;
 /** The last state `connectLive` reported. */
 let liveStatus = "connecting";
 /**
- * HTTP status of the queue's last failed try, 0 without network; undefined after an answer the
- * queue accepted. The header and the queued count use it (`connectionState`, `queuedKey`).
+ * The queue's last failed try: its HTTP status (0 without network or after the deadline) and the
+ * `code` of the answer. Undefined after an answer the queue accepted and when nothing waits. The
+ * header and the queued count use it (`connectionState`, `queuedKey`).
+ * @type {{ status: number, code?: string } | undefined}
  */
-let lastStatus;
+let lastTry;
 /** Match cards with entries that are not sent (`notSentMarks`), set on each render. */
 let cardMarks = new Map();
 
@@ -261,19 +265,22 @@ async function flush() {
       const at = nextSendable(queue);
       if (at < 0) {
         // Nothing waits (another tab may have sent it): a failed try no longer says anything.
-        lastStatus = undefined;
+        lastTry = lastTryAfterChange(queue, lastTry);
         break;
       }
       const entry = queue[at];
       const command = sentCommand(entry, ownEntries.load());
-      const res = await api(commandPath, requestBody(entry, command));
+      // A request that hangs (network without uplink) counts as no network after the deadline.
+      const res = await api(commandPath, requestBody(entry, command), undefined, {
+        timeoutMs: COMMAND_TIMEOUT_MS,
+      });
       const code = res.body?.code;
       // The state as stored now: another tab may have changed it during the request.
       const before = loadState();
       const result = applyAnswer(before, entry, command, res.status, res.body);
       saveState(before, result.state);
       if (result.outcome === "retry") {
-        lastStatus = res.status;
+        lastTry = { status: res.status, code };
         showLink();
         // Without network the banner and the header say so; a server answer gets a notice.
         if (res.status !== 0) {
@@ -294,7 +301,7 @@ async function flush() {
         break;
       }
       attempts = 0;
-      lastStatus = undefined;
+      lastTry = undefined;
       showLink();
       if (result.outcome === "linkGone") {
         showDropped(result.gone);
@@ -421,7 +428,7 @@ function penaltiesForm(match) {
 }
 
 /** The queued count, worded by why the queue waits (`queuedKey`). */
-const queuedText = (n) => fmt(t.helper[queuedKey(n, lastStatus)], { n });
+const queuedText = (n) => fmt(t.helper[queuedKey(n, lastTry?.status, lastTry?.code)], { n });
 
 /**
  * A note on a match card whose entries are not sent, with a link to the list at the top of the
@@ -647,9 +654,9 @@ function fieldFilter() {
  */
 function showLink() {
   const base = live?.connected ? "online" : liveStatus === "online" ? "connecting" : liveStatus;
-  const state = connectionState(base, navigator.onLine, lastStatus);
+  const state = connectionState(base, navigator.onLine, lastTry?.status);
   // The banner says that entries wait for the network: not when only the live socket is down.
-  const noNetwork = !navigator.onLine || lastStatus === 0;
+  const noNetwork = !navigator.onLine || lastTry?.status === 0;
   slot("offline").hidden = !noNetwork || state !== "offline";
   if (snapshot) showConnection(state, snapshot);
 }
@@ -731,8 +738,13 @@ window.addEventListener("online", () => {
 });
 window.addEventListener("offline", () => render());
 // Another tab of this phone changed the queue, the own entries or the "not sent" list: show the
-// stored state, so a button of this tab does not act on an entry that is gone.
-window.addEventListener("storage", () => render());
+// stored state, so a button of this tab does not act on an entry that is gone. When the other tab
+// sent what waited, this tab's failed try no longer says anything (`lastTryAfterChange`): an idle
+// tab does not keep showing "Offline".
+window.addEventListener("storage", () => {
+  lastTry = lastTryAfterChange(loadQueue(), lastTry);
+  render();
+});
 
 live = connectLive({
   wsPath: `/api/v1/helper/${token}/ws`,

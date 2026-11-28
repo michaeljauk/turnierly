@@ -2,8 +2,15 @@
 // every 60 seconds with an ETag while the socket is down. One socket and one timer per page, so
 // a TV can run for hours without growing memory.
 
+import { heartbeat } from "./net.js";
+
 const POLL_MS = 60_000;
 const PING_MS = 30_000;
+/**
+ * The room answers `ping` with `pong`. Without any message this long after a ping, the socket
+ * counts as lost: on a network without uplink an open socket sees no close for minutes.
+ */
+const PONG_MS = 10_000;
 const MAX_RETRY_MS = 30_000;
 
 /**
@@ -15,9 +22,12 @@ const FINAL_CLOSE = { 4403: "linkRevoked", 4404: "notPublic" };
 /**
  * States for `onStatus`: "connecting", "online", "offline", and the final "linkRevoked" and
  * "notPublic". `goneState`: the final state when polling answers 404 (the helper link or the
- * public tournament is gone); without it, a 404 counts as offline.
+ * public tournament is gone); without it, a 404 counts as offline. A socket that gives no answer
+ * to its keep-alive `ping` in time (`heartbeat`) counts as lost: the page reports "connecting",
+ * polls, and opens a new socket. `pingMs` and `pongMs` are for tests.
  * @param {{ wsPath: string, pollPath: string, version: number, goneState?: string,
- *   onSnapshot: (snapshot: object) => void, onStatus?: (state: string, version: number) => void }} options
+ *   onSnapshot: (snapshot: object) => void, onStatus?: (state: string, version: number) => void,
+ *   pingMs?: number, pongMs?: number }} options
  */
 export function connectLive(options) {
   let version = options.version ?? -1;
@@ -25,7 +35,8 @@ export function connectLive(options) {
   let retry = 0;
   let retryTimer = 0;
   let pollTimer = 0;
-  let pingTimer = 0;
+  /** Keep-alive of the open socket (`heartbeat`), or null. */
+  let beat = null;
   /** Set once the room ended the connection for good. */
   let ended = null;
 
@@ -36,7 +47,7 @@ export function connectLive(options) {
     if (ended) return;
     ended = state;
     clearTimeout(retryTimer);
-    clearInterval(pingTimer);
+    stopBeat();
     stopPolling();
     document.removeEventListener("visibilitychange", wake);
     window.removeEventListener("online", wake);
@@ -79,6 +90,10 @@ export function connectLive(options) {
     clearInterval(pollTimer);
     pollTimer = 0;
   };
+  const stopBeat = () => {
+    beat?.stop();
+    beat = null;
+  };
 
   function schedule() {
     clearTimeout(retryTimer);
@@ -103,16 +118,38 @@ export function connectLive(options) {
       return;
     }
     socket = ws;
+    /** Set when the keep-alive gave up on this socket: its late close event changes nothing. */
+    let lost = false;
     ws.addEventListener("open", () => {
       retry = 0;
       stopPolling();
       status("online");
-      clearInterval(pingTimer);
-      pingTimer = setInterval(() => {
-        if (ws.readyState === WebSocket.OPEN) ws.send("ping");
-      }, PING_MS);
+      stopBeat();
+      beat = heartbeat({
+        send: () => {
+          if (ws.readyState === WebSocket.OPEN) ws.send("ping");
+        },
+        onTimeout: () => {
+          if (socket !== ws || ended) return;
+          lost = true;
+          beat = null;
+          socket = null;
+          try {
+            ws.close(1000, "no pong");
+          } catch {
+            // The socket is gone already.
+          }
+          status("connecting");
+          startPolling();
+          schedule();
+        },
+        pingMs: options.pingMs ?? PING_MS,
+        pongMs: options.pongMs ?? PONG_MS,
+      });
     });
     ws.addEventListener("message", (event) => {
+      // Any message shows that the connection works.
+      if (socket === ws) beat?.alive();
       if (event.data === "pong") return;
       try {
         const message = JSON.parse(event.data);
@@ -122,8 +159,11 @@ export function connectLive(options) {
       }
     });
     ws.addEventListener("close", (event) => {
-      clearInterval(pingTimer);
-      if (socket === ws) socket = null;
+      if (lost) return;
+      if (socket === ws) {
+        socket = null;
+        stopBeat();
+      }
       const final = FINAL_CLOSE[event.code];
       if (final) {
         end(final);
@@ -162,5 +202,7 @@ export function connectLive(options) {
     get connected() {
       return socket?.readyState === WebSocket.OPEN;
     },
+    /** Ends the connection: no socket, no polls, no reconnects. For tests. */
+    close: () => end("closed"),
   };
 }

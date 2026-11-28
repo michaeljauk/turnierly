@@ -402,6 +402,8 @@ export const en = {
       queuedOne: "1 entry waits for the network.",
       resending: "{n} entries are being sent again.",
       resendingOne: "1 entry is being sent again.",
+      queuedRepair: "{n} entries wait until the organisers have repaired the tournament.",
+      queuedRepairOne: "1 entry waits until the organisers have repaired the tournament.",
       cardNotSent: "Not sent, see the list",
       offlineBanner: "Offline. Entries are kept and sent when the network is back.",
       noMatches: "No open matches.",

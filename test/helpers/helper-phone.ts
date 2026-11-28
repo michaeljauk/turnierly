@@ -152,6 +152,14 @@ export class HelperPhone {
     return this.apply(entry, sentCommand(entry, this.entries), status, body);
   }
 
+  /**
+   * The answer to a request of another tab of this phone for `entry`, which may have left this
+   * queue meanwhile (sent or discarded here): helper.js applies it to the state as stored now.
+   */
+  lateAnswer(entry: Entry, command: Command, status: number, body: Answer | null) {
+    return this.apply(entry, command, status, body);
+  }
+
   private apply(entry: Entry, command: Command, status: number, body: Answer | null) {
     const result = applyAnswer(this.state, entry, command, status, body);
     this.state = result.state;
