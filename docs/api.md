@@ -267,12 +267,15 @@ undo names in `after`, and it must come from the same link. Otherwise the answer
 without entries is `409 nothingToUndo`. The helper page keeps the versions of its own entries per
 match, sends the newest with each undo and disables the undo button when it has none. After a
 lost answer it resends the entry first; the `duplicate` answer gives the entry's version, so the
-undo behind it names that version. The page also keeps the versions that the room reported as
-taken back (`undid`): two tabs of one phone share this record, so a late answer in one tab does
-not bring back an entry that the other tab undid. If the helper discards an undo that the room
-may have stored, the newest own entry of the match is uncertain: the next undo names the entry
-before it as `entryVersion` and the uncertain entry's client id in `after`, so the room takes back
-whichever of the two is the newest.
+undo behind it names that version. If the helper discards an undo after server errors, the page
+cannot know whether the room stored it; if the room refuses an undo for good, the page's idea of
+its newest entry was wrong. In both cases the page does not guess: it forgets its own entries of
+that match, and the undo button of the match stays off until the page has a new own entry there.
+The undos of that match queued behind it are not sent either, unless a newer queued entry of the
+page comes before them; the page lists them as not sent. The helper can still correct the score
+with the score controls, and the organiser can correct it too. The page also keeps the versions
+that the room reported as taken back (`undid`) and the versions it forgot: two tabs of one phone
+share this record, so a late answer in one tab does not bring back such an entry.
 
 A final result cannot change (`setScore`, `setPenalties`, `undo`) once a match that depends on it
 has started: `409 dependentStarted`.
@@ -281,7 +284,10 @@ has started: `409 dependentStarted`.
 stores the ids of the commands it stored. A command with a known id is not run again; the answer
 is `changed: false` with `data: { "duplicate": true, "version": <version the command got> }`.
 A refused command does not take its id.
-The helper page uses this for its offline queue: a resend after a lost answer counts once.
+The helper page uses this for its offline queue: a resend after a lost answer counts once. This
+holds while fewer than 5000 commands of the tournament were stored after the first send: the room
+keeps client ids for 5000 versions. A tournament day has a few hundred commands, so this covers it
+many times over.
 
 A command may also carry `after`: at most 100 client ids of the sender's earlier commands of the
 same match. For `setScore`, `setPenalties` and `undo`, a later entry does not count as a conflict

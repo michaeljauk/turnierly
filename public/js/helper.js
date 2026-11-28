@@ -21,17 +21,17 @@ import {
 } from "./core.js";
 import { connectLive } from "./live.js";
 import {
+  abandonUndo,
   canUndo,
   countsAsServerError,
-  discardEntry,
   MAX_SERVER_TRIES,
   nextSendable,
+  noteDiscarded,
   outgoing,
   pendingEntries,
   queueEntry,
   queueOutcome,
   recordAnswer,
-  recordClientId,
   requestBody,
   retryDelay,
 } from "./policy.js";
@@ -70,12 +70,37 @@ function saveQueue(queue) {
 const newClientId = () =>
   crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
+/** True while the notice lists entries that left the queue unsent (`noticeLines`). */
+let keepNotice = false;
+
+/** One line in the notice; an empty text hides it, unless it lists entries that were not sent. */
 function notice(text) {
   const node = slot("notice");
   if (!node) return;
+  if (!text && keepNotice) return;
+  keepNotice = false;
   node.textContent = text ?? "";
   node.hidden = !text;
 }
+
+/**
+ * Several lines in the notice, e.g. the undos that left the queue unsent. They stay until the
+ * helper's next entry, so a later sent entry does not hide them at once.
+ */
+function noticeLines(lines) {
+  const node = slot("notice");
+  if (!node || lines.length === 0) return;
+  fill(
+    node,
+    lines.map((text) => h("p", { text })),
+  );
+  node.hidden = false;
+  keepNotice = true;
+}
+
+/** One "<entry>: not sent" line per entry (`t.helper.notSent`). */
+const notSentLines = (entries) =>
+  entries.map((e) => fmt(t.helper.notSent, { entry: describe(e.command) }));
 
 /** A JSON value in localStorage. Without storage (private mode) it lives in memory. */
 function stored(key) {
@@ -108,10 +133,30 @@ function stored(key) {
 const ownEntries = stored(`turnierly-entries-${token.slice(0, 8)}`);
 /** Client ids of discarded entries per match: later entries name them in `after`. */
 const discardedEntries = stored(`turnierly-discarded-${token.slice(0, 8)}`);
-/** Client ids of this phone's own result entries by version, for a discarded undo. */
-const entryIds = stored(`turnierly-entry-ids-${token.slice(0, 8)}`);
+// An earlier version kept client ids by version here; nothing reads them any more.
+try {
+  localStorage.removeItem(`turnierly-entry-ids-${token.slice(0, 8)}`);
+} catch {
+  // No storage: nothing to remove.
+}
+
+/**
+ * An undo that the helper discarded or that the room refused for good: the phone forgets its
+ * own entries of the match and drops the queued undos that rested on them (`abandonUndo`).
+ * Returns the dropped entries.
+ */
+function abandon(entry) {
+  const next = abandonUndo(ownEntries.load(), loadQueue(), entry);
+  ownEntries.save(next.entries);
+  saveQueue(next.queue);
+  return next.dropped;
+}
 
 function enqueue(command) {
+  if (keepNotice) {
+    keepNotice = false;
+    notice("");
+  }
   const queue = loadQueue();
   saveQueue([...queue, queueEntry(queue, newClientId(), command, discardedEntries.load())]);
   render();
@@ -133,15 +178,22 @@ function resend(clientId) {
 
 /**
  * "Verwerfen": the entry leaves the queue unsent. Later entries of its match go on. The room may
- * have stored it despite the server errors: its client id is kept for `after`, and a discarded
- * undo makes the newest own entry of its match uncertain (`discardEntry`).
+ * have stored it despite the server errors: its client id is kept for `after`
+ * (`noteDiscarded`). After a discarded undo the phone cannot know which own entries of the match
+ * are still in force, so it stops undo for the match until it has a new own entry there
+ * (`abandon`); the undos queued behind it that rested on those entries are not sent either.
  */
 function discard(entry) {
   if (!confirm(fmt(t.helper.discardConfirm, { entry: describe(entry.command) }))) return;
-  const next = discardEntry(ownEntries.load(), discardedEntries.load(), entryIds.load(), entry);
-  ownEntries.save(next.entries);
-  discardedEntries.save(next.discarded);
-  saveQueue(loadQueue().filter((e) => e.clientId !== entry.clientId));
+  discardedEntries.save(noteDiscarded(discardedEntries.load(), entry));
+  if (entry.command.type === "undo") {
+    const dropped = abandon(entry);
+    keepNotice = false;
+    notice("");
+    noticeLines(notSentLines(dropped));
+  } else {
+    saveQueue(loadQueue().filter((e) => e.clientId !== entry.clientId));
+  }
   render();
   void flush();
 }
@@ -243,14 +295,21 @@ async function flush() {
         saveQueue([]);
         break;
       }
-      saveQueue(loadQueue().filter((e) => e.clientId !== entry.clientId));
       if (outcome === "sent" && res.body?.snapshot) {
+        saveQueue(loadQueue().filter((e) => e.clientId !== entry.clientId));
         // A resend of a stored entry answers the version the entry got.
         ownEntries.save(recordAnswer(ownEntries.load(), command, res.body));
-        entryIds.save(recordClientId(entryIds.load(), entry.clientId, command, res.body));
         if (res.body.snapshot.version >= (snapshot?.version ?? -1)) snapshot = res.body.snapshot;
         notice("");
+      } else if (outcome === "refused" && command.type === "undo") {
+        // The phone's idea of its newest entry was wrong: stop undo for the match.
+        const dropped = abandon(entry);
+        noticeLines([
+          fmt(t.helper.dropped, { entry: describe(command), message: errorText(res.body) }),
+          ...notSentLines(dropped),
+        ]);
       } else {
+        saveQueue(loadQueue().filter((e) => e.clientId !== entry.clientId));
         notice(fmt(t.helper.dropped, { entry: describe(command), message: errorText(res.body) }));
       }
       render();

@@ -1,13 +1,12 @@
 /**
- * Fifth fix round for milestone 4: the phone's undo bookkeeping stays right after it discards an
- * undo the room may have stored, and across two tabs that share one record.
+ * Fifth and sixth fix rounds for milestone 4: after the helper discards an undo the room may have
+ * stored, the phone stops undo for the match until a new own entry; two tabs share one record.
  */
 import { describe, expect, it } from "vitest";
 import {
-  discardEntry,
-  MAX_CLIENT_IDS,
+  abandonUndo,
+  canUndo,
   recordAnswer,
-  recordClientId,
   rememberEntry,
   UNDONE_KEY,
 } from "../public/js/policy.js";
@@ -28,7 +27,9 @@ const outcome = async (res: Response | undefined) => ({
 });
 
 describe("helper undo bookkeeping after a discarded undo", () => {
-  it("takes back the phone's newest goal when the discarded undo was never stored", async () => {
+  // Fix round 6 replaced the guessing of round 5: after a discarded undo the phone forgets its
+  // entries of the match and the button stays off until a new own entry.
+  it("stops undo for the match when the discarded undo was never stored", async () => {
     const { cookie } = await signInAs();
     const slug = "fix5-undo-unsent";
     const { token } = await setUpCup(cookie, slug);
@@ -40,26 +41,24 @@ describe("helper undo bookkeeping after a discarded undo", () => {
     await phone.sendFirst();
     phone.enqueue({ type: "goal", matchId, side: "home", delta: 1 });
     await phone.sendFirst();
-    const [start, first, second] = phone.entries[matchId] ?? [];
+    const known = [...(phone.entries[matchId] ?? [])];
     // The undo never reaches the room; the helper discards it.
     phone.enqueue({ type: "undo", matchId });
     phone.discardFirst();
-    expect(phone.entries[matchId]).toEqual([start, first]);
+    expect(phone.entries[matchId]).toEqual([]);
+    expect(phone.entries[UNDONE_KEY]).toEqual(known);
+    expect(canUndo(phone.entries, phone.queue, matchId)).toBe(false);
     expect(await score(cookie, slug, matchId)).toEqual({ home: 2, away: 0 });
-    phone.enqueue({ type: "undo", matchId });
-    const res = await phone.sendFirst();
-    expect(await outcome(res)).toEqual({ status: 200, code: undefined });
-    expect((await json<{ data?: { undid?: number } }>(res as Response)).data?.undid).toBe(second);
-    expect(await score(cookie, slug, matchId)).toEqual({ home: 1, away: 0 });
-    expect(phone.entries[matchId]).toEqual([start, first]);
-    // The next undo takes back the first goal.
+    // A new own goal: the undo takes back that goal and nothing else.
+    phone.enqueue({ type: "goal", matchId, side: "away", delta: 1 });
+    await phone.sendFirst();
     phone.enqueue({ type: "undo", matchId });
     expect(await outcome(await phone.sendFirst())).toEqual({ status: 200, code: undefined });
-    expect(await score(cookie, slug, matchId)).toEqual({ home: 0, away: 0 });
-    expect(phone.entries[matchId]).toEqual([start]);
+    expect(await score(cookie, slug, matchId)).toEqual({ home: 2, away: 0 });
+    expect(canUndo(phone.entries, phone.queue, matchId)).toBe(false);
   });
 
-  it("after a stored discarded undo, the next undos take back the earlier goals in order", async () => {
+  it("stops undo for the match when the discarded undo was stored", async () => {
     const { cookie } = await signInAs();
     const slug = "fix5-undo-stored";
     const { token } = await setUpCup(cookie, slug);
@@ -71,19 +70,18 @@ describe("helper undo bookkeeping after a discarded undo", () => {
       phone.enqueue({ type: "goal", matchId, side: "away", delta: 1 });
       await phone.sendFirst();
     }
-    const [start, g1, g2] = phone.entries[matchId] ?? [];
     phone.enqueue({ type: "undo", matchId });
     await phone.sendFirst(true);
     phone.discardFirst();
     expect(await score(cookie, slug, matchId)).toEqual({ home: 0, away: 2 });
+    expect(phone.entries[matchId]).toEqual([]);
+    expect(canUndo(phone.entries, phone.queue, matchId)).toBe(false);
+    // A new own goal: the undo names the discarded undo in `after` and takes back the new goal.
+    phone.enqueue({ type: "goal", matchId, side: "home", delta: 1 });
+    await phone.sendFirst();
     phone.enqueue({ type: "undo", matchId });
     expect(await outcome(await phone.sendFirst())).toEqual({ status: 200, code: undefined });
-    expect(phone.entries[matchId]).toEqual([start, g1]);
-    phone.enqueue({ type: "undo", matchId });
-    expect(await outcome(await phone.sendFirst())).toEqual({ status: 200, code: undefined });
-    expect(await score(cookie, slug, matchId)).toEqual({ home: 0, away: 0 });
-    expect(phone.entries[matchId]).toEqual([start]);
-    expect(phone.entries[UNDONE_KEY]).toEqual(expect.arrayContaining([g1, g2]));
+    expect(await score(cookie, slug, matchId)).toEqual({ home: 0, away: 2 });
   });
 });
 
@@ -108,45 +106,35 @@ describe("undo bookkeeping in policy.js, fix round 5", () => {
     });
   });
 
-  it("keeps the client id of a stored result entry by version, not of an undo", () => {
-    const goal = { type: "goal", matchId };
-    expect(recordClientId({}, "goal-0001", goal, { changed: true, version: 4 })).toEqual({
-      4: "goal-0001",
+  it("a discarded or refused undo forgets the match's own entries", () => {
+    const entries = { [matchId]: [3, 5], other: [4], [UNDONE_KEY]: [2] };
+    expect(abandonUndo(entries, [undo], undo)).toEqual({
+      entries: { [matchId]: [], other: [4], [UNDONE_KEY]: [2, 3, 5] },
+      queue: [],
+      dropped: [],
     });
-    const duplicate = { changed: false, version: 9, data: { duplicate: true, version: 4 } };
-    expect(recordClientId({}, "goal-0001", goal, duplicate)).toEqual({ 4: "goal-0001" });
-    expect(recordClientId({}, "goal-0001", goal, { changed: false, version: 4 })).toEqual({});
-    const undone = { changed: true, version: 5, data: { undid: 4 } };
-    expect(recordClientId({}, "undo-0001", { type: "undo" }, undone)).toEqual({});
-    let ids: Record<string, string> = {};
-    for (let v = 1; v <= MAX_CLIENT_IDS + 2; v += 1) {
-      ids = recordClientId(ids, `id-${v}`, goal, { changed: true, version: v });
-    }
-    expect(Object.keys(ids)).toHaveLength(MAX_CLIENT_IDS);
-    expect(ids[1]).toBeUndefined();
-    expect(ids[MAX_CLIENT_IDS + 2]).toBe(`id-${MAX_CLIENT_IDS + 2}`);
+    expect(abandonUndo({}, [], undo)).toEqual({
+      entries: { [matchId]: [] },
+      queue: [],
+      dropped: [],
+    });
   });
 
-  it("a discarded undo moves the newest own entry from `entries` to `discarded`", () => {
-    const entries = { [matchId]: [3, 5], other: [4] };
-    expect(discardEntry(entries, {}, { 5: "goal-0005" }, undo)).toEqual({
-      entries: { [matchId]: [3], other: [4] },
-      discarded: { [matchId]: ["undo-0001", "goal-0005"] },
+  it("drops the undos behind it that no newer queued entry covers", () => {
+    const entry = (clientId: string, type: string, match = matchId) => ({
+      clientId,
+      command: { type, matchId: match },
     });
-    // Without a known client id the entry still leaves `entries`.
-    expect(discardEntry(entries, {}, {}, undo)).toEqual({
-      entries: { [matchId]: [3], other: [4] },
-      discarded: { [matchId]: ["undo-0001"] },
-    });
-    // A discarded goal leaves `entries` as it is.
-    const goal = { clientId: "goal-0007", command: { type: "goal", matchId } };
-    expect(discardEntry(entries, {}, { 5: "goal-0005" }, goal)).toEqual({
-      entries,
-      discarded: { [matchId]: ["goal-0007"] },
-    });
-    expect(discardEntry({}, {}, {}, undo)).toEqual({
-      entries: {},
-      discarded: { [matchId]: ["undo-0001"] },
+    const otherUndo = entry("undo-other", "undo", "other");
+    const undo2 = entry("undo-0002", "undo");
+    const goal = entry("goal-0003", "goal");
+    const undo4 = entry("undo-0004", "undo");
+    const undo5 = entry("undo-0005", "undo");
+    const queue = [undo, otherUndo, undo2, goal, undo4, undo5];
+    expect(abandonUndo({ [matchId]: [3] }, queue, undo)).toEqual({
+      entries: { [matchId]: [], [UNDONE_KEY]: [3] },
+      queue: [otherUndo, goal, undo4],
+      dropped: [undo2, undo5],
     });
   });
 });

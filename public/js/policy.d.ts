@@ -44,23 +44,13 @@ export function recordAnswer(
     data?: { duplicate?: boolean; version?: number; undid?: number } | null;
   },
 ): Record<string, number[]>;
-export const MAX_CLIENT_IDS: number;
-export function recordClientId(
-  ids: Record<string, string>,
-  clientId: string,
-  command: { type: string },
-  body: {
-    changed?: boolean;
-    version?: number;
-    data?: { duplicate?: boolean; version?: number; undid?: number } | null;
-  },
-): Record<string, string>;
-export function discardEntry(
+export function abandonUndo<
+  E extends { clientId: string; command: { type: string; matchId?: string } },
+>(
   entries: Record<string, number[]>,
-  discarded: Record<string, string[]>,
-  ids: Record<string, string>,
-  entry: { clientId: string; command: { type: string; matchId?: string } },
-): { entries: Record<string, number[]>; discarded: Record<string, string[]> };
+  queue: E[],
+  entry: E,
+): { entries: Record<string, number[]>; queue: E[]; dropped: E[] };
 export function noteDiscarded(
   discarded: Record<string, string[]>,
   entry: { clientId: string; command: { matchId?: string } },
