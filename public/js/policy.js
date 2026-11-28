@@ -134,9 +134,11 @@ export function queueEntry(queue, clientId, command, discarded = {}) {
 }
 
 /**
- * The helper keeps the versions of this phone's own result entries per match, newest last
- * (`entries`). An undo names the newest one (`outgoing`), so it takes back only an entry of this
- * phone: the room refuses a helper undo that names no entry of the phone.
+ * The helper keeps the versions of this phone's own result entries per match, sorted by version,
+ * so the last one is always the newest (`entries`, see `rememberEntry`). Answers may arrive out of
+ * order (a late answer from another tab), so the list is not kept in arrival order. An undo names
+ * the newest one (`outgoing`), so it takes back only an entry of this phone: the room refuses a
+ * helper undo that names no entry of the phone.
  */
 export const MAX_OWN_ENTRIES = 50;
 
@@ -158,9 +160,11 @@ export const UNDONE_KEY = "#undone";
 export const MAX_UNDONE = 200;
 
 /**
- * `entries` with `version` added as the newest own entry of the match. A version that is already
- * in the list (two tabs got an answer for one entry), that an undo took back or that the phone
- * forgot (`UNDONE_KEY`) stays out.
+ * `entries` with `version` added as an own entry of the match, at its place by version: the list
+ * stays sorted, so its last item is the newest own entry even when an older entry's answer
+ * arrives late. A version that is already in the list (two tabs got an answer for one entry), that
+ * an undo took back or that the phone forgot (`UNDONE_KEY`) stays out. When the list is full, the
+ * oldest versions go.
  * @param {Record<string, number[]>} entries
  * @param {string} matchId
  * @param {number} version
@@ -169,7 +173,7 @@ export const MAX_UNDONE = 200;
 export function rememberEntry(entries, matchId, version) {
   const known = entries[matchId] ?? [];
   if (known.includes(version) || (entries[UNDONE_KEY] ?? []).includes(version)) return entries;
-  const list = [...known, version].slice(-MAX_OWN_ENTRIES);
+  const list = [...known, version].sort((a, b) => a - b).slice(-MAX_OWN_ENTRIES);
   return { ...entries, [matchId]: list };
 }
 
@@ -188,7 +192,7 @@ function rememberUndone(entries, version) {
 /**
  * `entries` without the entry an undo took back. `undid` is the version the room reported; it
  * may be an entry the phone has no version of (a discarded entry the room did store): then the
- * list stays. Without `undid` the newest entry goes.
+ * list stays. Without `undid` the newest entry goes (the last item, see `rememberEntry`).
  * @param {Record<string, number[]>} entries
  * @param {string} matchId
  * @param {number} [undid]
@@ -201,8 +205,8 @@ export function forgetEntry(entries, matchId, undid) {
 }
 
 /**
- * The command as it leaves: an undo gets the version of this phone's newest entry of the match.
- * Without one it leaves without a version, and the room refuses it unless its `after` names the
+ * The command as it leaves: an undo gets the version of this phone's newest entry of the match,
+ * the last item of the sorted list (`rememberEntry`). Without one it leaves without a version, and the room refuses it unless its `after` names the
  * newest entry.
  * @template {{ type: string, matchId?: string, entryVersion?: number }} C
  * @param {C} command
@@ -483,6 +487,28 @@ export function noteNotSent(list, dropped) {
  */
 
 /**
+ * The queue after a stored undo answer reported that the room took back the entry with version
+ * `undid`: a queued undo bound to that version (`entryVersion` on its command, see
+ * `releaseTarget`) loses the version again. Its entry is gone, so the room would refuse it as
+ * stale. Unbound, it leaves as `outgoing` builds it: it names the newest own entry left, as any
+ * other undo of the match, and counts as one for the Undo button (`canUndo`) and for
+ * `uncoveredUndos`. It still names only an own entry, and the room checks the version or `after`.
+ * @template {{ command: { type: string, entryVersion?: number } }} E
+ * @param {E[]} queue
+ * @param {number} undid
+ * @returns {E[]}
+ */
+function unbindUndone(queue, undid) {
+  const bound = (e) => e.command.type === "undo" && e.command.entryVersion === undid;
+  if (!queue.some(bound)) return queue;
+  return queue.map((e) => {
+    if (!bound(e)) return e;
+    const { entryVersion: _version, ...command } = e.command;
+    return /** @type {E} */ ({ ...e, command });
+  });
+}
+
+/**
  * The queue after a stored answer recorded `version` for the result entry `clientId` as an own
  * entry: an undo narrowed to that entry (`target`, see `abandonEntry`) loses its `target` and
  * keeps the entry's version as `entryVersion` on its command. The entry is now a known own
@@ -511,7 +537,8 @@ function releaseTarget(queue, clientId, version) {
  * as stored now, not as it was before the request: another tab may have changed it meanwhile.
  * - "sent": the entry leaves the queue, `entries` records the answer (`recordAnswer`). When it
  *   records the version of a result entry, an undo narrowed to that entry is bound to that
- *   version instead (`releaseTarget`).
+ *   version instead (`releaseTarget`). When an undo took back an entry (`data.undid`), a queued
+ *   undo bound to that version is unbound again (`unbindUndone`).
  * - "retry": the entry stays. A server error (`countsAsServerError`) counts one try; at
  *   `MAX_SERVER_TRIES` the queue gives up on the entry (`stuck`) until the helper sends it again
  *   or discards it. The other retry answers do not count.
@@ -546,7 +573,9 @@ export function applyAnswer(state, entry, command, status, body) {
     const entries = recordAnswer(state.entries, command, body ?? {});
     const version = storedVersion(body ?? {});
     const stored = command.type !== "undo" && entries !== state.entries && version !== undefined;
-    const queue = stored ? releaseTarget(rest, entry.clientId, version) : rest;
+    const undid = command.type === "undo" && version !== undefined ? body?.data?.undid : undefined;
+    let queue = stored ? releaseTarget(rest, entry.clientId, version) : rest;
+    if (typeof undid === "number") queue = unbindUndone(queue, undid);
     return { ...result, state: { ...state, queue, entries } };
   }
   const next =

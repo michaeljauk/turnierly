@@ -260,8 +260,11 @@ async function flush() {
   if (sending) return;
   sending = true;
   clearTimeout(retryTimer);
+  /** True from loading the queue until the answer is stored; false while the page shows it. */
+  let inRequest = false;
   try {
     for (;;) {
+      inRequest = true;
       const queue = loadQueue();
       const at = nextSendable(queue);
       if (at < 0) {
@@ -280,6 +283,9 @@ async function flush() {
       const before = loadState();
       const result = applyAnswer(before, entry, command, res.status, res.body);
       saveState(before, result.state);
+      // The try's outcome is recorded below before anything renders: an error from here on is
+      // not a try without network.
+      inRequest = false;
       if (result.outcome === "retry") {
         lastTry = { status: res.status, code };
         showLink();
@@ -319,9 +325,11 @@ async function flush() {
       render();
     }
   } catch {
-    // An unexpected error (a browser API the page relies on is missing, storage fails) must not
-    // stop the queue: it counts as a try without network, and the queue tries again later.
-    lastTry = { status: 0, code: "network" };
+    // An unexpected error must not stop the queue: the queue tries again later. Only an error on
+    // the request path (a browser API the request relies on is missing, storage fails) counts as
+    // a try without network. An error while the page shows a stored answer (render, notice)
+    // keeps the try status recorded for that answer.
+    if (inRequest) lastTry = { status: 0, code: "network" };
     clearTimeout(retryTimer);
     retryTimer = setTimeout(flush, retryDelay(attempts));
     attempts += 1;

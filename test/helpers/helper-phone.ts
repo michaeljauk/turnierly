@@ -39,7 +39,7 @@ interface Answer {
 
 export class HelperPhone {
   queue: Entry[] = [];
-  /** Versions of this phone's own entries per match, newest last. */
+  /** Versions of this phone's own entries per match, sorted by version (newest last). */
   entries: Record<string, number[]> = {};
   /** Client ids of the entries this phone discarded, per match. */
   discarded: Record<string, string[]> = {};

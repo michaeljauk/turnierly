@@ -1,0 +1,417 @@
+/**
+ * Fix round 11 (findings of the cold review of round 10):
+ * - M1: a queued undo bound to an entry's version is unbound again when an earlier own undo took
+ *   back that entry, so it names the newest own entry left instead of being refused as stale.
+ * - M2: own entries are kept sorted by version, so an undo after a late answer names the newest
+ *   own entry, not the entry whose answer arrived last.
+ * - L1: a poll that got an answer reports "connecting" without an open socket, never "offline".
+ * The probes and controls of the review are kept here as permanent tests.
+ */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { connectLive } from "../public/js/live.js";
+import {
+  applyAnswer,
+  canUndo,
+  discardEntry,
+  forgetEntry,
+  MAX_OWN_ENTRIES,
+  MAX_SERVER_TRIES,
+  outgoing,
+  type QueueState,
+  rememberEntry,
+  requestBody,
+  sentCommand,
+} from "../public/js/policy.js";
+import { call, command, json, setUpCup, signInAs } from "./helpers/api";
+import { HelperPhone } from "./helpers/helper-phone";
+
+type Body = { changed?: boolean; version?: number; code?: string; data?: { undid?: number } };
+
+const undid = async (res: Response | undefined) => {
+  const body = res ? await json<Body>(res.clone()) : {};
+  return { status: res?.status, undid: body.data?.undid, code: body.code };
+};
+
+async function cupPhone(slug: string) {
+  const { cookie } = await signInAs();
+  const { token } = await setUpCup(cookie, slug);
+  const matchId = "A-r1-1";
+  const phone = new HelperPhone(token, "phone-a");
+  phone.enqueue({ type: "startMatch", matchId });
+  await phone.sendFirst();
+  return { cookie, token, matchId, phone };
+}
+
+describe("a bound undo whose entry an earlier own undo took back (M1)", () => {
+  /**
+   * Queue d, g7, u1, u2: u1 means g7, u2 means d. d gets server errors; tab B still has a
+   * request for d in flight. Tab A discards d (u2 is narrowed to d) and sends g7. Tab B's request
+   * for d reaches the room only after g7, and its answer arrives late in tab A.
+   */
+  async function overtake(slug: string) {
+    const ctx = await cupPhone(slug);
+    const { token, matchId, phone } = ctx;
+    const d = phone.enqueue({ type: "goal", matchId, side: "home", delta: 1 });
+    phone.enqueue({ type: "goal", matchId, side: "away", delta: 1 });
+    phone.enqueue({ type: "undo", matchId });
+    phone.enqueue({ type: "undo", matchId });
+    const dBody = requestBody(d, sentCommand(d, phone.entries));
+    for (let i = 0; i < MAX_SERVER_TRIES; i += 1) phone.answer(500);
+    phone.discardFirst();
+    expect(phone.queue.map((e) => e.target)).toEqual([undefined, undefined, d.clientId]);
+    const g7 = await phone.sendFirst();
+    expect(g7?.status).toBe(200);
+    const g7Version = (await json<Body>(g7 as Response)).version;
+    const late = await call(`/api/v1/helper/${token}/commands`, { body: dBody });
+    expect(late.status).toBe(200);
+    const lateBody = await json<Body>(late.clone());
+    expect(lateBody.version).toBeGreaterThan(g7Version ?? Infinity);
+    phone.lateAnswer(d, d.command, 200, lateBody);
+    // u2 is bound to d's version now.
+    expect(phone.queue[1]?.command.entryVersion).toBe(lateBody.version);
+    return { ...ctx, dVersion: lateBody.version, g7Version };
+  }
+
+  it("the two undos take back both own entries (probe_boundUndoOvertake)", async () => {
+    const { phone, dVersion, g7Version } = await overtake("fix11-overtake");
+    // u1 takes back the newest entry, which is d.
+    const first = await undid(await phone.sendFirst());
+    expect(first.undid).toBe(dVersion);
+    // u2 lost its binding to d's version: it names the newest own entry left, g7.
+    expect(phone.queue[0]?.command.entryVersion).toBeUndefined();
+    expect(sentCommand(phone.next(), phone.entries).entryVersion).toBe(g7Version);
+    const second = await undid(await phone.sendFirst());
+    expect({ first: first.undid, second: second.undid }).toEqual({
+      first: dVersion,
+      second: g7Version,
+    });
+    expect(phone.queue).toEqual([]);
+  });
+
+  it("the second undo is stored, not refused as stale (probe_boundUndoOvertakeCode)", async () => {
+    const { phone, g7Version } = await overtake("fix11-overtake-code");
+    await phone.sendFirst();
+    expect(await undid(await phone.sendFirst())).toEqual({
+      status: 200,
+      undid: g7Version,
+      code: undefined,
+    });
+  });
+
+  it("Undo is off while the unbound undo uses up the last own entry (probe_boundUndoOvertakeButton)", async () => {
+    const { phone, matchId, g7Version } = await overtake("fix11-overtake-button");
+    await phone.sendFirst(); // u1 takes back d
+    // Own entries [g7], queued u2 (unbound) means g7: no entry left for a third undo.
+    expect(phone.entries[matchId]).toEqual([g7Version]);
+    expect(phone.mayUndo(matchId)).toBe(false);
+    expect(() => phone.enqueue({ type: "undo", matchId })).toThrow();
+    const u2 = await undid(await phone.sendFirst());
+    expect(u2).toEqual({ status: 200, undid: g7Version, code: undefined });
+    expect(phone.dropped).toEqual([]);
+    expect(phone.mayUndo(matchId)).toBe(false);
+  });
+
+  it("control: with the round-9 release (no entryVersion) u2 takes back g7 (control_overtakeUnbound)", async () => {
+    const { phone, dVersion, g7Version } = await overtake("fix11-overtake-unbound");
+    const first = await undid(await phone.sendFirst());
+    const u2 = phone.queue[0];
+    if (!u2) throw new Error("no u2");
+    const { entryVersion: _v, ...unbound } = u2.command;
+    phone.queue = [{ ...u2, command: unbound as typeof u2.command }];
+    const second = await undid(await phone.sendFirst());
+    expect({ first: first.undid, second: second.undid }).toEqual({
+      first: dVersion,
+      second: g7Version,
+    });
+  });
+});
+
+describe("unbinding in the pure policy (M1)", () => {
+  const e = (clientId: string, type: string, extra: object = {}) => ({
+    clientId,
+    command: { type, matchId: "m1" },
+    after: [] as string[],
+    ...extra,
+  });
+  const bound = (clientId: string, version: number) => ({
+    clientId,
+    command: { type: "undo", matchId: "m1", entryVersion: version },
+    after: ["d"],
+  });
+
+  it("an undo answer with `undid` unbinds only the queued undo bound to that version", () => {
+    const u1 = e("u1", "undo");
+    const s: QueueState = {
+      queue: [u1, bound("u2", 10), bound("u3", 11)],
+      entries: { m1: [9, 10, 11] },
+      discarded: {},
+      notSent: [],
+    };
+    const sent = { type: "undo", matchId: "m1", entryVersion: 10 };
+    const next = applyAnswer(s, u1, sent, 200, { changed: true, version: 12, data: { undid: 10 } });
+    expect(next.state.queue.map((x) => [x.clientId, x.command])).toEqual([
+      ["u2", { type: "undo", matchId: "m1" }],
+      ["u3", { type: "undo", matchId: "m1", entryVersion: 11 }],
+    ]);
+    expect(next.state.entries.m1).toEqual([9, 11]);
+  });
+
+  it("an undo answer without a stored version unbinds nothing", () => {
+    const u1 = e("u1", "undo");
+    const s: QueueState = {
+      queue: [u1, bound("u2", 10)],
+      entries: { m1: [9, 10] },
+      discarded: {},
+      notSent: [],
+    };
+    const sent = { type: "undo", matchId: "m1", entryVersion: 10 };
+    const next = applyAnswer(s, u1, sent, 200, { changed: false, data: { undid: 10 } });
+    expect(next.state.queue[0]?.command).toEqual({ type: "undo", matchId: "m1", entryVersion: 10 });
+  });
+
+  it("a result answer leaves a bound undo alone", () => {
+    const g = e("g", "goal");
+    const s: QueueState = {
+      queue: [g, bound("u2", 10)],
+      entries: { m1: [10] },
+      discarded: {},
+      notSent: [],
+    };
+    const next = applyAnswer(s, g, g.command, 200, { changed: true, version: 11 });
+    expect(next.state.queue[0]?.command).toEqual({ type: "undo", matchId: "m1", entryVersion: 10 });
+  });
+
+  it("control_twoTabsBindAndDiscard: tab B discards with the state tab A wrote", () => {
+    const d = e("d", "goal", { stuck: true });
+    const u = e("u", "undo", { after: ["d"] });
+    const s0: QueueState = { queue: [d, u], entries: {}, discarded: {}, notSent: [] };
+    const s1 = discardEntry(s0, d).state; // tab A
+    const g = e("g", "goal", { stuck: true });
+    const s2 = { ...s1, queue: [...s1.queue, g] };
+    const s3 = applyAnswer(s2, d, d.command, 200, { changed: true, version: 5 }).state; // tab B late
+    const s4 = discardEntry(s3, g); // tab A, stale button on g
+    expect(s4.dropped).toEqual([]);
+    expect(s4.state.queue.map((x) => [x.clientId, x.command])).toEqual([
+      ["u", { type: "undo", matchId: "m1", entryVersion: 5 }],
+    ]);
+    expect(canUndo(s4.state.entries, s4.state.queue, "m1")).toBe(false);
+  });
+});
+
+describe("bound undo refused by the room", () => {
+  it("control_boundRefused: Undo off afterwards, a new goal makes it work again", async () => {
+    const slug = "fix11-bound-refused";
+    const { cookie, token, matchId, phone } = await cupPhone(slug);
+    const d = phone.enqueue({ type: "goal", matchId, side: "home", delta: 1 });
+    phone.enqueue({ type: "undo", matchId });
+    const dBody = requestBody(d, sentCommand(d, phone.entries));
+    for (let i = 0; i < MAX_SERVER_TRIES; i += 1) phone.answer(500);
+    const late = await call(`/api/v1/helper/${token}/commands`, { body: dBody });
+    const lateBody = await json<Body>(late.clone());
+    phone.discardFirst();
+    phone.lateAnswer(d, d.command, 200, lateBody);
+    expect(phone.queue[0]?.command.entryVersion).toBe(lateBody.version);
+    // Reload: the stored queue keeps the binding.
+    phone.queue = JSON.parse(JSON.stringify(phone.queue));
+    expect(phone.queue[0]?.command.entryVersion).toBe(lateBody.version);
+    // The organiser takes back d first.
+    const org = await command(cookie, slug, { type: "undo", matchId });
+    expect(org.status).toBe(200);
+    const refused = await undid(await phone.sendFirst());
+    expect(refused.status).toBe(409);
+    expect(phone.queue).toEqual([]);
+    expect(phone.mayUndo(matchId)).toBe(false);
+    phone.enqueue({ type: "goal", matchId, side: "away", delta: 1 });
+    await phone.sendFirst();
+    expect(phone.mayUndo(matchId)).toBe(true);
+    phone.enqueue({ type: "undo", matchId });
+    expect((await undid(await phone.sendFirst())).status).toBe(200);
+  });
+
+  it("control_boundOtherTabUndo: an organiser goal after d makes the bound undo refuse", async () => {
+    const slug = "fix11-bound-org";
+    const { cookie, token, matchId, phone } = await cupPhone(slug);
+    const d = phone.enqueue({ type: "goal", matchId, side: "home", delta: 1 });
+    phone.enqueue({ type: "undo", matchId });
+    const dBody = requestBody(d, sentCommand(d, phone.entries));
+    for (let i = 0; i < MAX_SERVER_TRIES; i += 1) phone.answer(500);
+    const late = await call(`/api/v1/helper/${token}/commands`, { body: dBody });
+    const lateBody = await json<Body>(late.clone());
+    phone.discardFirst();
+    phone.lateAnswer(d, d.command, 200, lateBody);
+    expect(
+      (await command(cookie, slug, { type: "goal", matchId, side: "away", delta: 1 })).status,
+    ).toBe(200);
+    const res = await undid(await phone.sendFirst());
+    expect(res.status).toBe(409);
+  });
+});
+
+describe("own entries sorted by version (M2)", () => {
+  it("an undo after a late answer names the newest own entry (probe_lateAnswerOrder)", async () => {
+    const { token, matchId, phone } = await cupPhone("fix11-order");
+    const d = phone.enqueue({ type: "goal", matchId, side: "home", delta: 1 });
+    const dBody = requestBody(d, sentCommand(d, phone.entries));
+    for (let i = 0; i < MAX_SERVER_TRIES; i += 1) phone.answer(500);
+    // Tab B's request for d is stored; its answer is still on the way.
+    const late = await call(`/api/v1/helper/${token}/commands`, { body: dBody });
+    const lateBody = await json<Body>(late.clone());
+    phone.discardFirst();
+    phone.enqueue({ type: "goal", matchId, side: "away", delta: 1 });
+    const g7 = await phone.sendFirst();
+    const g7Version = (await json<Body>(g7 as Response)).version;
+    expect(g7Version).toBeGreaterThan(lateBody.version ?? Infinity);
+    phone.lateAnswer(d, d.command, 200, lateBody);
+    // The start entry comes first; d's late answer goes before g7, by version.
+    expect(phone.entries[matchId]?.slice(-2)).toEqual([lateBody.version, g7Version]);
+    expect(phone.mayUndo(matchId)).toBe(true);
+    const u = phone.enqueue({ type: "undo", matchId });
+    const leaves = sentCommand(u, phone.entries);
+    const res = await undid(await phone.sendFirst());
+    expect({ leaves: leaves.entryVersion, res }).toEqual({
+      leaves: g7Version,
+      res: { status: 200, undid: g7Version, code: undefined },
+    });
+  });
+
+  it("rememberEntry inserts a late older version at its place", () => {
+    let entries: Record<string, number[]> = {};
+    for (const v of [10, 7, 12, 9]) entries = rememberEntry(entries, "m1", v);
+    expect(entries.m1).toEqual([7, 9, 10, 12]);
+    // A version that is already known stays out.
+    expect(rememberEntry(entries, "m1", 9)).toBe(entries);
+  });
+
+  it("outgoing, forgetEntry without undid and the cap all use the highest versions", () => {
+    let entries: Record<string, number[]> = {};
+    entries = rememberEntry(entries, "m1", 10);
+    entries = rememberEntry(entries, "m1", 9);
+    expect(outgoing({ type: "undo", matchId: "m1" }, entries)).toEqual({
+      type: "undo",
+      matchId: "m1",
+      entryVersion: 10,
+    });
+    expect(forgetEntry(entries, "m1").m1).toEqual([9]);
+    // A full list drops the oldest version, also when the newcomer is older than the rest.
+    let full: Record<string, number[]> = {};
+    for (let v = 100; v < 100 + MAX_OWN_ENTRIES; v += 1) full = rememberEntry(full, "m1", v);
+    const late = rememberEntry(full, "m1", 50);
+    expect(late.m1).toHaveLength(MAX_OWN_ENTRIES);
+    expect(late.m1?.at(-1)).toBe(100 + MAX_OWN_ENTRIES - 1);
+    expect(late.m1?.[0]).toBe(100);
+  });
+
+  it("control: outgoing takes the last list item, which the sorted list makes the newest", () => {
+    expect(outgoing({ type: "undo", matchId: "m1" }, { m1: [9, 10] })).toEqual({
+      type: "undo",
+      matchId: "m1",
+      entryVersion: 10,
+    });
+  });
+});
+
+describe("live status after a poll without an open socket (L1)", () => {
+  class FakeSocket {
+    static CONNECTING = 0;
+    static OPEN = 1;
+    static CLOSING = 2;
+    static CLOSED = 3;
+    static all: FakeSocket[] = [];
+    readyState = 0;
+    private listeners = new Map<string, ((event: unknown) => void)[]>();
+    constructor(public url: URL) {
+      FakeSocket.all.push(this);
+    }
+    addEventListener(type: string, fn: (event: unknown) => void) {
+      this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
+    }
+    emit(type: string, event: unknown = {}) {
+      for (const fn of this.listeners.get(type) ?? []) fn(event);
+    }
+    send() {}
+    close() {
+      this.readyState = FakeSocket.CLOSING;
+    }
+    open() {
+      this.readyState = FakeSocket.OPEN;
+      this.emit("open");
+    }
+  }
+
+  /** A network that blocks WebSocket: the constructor throws. */
+  class BlockedSocket {
+    static CONNECTING = 0;
+    static OPEN = 1;
+    static CLOSING = 2;
+    static CLOSED = 3;
+    constructor() {
+      throw new Error("blocked");
+    }
+  }
+
+  let answer: () => Promise<Response> = async () => new Response(null, { status: 304 });
+
+  function stubPage(socket: unknown = FakeSocket) {
+    vi.stubGlobal("WebSocket", socket);
+    vi.stubGlobal("document", {
+      visibilityState: "visible",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    vi.stubGlobal("window", { addEventListener: () => {}, removeEventListener: () => {} });
+    vi.stubGlobal("location", { href: "https://turnierly.example/t/x", protocol: "https:" });
+    vi.stubGlobal("fetch", () => answer());
+    FakeSocket.all = [];
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    answer = async () => new Response(null, { status: 304 });
+  });
+
+  const start = (statuses: string[]) =>
+    connectLive({
+      wsPath: "/ws",
+      pollPath: "/state",
+      version: 1,
+      onSnapshot: () => {},
+      onStatus: (state) => statuses.push(state),
+    });
+
+  it("a poll that gets an answer during the reconnect wait reports connecting", async () => {
+    const statuses: string[] = [];
+    stubPage();
+    const live = start(statuses);
+    FakeSocket.all[0]?.open();
+    FakeSocket.all[0]?.emit("close", { code: 1006 });
+    expect(statuses.at(-1)).toBe("offline");
+    await live.refresh();
+    expect(live.connected).toBe(false);
+    expect(FakeSocket.all.length).toBe(1);
+    expect(statuses.at(-1)).toBe("connecting");
+    live.close();
+  });
+
+  it("a poll that gets an answer on a network that blocks WebSocket reports connecting", async () => {
+    const statuses: string[] = [];
+    stubPage(BlockedSocket);
+    const live = start(statuses);
+    await live.refresh();
+    expect(statuses.at(-1)).toBe("connecting");
+    live.close();
+  });
+
+  it("control: a poll without an answer reports offline", async () => {
+    const statuses: string[] = [];
+    stubPage();
+    const live = start(statuses);
+    FakeSocket.all[0]?.open();
+    FakeSocket.all[0]?.emit("close", { code: 1006 });
+    answer = async () => {
+      throw new TypeError("Failed to fetch");
+    };
+    await live.refresh();
+    expect(statuses.at(-1)).toBe("offline");
+    live.close();
+  });
+});

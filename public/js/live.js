@@ -64,11 +64,13 @@ export function connectLive(options) {
     options.onSnapshot(snapshot);
   };
 
-  /** The state after a poll that got an answer: the poll says nothing about the socket. */
-  const pollState = () => {
-    if (!socket) return "offline";
-    return socket.readyState === WebSocket.OPEN ? "online" : "connecting";
-  };
+  /**
+   * The state after a poll that got an answer. The answer shows that the network works, so the
+   * state is never "offline": "online" with an open socket, "connecting" otherwise (a socket in
+   * CONNECTING, the wait before a reconnect, or a network that blocks WebSocket but passes HTTP).
+   * "offline" comes only from a poll without an answer.
+   */
+  const pollState = () => (socket?.readyState === WebSocket.OPEN ? "online" : "connecting");
 
   async function poll() {
     try {
