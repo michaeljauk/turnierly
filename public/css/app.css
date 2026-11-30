@@ -908,14 +908,14 @@ thead th.visually-hidden-text {
   justify-content: space-between;
   gap: 8px 16px;
   padding: 8px 12px;
-  background: var(--bg);
+  background: var(--surface-2);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-s);
   overflow-wrap: anywhere;
 }
 
-.topbar-inner .button.small {
-  flex: none;
+.account-list .hint {
+  font-size: 0.9rem;
 }
 
 .status-line {
@@ -2424,6 +2424,11 @@ body.embed {
 
   .topbar-inner .button {
     margin-left: auto;
+  }
+
+  /* Account and logout sit together at the right end. */
+  .topbar-inner .button + .button {
+    margin-left: 0;
   }
 
   .filters {

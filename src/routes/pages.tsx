@@ -50,7 +50,7 @@ function OrganiserBar(props: { ctx: PageContext; user: SessionUser }) {
       <div class="topbar-inner">
         <Brand ctx={ctx} to="/admin" />
         <span class="topbar-user">{ctx.f(ctx.t.auth.signedInAs, { name: user.displayName })}</span>
-        <a class="button ghost small" href={href(ctx, "/admin/account")}>
+        <a class="button ghost" href={href(ctx, "/admin/account")}>
           {ctx.t.account.link}
         </a>
         <button type="button" class="button ghost" data-action="logout">

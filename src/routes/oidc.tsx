@@ -70,9 +70,10 @@ export function safeNextPath(next: string | undefined, origin: string): string |
 const withLocale = (path: string, locale: Locale): string =>
   locale === "de" ? path : `${path}${path.includes("?") ? "&" : "?"}lang=en`;
 
-/** The page context of the language the sign-in started in. */
-function contextFor(locale: Locale): PageContext {
+/** The page context of the language the sign-in started in, with this request's club colour. */
+function contextFor(c: Context<AppEnv>, locale: Locale): PageContext {
   return {
+    ...pageContext(c),
     locale,
     t: messagesFor(locale).ui,
     f: (template, values) => format(locale, template, values),
@@ -207,7 +208,7 @@ oidc.get("/callback", async (c) => {
   }
   const row = await consumeState(c.env, state);
   if (!row) return errorPage(c, ctx, new OidcError("stateInvalid", "state"), back);
-  ctx = contextFor(isLocale(row.locale) ? row.locale : "de");
+  ctx = contextFor(c, isLocale(row.locale) ? row.locale : "de");
   back = { path: "/login", label: ctx.t.oidc.backToLogin };
   if (row.purpose === "link") back = { path: "/admin/account", label: ctx.t.oidc.backToAccount };
 
