@@ -105,7 +105,7 @@
   --ink: #121a2c;
   --ink-2: #4a5468;
   --line: #dde1e8;
-  --line-strong: #a1a9b7;
+  --line-strong: #838d9e;
 
   /* Action colour. Ink by default; theme.css replaces these from THEME_PRIMARY (theme.ts). */
   --primary: #121a2c;
@@ -347,9 +347,22 @@ small.hint {
   stroke-linejoin: round;
 }
 
+/* Every page with a footer fills the screen: short content leaves the footer at the bottom. */
+body:has(> .page-footer) {
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+}
+
+body:has(> .page-footer) > main {
+  width: 100%;
+}
+
 .page-footer {
+  width: 100%;
   max-width: var(--page-width);
-  margin: 0 auto;
+  margin: auto auto 0;
   padding: 8px var(--gutter) 32px;
   font-size: 0.95rem;
   display: flex;

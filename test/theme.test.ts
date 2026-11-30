@@ -5,6 +5,15 @@ import { ORIGIN } from "./helpers/api";
 
 const get = (path: string) => exports.default.fetch(new Request(`${ORIGIN}${path}`));
 
+/** The page style sheet as text, read by Vite at test time. */
+const [appCss = ""] = Object.values(
+  import.meta.glob<string>("../public/css/app.css", {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  }),
+);
+
 // Own WCAG 2 arithmetic, independent of theme.ts.
 const rgb = (h: string) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
 const lum = (h: string) => {
@@ -107,5 +116,20 @@ describe("club colour", () => {
     expect(home).toContain('class="brand-mark"');
     expect(home).toContain("Anpfiff, Tor, Tabelle.");
     expect(home).not.toContain(String.fromCharCode(0x2014));
+  });
+});
+
+describe("page ground and edges", () => {
+  it("keeps the page ground near white", () => {
+    const paper = token(appCss, "paper");
+    for (const channel of rgb(paper)) expect(channel).toBeGreaterThanOrEqual(0xf8);
+  });
+
+  it("keeps field and control edges at 3:1 on every ground", () => {
+    const css = appCss;
+    const edge = token(css, "line-strong");
+    for (const ground of ["paper", "surface", "surface-2"]) {
+      expect(ratio(edge, token(css, ground))).toBeGreaterThanOrEqual(3);
+    }
   });
 });

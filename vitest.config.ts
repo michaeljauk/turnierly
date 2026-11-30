@@ -31,6 +31,8 @@ export default defineConfig(async () => {
     test: {
       setupFiles: ["./test/apply-migrations.ts"],
       testTimeout: TEST_TIMEOUT,
+      // The style sheet tests read public/css as text.
+      css: { include: [/public\/css\/.*\.css/] },
     },
   };
 });
