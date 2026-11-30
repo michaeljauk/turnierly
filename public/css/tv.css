@@ -53,6 +53,19 @@ body.tv .page-footer {
   font-size: 0.8em;
 }
 
+.tv .plan-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  font-size: 0.9em;
+  color: var(--ink);
+}
+
+.tv .plan-brand .brand-mark {
+  width: 1.6em;
+  height: 1.6em;
+}
+
 .tv-body {
   flex: 1;
   min-height: 0;
@@ -158,20 +171,24 @@ body.tv .page-footer {
   display: none;
 }
 
-/* The live match on the TV: the score is the largest thing on the screen, on the
-   scoreboard yellow. */
+/* The live match on the TV is the hall scoreboard (the .board component): the score is the
+   largest thing on the screen, yellow digits in a dark cell. */
 .tv-side [data-slot="live"] .match.live {
   display: grid;
   justify-items: center;
+  gap: 0.3em;
   text-align: center;
   padding: 0.7em 0.6em 0.8em;
-  background: var(--live);
-  border-color: var(--live);
+  background: var(--board);
+  border-color: var(--board);
+  border-radius: calc(var(--radius) * 1.5);
+  color: var(--board-text);
 }
 
 .tv-side [data-slot="live"] .match.live .match-meta {
   order: 2;
   justify-content: center;
+  color: var(--board-muted);
 }
 
 .tv-side [data-slot="live"] .match.live .match-teams {
@@ -183,18 +200,18 @@ body.tv .page-footer {
   line-height: 1.1;
 }
 
-.tv-side [data-slot="live"] .match.live .match-meta,
 .tv-side [data-slot="live"] .match.live .match-time {
-  color: var(--ink);
+  color: var(--board-text);
 }
 
 .tv-side [data-slot="live"] .match.live .score {
   font-size: 2.1em;
   line-height: 1;
   min-width: 0;
-  background: #ffffff;
+  color: var(--live);
+  background: var(--board-cell);
   border-radius: var(--radius);
-  padding: 0.05em 0.2em 0;
+  padding: 0.06em 0.22em 0;
 }
 
 .tv .schedule th,

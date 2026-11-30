@@ -65,71 +65,92 @@ async function organiser(c: Context<AppEnv>): Promise<SessionUser | Response> {
   return c.redirect(`/login?next=${next}${lang}`, 302);
 }
 
-pages.get("/", (c) => {
-  const ctx = pageContext(c);
+/** Sample standings on the start page board. Placeholder names only. */
+const SAMPLE_TABLE = [
+  ["FC Example", 7],
+  ["SV Sample", 6],
+  ["Union Demo", 3],
+  ["SC Muster", 1],
+] as const;
+
+/**
+ * The hall scoreboard of the start page: a sample match, decorative only (`aria-hidden`). The
+ * home digit turns from 1 to 2 once after load (app.css, off for reduced motion).
+ */
+function HomeBoard(props: { ctx: PageContext }) {
+  const { ctx } = props;
   const p = ctx.t.plan;
-  return renderPage(
-    c,
-    <Document ctx={ctx} title="turnierwand" langSwitch path={pathOf(c)}>
-      <main id="main" class="page landing">
-        <div class="home-copy">
-          <p class="brand home-brand">
-            <Lockup size={40} />
-          </p>
-          <h1>{ctx.t.home.headline}</h1>
-          <p class="lead">{ctx.t.home.intro}</p>
-          <p class="actions">
-            <a class="button" href={href(ctx, "/login")}>
-              {ctx.t.home.organiserLogin}
-            </a>
-            <a class="button ghost" href={href(ctx, "/setup")}>
-              {ctx.t.home.setupLink}
-            </a>
+  return (
+    <figure class="board" aria-hidden="true">
+      <div class="board-top">
+        <span class="live-badge">{p.statusLive}</span>
+        <span>{ctx.f(ctx.t.common.field, { n: 1 })}</span>
+        <span>{ctx.f(ctx.t.groups.groupName, { letter: "A" })}</span>
+        <span class="board-clock">08:12</span>
+      </div>
+      <div class="board-score">
+        <span class="board-team home">FC Example</span>
+        <span class="board-team away">SV Sample</span>
+        <span class="board-cell home board-goal">
+          <span class="digit-old">1</span>
+          <span class="digit-new">2</span>
+        </span>
+        <span class="board-colon">
+          <span />
+          <span />
+        </span>
+        <span class="board-cell away">1</span>
+      </div>
+      <div class="board-foot">
+        <div class="board-table">
+          <p class="board-label">{ctx.f(ctx.t.groups.groupName, { letter: "A" })}</p>
+          <ol>
+            {SAMPLE_TABLE.map(([name, pts], i) => (
+              <li>
+                <span class="board-rank">{i + 1}</span>
+                <span class="board-name">{name}</span>
+                <span class="board-pts">{pts}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <div class="board-next">
+          <p class="board-label">{p.next}</p>
+          <p class="board-next-teams">Union Demo - SC Muster</p>
+          <p class="board-next-meta">
+            <span>10:24</span>
+            <span>{ctx.f(ctx.t.common.field, { n: 2 })}</span>
           </p>
         </div>
-        <figure class="home-sample" aria-hidden="true">
-          <div class="sample-live">
-            <p class="sample-label">
-              <span class="live-badge">{p.statusLive}</span>
-              <span>{ctx.f(ctx.t.common.field, { n: 1 })}</span>
-              <span>{ctx.f(ctx.t.groups.groupName, { letter: "A" })}</span>
-            </p>
-            <p class="sample-score">
-              <span class="team">FC Example</span>
-              <strong class="score">2:1</strong>
-              <span class="team">SV Sample</span>
+      </div>
+    </figure>
+  );
+}
+
+pages.get("/", (c) => {
+  const ctx = pageContext(c);
+  return renderPage(
+    c,
+    <Document ctx={ctx} title="turnierwand" bodyClass="home" langSwitch path={pathOf(c)}>
+      <header class="home-top">
+        <Brand ctx={ctx} to="/" />
+      </header>
+      <main id="main" class="landing">
+        <HomeBoard ctx={ctx} />
+        <div class="home-copy">
+          <h1>{ctx.t.home.headline}</h1>
+          <div class="home-side">
+            <p class="lead">{ctx.t.home.intro}</p>
+            <p class="actions">
+              <a class="button" href={href(ctx, "/login")}>
+                {ctx.t.home.organiserLogin}
+              </a>
+              <a class="button ghost" href={href(ctx, "/setup")}>
+                {ctx.t.home.setupLink}
+              </a>
             </p>
           </div>
-          <table class="standings sample-table">
-            <thead>
-              <tr>
-                <th class="num">#</th>
-                <th class="name">{p.team}</th>
-                <th class="num">{p.played}</th>
-                <th class="num">{p.difference}</th>
-                <th class="num pts">{p.pointsShort}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(
-                [
-                  ["FC Example", 3, "+4", 7],
-                  ["SV Sample", 3, "+2", 6],
-                  ["Union Demo", 3, "-1", 3],
-                  ["SC Muster", 3, "-5", 1],
-                ] as const
-              ).map(([name, played, diff, pts], i) => (
-                <tr>
-                  <td class="num">{i + 1}.</td>
-                  <th class="name">{name}</th>
-                  <td class="num">{played}</td>
-                  <td class="num">{diff}</td>
-                  <td class="num pts">{pts}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </figure>
+        </div>
       </main>
     </Document>,
     { cache: "no-cache" },
@@ -495,7 +516,13 @@ async function publicTournament(c: Context<AppEnv>) {
   return { row, snapshot };
 }
 
-function TournamentHeader(props: { ctx: PageContext; row: PublicRow; level?: "h1" | "p" }) {
+function TournamentHeader(props: {
+  ctx: PageContext;
+  row: PublicRow;
+  level?: "h1" | "p";
+  /** Show the turnierwand lockup in the header (TV: the hall sees no footer). */
+  brand?: boolean;
+}) {
   const { ctx, row } = props;
   const Title = props.level ?? "h1";
   return (
@@ -511,6 +538,11 @@ function TournamentHeader(props: { ctx: PageContext; row: PublicRow; level?: "h1
       </div>
       <div class="sponsor" data-slot="sponsor" hidden />
       <p class="connection" data-slot="connection" role="status" aria-live="polite" />
+      {props.brand ? (
+        <span class="plan-brand">
+          <Lockup />
+        </span>
+      ) : null}
     </header>
   );
 }
@@ -632,7 +664,7 @@ pages.get("/t/:slug/tv", async (c) => {
       data={{ "turnierwand-snapshot": snapshot.body }}
     >
       <main id="main" class="tv-screen">
-        <TournamentHeader ctx={ctx} row={row} />
+        <TournamentHeader ctx={ctx} row={row} brand />
         {full ? (
           <div class="tv-body">
             <section class="tv-panel tv-plan" aria-label={t.schedule}>

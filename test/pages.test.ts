@@ -70,6 +70,17 @@ describe("start, setup and login pages", () => {
     expect(en.html).not.toContain("prefers-color-scheme");
   });
 
+  it("shows the sample scoreboard full height on the start page", async () => {
+    const { html } = await page("/");
+    expect(html).toContain('<body class="home">');
+    expect(html).toContain('<figure class="board" aria-hidden="true">');
+    expect(html).toContain('class="board-cell home board-goal"');
+    // The footer follows the main content, so the full-height grid puts it at the bottom.
+    expect(html.indexOf('class="page-footer"')).toBeGreaterThan(html.indexOf("</main>"));
+    // Placeholder teams only.
+    expect(html).toContain("FC Example");
+  });
+
   it("shows the setup form while setup is open and the login page", async () => {
     await env.DB.prepare("DELETE FROM setup").run();
     const setup = await page("/setup");
@@ -238,6 +249,8 @@ describe("public pages", () => {
     expect(split.html).toContain('src="/js/tv.js"');
     expect(split.html).toContain('data-slot="tables"');
     expect(split.html).toContain('data-slot="next"');
+    // The hall sees no footer, so the TV header carries the brand.
+    expect(split.html).toContain('<span class="plan-brand">');
     const full = await page("/t/tv-cup/tv?ansicht=voll&lang=en");
     expect(full.html).toContain('class="tv tv-full"');
     expect(full.html).toContain('data-slot="schedule"');
