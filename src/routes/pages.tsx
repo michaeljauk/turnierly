@@ -151,7 +151,11 @@ pages.get("/login", (c) => {
   const ctx = pageContext(c);
   const oidc = oidcConfig(c.env);
   const next = c.req.query("next");
-  const oidcStart = `/auth/oidc/start${next ? `?next=${encodeURIComponent(next)}` : ""}`;
+  const startQuery = new URLSearchParams();
+  if (next) startQuery.set("next", next);
+  // "Sign in again" asks the provider for a fresh authentication too.
+  if (c.req.query("reauth") === "1") startQuery.set("reauth", "1");
+  const oidcStart = `/auth/oidc/start${startQuery.size > 0 ? `?${startQuery.toString()}` : ""}`;
   return renderPage(
     c,
     <Document ctx={ctx} title={ctx.t.auth.loginTitle} script="auth.js" langSwitch path={pathOf(c)}>
@@ -229,9 +233,17 @@ pages.get("/invite/:token", (c) => {
 interface LinkedAccount {
   id: string;
   issuer: string;
+  subject: string;
   email: string | null;
   created_at: string;
 }
+
+/**
+ * The label of a linked or pending account: its verified address, or "address not verified"
+ * with the start of the subject, so a user cannot pass off an unverified address as theirs.
+ */
+const accountLabel = (ctx: PageContext, a: { email: string | null; subject: string }): string =>
+  a.email ?? `${ctx.t.account.unverifiedAccount} (${a.subject.slice(0, 8)})`;
 
 /** Host of an issuer URL, for the account list. */
 const issuerHost = (issuer: string): string => {
@@ -259,7 +271,7 @@ pages.get("/admin/account", async (c) => {
   const linked = oidc
     ? (
         await c.env.DB.prepare(
-          `SELECT id, issuer, email, created_at FROM oidc_identities
+          `SELECT id, issuer, subject, email, created_at FROM oidc_identities
            WHERE user_id = ? ORDER BY created_at`,
         )
           .bind(user.userId)
@@ -314,7 +326,7 @@ pages.get("/admin/account", async (c) => {
                   {linked.map((a) => (
                     <li data-account={a.id} data-active={active(a) ? "true" : "false"}>
                       <span>
-                        <strong>{a.email ?? t.unnamedAccount}</strong>
+                        <strong>{accountLabel(ctx, a)}</strong>
                         <span class="hint"> {issuerHost(a.issuer)}</span>
                         {active(a) ? null : <span class="hint"> ({t.inactiveAccount})</span>}
                       </span>
@@ -323,7 +335,7 @@ pages.get("/admin/account", async (c) => {
                         class="button ghost small"
                         data-action="unlink"
                         data-id={a.id}
-                        disabled={isLast(a)}
+                        disabled={isLast(a) || !recent}
                       >
                         {t.unlink}
                       </button>
@@ -360,11 +372,11 @@ pages.get("/admin/account/link/:id", async (c) => {
   const ctx = pageContext(c);
   if (!oidcConfig(c.env)) return notFound(c, ctx);
   const pending = await c.env.DB.prepare(
-    `SELECT id, issuer, email FROM oidc_pending_links
+    `SELECT id, issuer, subject, email FROM oidc_pending_links
      WHERE id = ? AND session_id = ? AND user_id = ? AND expires_at > ?`,
   )
     .bind(c.req.param("id"), user.sessionId, user.userId, Math.floor(Date.now() / 1000))
-    .first<{ id: string; issuer: string; email: string | null }>();
+    .first<{ id: string; issuer: string; subject: string; email: string | null }>();
   if (!pending) return notFound(c, ctx);
   const t = ctx.t.account;
   return renderPage(
@@ -377,7 +389,7 @@ pages.get("/admin/account/link/:id", async (c) => {
         <section class="card form" data-pending={pending.id}>
           <p>
             {ctx.f(t.confirmText, {
-              account: pending.email ?? t.unnamedAccount,
+              account: accountLabel(ctx, pending),
               host: issuerHost(pending.issuer),
               name: user.displayName,
             })}

@@ -107,7 +107,7 @@ export const en = {
       passkeys: "Passkeys: {n}",
       organisationAccounts: "Organisation accounts",
       noAccounts: "No organisation account is linked.",
-      unnamedAccount: "Organisation account",
+      unverifiedAccount: "address not verified",
       unlink: "Remove",
       lastMethodHint: "You need at least one way to sign in, so the last one stays.",
       linkAccount: "Link organisation account",
@@ -140,6 +140,8 @@ export const en = {
       linkSignedOut: "Your session ended. Sign in again and link the account then.",
       crossSite: "Start the sign-in from this site.",
       failed: "The sign-in did not work. Try again.",
+      notFresh:
+        "Your organisation did not confirm a fresh sign-in. Start again and enter your password when asked.",
     },
     admin: {
       title: "Tournaments",

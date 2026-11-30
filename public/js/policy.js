@@ -27,6 +27,9 @@ export function safeNextPath(next, origin) {
   if (url.pathname.startsWith("//") || decoded.startsWith("//") || decoded.includes("\\")) {
     return null;
   }
+  // No sign-in route and no API: a link from another site could otherwise make this page start
+  // an invite or a link flow after the login.
+  if (/^\/(auth|api)(\/|$)/i.test(decoded)) return null;
   return `${url.pathname}${url.search}${url.hash}`;
 }
 

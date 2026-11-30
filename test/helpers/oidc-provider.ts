@@ -192,6 +192,8 @@ export class FakeProvider {
       aud: pending.clientId,
       exp: now + 300,
       iat: now,
+      // The user authenticated just now, as after prompt=login.
+      auth_time: now,
       nonce: pending.nonce,
       name: "Erika Example",
       email: "erika@example.org",

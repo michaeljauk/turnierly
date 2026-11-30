@@ -254,6 +254,9 @@ export async function startAddPasskey(
       `DELETE FROM account_challenges WHERE id IN
          (SELECT id FROM account_challenges WHERE expires_at <= ? LIMIT 100)`,
     ).bind(now),
+    // One open challenge per session: a new request replaces the previous one, so a signed-in
+    // user cannot fill the table.
+    env.DB.prepare("DELETE FROM account_challenges WHERE session_id = ?").bind(user.sessionId),
     env.DB.prepare(
       `INSERT INTO account_challenges (id, challenge, user_id, session_id, expires_at)
        VALUES (?, ?, ?, ?, ?)`,

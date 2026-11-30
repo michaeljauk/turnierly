@@ -11,7 +11,9 @@ import { base64url, fromBase64url, randomToken } from "./crypto";
 
 /** Ten minutes for the round trip to the provider and back. */
 export const STATE_TTL_SECONDS = 10 * 60;
-/** Clock skew allowed for `exp`, `iat` and `nbf`. */
+/** An ID token's `auth_time` counts as a fresh authentication for this long. */
+export const FRESH_AUTH_SECONDS = 5 * 60;
+/** Clock skew allowed for `exp`, `iat`, `nbf` and `auth_time`. */
 export const CLOCK_SKEW_SECONDS = 60;
 /** How long a discovery document or key set stays cached in an isolate. */
 const CACHE_TTL_MS = 60 * 60 * 1000;
@@ -47,7 +49,8 @@ export type OidcErrorCode =
   | "identityLinked"
   | "linkSignedOut"
   | "crossSite"
-  | "failed";
+  | "failed"
+  | "notFresh";
 
 export class OidcError extends Error {
   constructor(
@@ -239,6 +242,8 @@ export interface FlowInput {
   inviteHash?: string;
   userId?: string;
   sessionId?: string;
+  /** The callback must see a fresh authentication: invite, link and the reauth sign-in. */
+  fresh: boolean;
   nextPath?: string | null;
   locale: string;
   redirectUri: string;
@@ -263,9 +268,9 @@ export async function startFlow(
     ).bind(now),
     env.DB.prepare(
       `INSERT INTO oidc_states
-         (id, nonce, code_verifier, purpose, invite_hash, user_id, session_id, next_path, locale,
-          expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, nonce, code_verifier, purpose, invite_hash, user_id, session_id, next_path, fresh,
+          locale, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
       state,
       nonce,
@@ -275,6 +280,7 @@ export async function startFlow(
       input.userId ?? null,
       input.sessionId ?? null,
       input.nextPath ?? null,
+      input.fresh ? 1 : 0,
       input.locale,
       now + STATE_TTL_SECONDS,
     ),
@@ -288,9 +294,13 @@ export async function startFlow(
   url.searchParams.set("nonce", nonce);
   url.searchParams.set("code_challenge", await codeChallenge(verifier));
   url.searchParams.set("code_challenge_method", "S256");
-  // An invite or a link binds an account for good: the provider asks which account to use
-  // instead of taking whichever session the browser holds.
-  if (input.purpose !== "login") url.searchParams.set("prompt", config.prompt);
+  // An invite, a link and a reauth need a real authentication now, not the provider session the
+  // browser holds: the provider asks for the credentials again (`prompt=login`, `max_age=0`) and
+  // lets the user pick the account (OIDC_PROMPT). The callback checks `auth_time`.
+  if (input.fresh) {
+    url.searchParams.set("prompt", [...new Set(["login", ...config.prompt.split(" ")])].join(" "));
+    url.searchParams.set("max_age", "0");
+  }
   return { state, url: url.toString() };
 }
 
@@ -301,6 +311,7 @@ export interface StateRow {
   invite_hash: string | null;
   user_id: string | null;
   session_id: string | null;
+  fresh: number;
   next_path: string | null;
   locale: string;
 }
@@ -309,7 +320,8 @@ export interface StateRow {
 export async function consumeState(env: Env, state: string): Promise<StateRow | null> {
   return env.DB.prepare(
     `DELETE FROM oidc_states WHERE id = ? AND expires_at > ?
-     RETURNING nonce, code_verifier, purpose, invite_hash, user_id, session_id, next_path, locale`,
+     RETURNING nonce, code_verifier, purpose, invite_hash, user_id, session_id, next_path, fresh,
+       locale`,
   )
     .bind(state, Math.floor(Date.now() / 1000))
     .first<StateRow>();
@@ -385,6 +397,8 @@ export interface IdTokenClaims {
   email?: string;
   email_verified?: boolean | string;
   upn?: string;
+  /** Unix seconds of the user's authentication at the provider. */
+  auth_time?: number;
   /** Google Workspace domain of the account. */
   hd?: string;
   name?: string;
@@ -578,10 +592,23 @@ export function displayNameOf(claims: IdTokenClaims): string {
   return (name ?? "Organiser").trim().slice(0, 80);
 }
 
-/** The account label for the account page: email, else UPN, else the username. */
-export function accountLabelOf(claims: IdTokenClaims): string | null {
-  const label = [claims.email, claims.upn, claims.preferred_username].find(
-    (c): c is string => typeof c === "string" && c.length > 0,
-  );
+/** The account label for the pages: the first verified address, or null. */
+export function accountLabelOf(config: OidcConfig, claims: IdTokenClaims): string | null {
+  // Only a verified address: an unverified `email` or a free `preferred_username` could show the
+  // victim's own address on the confirmation page. Without one, the pages show the subject.
+  const label = verifiedAddresses(config, claims)[0];
   return label ? label.slice(0, 200) : null;
+}
+
+/**
+ * The token's `auth_time` if it proves an authentication in the last FRESH_AUTH_SECONDS, else
+ * null. A provider that omits `auth_time` proves nothing.
+ */
+export function freshAuthTime(claims: IdTokenClaims, now = Date.now()): number | null {
+  const at = claims.auth_time;
+  if (typeof at !== "number" || !Number.isFinite(at)) return null;
+  const seconds = Math.floor(now / 1000);
+  if (at > seconds + CLOCK_SKEW_SECONDS) return null;
+  if (at < seconds - FRESH_AUTH_SECONDS - CLOCK_SKEW_SECONDS) return null;
+  return Math.floor(at);
 }

@@ -92,15 +92,15 @@ Organisers sign in with passkeys. If your club already has an identity provider 
 ID, Google Workspace, Keycloak or another OpenID Connect provider), organisers can also sign in
 with that account. Without the settings below, turnierwand offers passkeys only.
 
-| Setting                | Kind     | Content                                                            |
-| ---------------------- | -------- | ------------------------------------------------------------------ |
-| `OIDC_ISSUER`          | variable | Issuer URL, https, without `/.well-known/openid-configuration`     |
-| `OIDC_CLIENT_ID`       | variable | Client id of the app registration                                  |
-| `OIDC_CLIENT_SECRET`   | secret   | Client secret of the app registration                              |
-| `OIDC_LABEL`           | variable | Optional. Button text, default "Mit Organisation anmelden"         |
-| `OIDC_ALLOWED_DOMAINS` | variable | Optional. Comma-separated email domains, for example `example.org` |
-| `OIDC_EXTRA_SCOPES`    | variable | Optional. Scopes in addition to `openid profile email`             |
-| `OIDC_PROMPT`          | variable | Optional. `prompt` for invites and links, default `select_account` |
+| Setting                | Kind     | Content                                                                      |
+| ---------------------- | -------- | ---------------------------------------------------------------------------- |
+| `OIDC_ISSUER`          | variable | Issuer URL, https, without `/.well-known/openid-configuration`               |
+| `OIDC_CLIENT_ID`       | variable | Client id of the app registration                                            |
+| `OIDC_CLIENT_SECRET`   | secret   | Client secret of the app registration                                        |
+| `OIDC_LABEL`           | variable | Optional. Button text, default "Mit Organisation anmelden"                   |
+| `OIDC_ALLOWED_DOMAINS` | variable | Optional. Comma-separated email domains, for example `example.org`           |
+| `OIDC_EXTRA_SCOPES`    | variable | Optional. Scopes in addition to `openid profile email`                       |
+| `OIDC_PROMPT`          | variable | Optional. Extra `prompt` values for fresh sign-ins, default `select_account` |
 
 The feature is on when the first three are set. Set them in the dashboard like `PUBLIC_URL`, and
 the secret with `pnpm exec wrangler secret put OIDC_CLIENT_SECRET -c wrangler.local.jsonc`.
@@ -115,17 +115,24 @@ How accounts get access:
 - The setup token stays the only way to create the first admin.
 - A new organiser needs an invite. On the invite page, "Mit Organisation anmelden" links the
   account to the new user; the invite decides the role.
-- A signed-in organiser can link the account on the account page (`/admin/account`). Linking
-  needs a sign-in from the last 10 minutes. After the provider, turnierwand shows which account
-  came back and links it only when the organiser confirms.
-- For invites and links, the provider gets `prompt=select_account` (change it with
-  `OIDC_PROMPT`: `login`, `consent` or `select_account`), so nobody binds the account that
-  happens to be signed in on a shared computer.
+- A signed-in organiser can link the account on the account page (`/admin/account`). Linking,
+  confirming a link, removing a linked account and adding a passkey need a real authentication
+  in the last 10 minutes: a passkey sign-in, or a sign-in at the provider with a fresh
+  `auth_time`. A silent sign-in through a provider session the browser still holds does not
+  count. After the provider, turnierwand shows which account came back and links it only when
+  the organiser confirms. The page shows only a verified address; otherwise "Adresse nicht
+  bestätigt" and the start of the account's subject.
+- Invites, links and "sign in again" are fresh sign-ins: the provider gets `prompt=login`
+  (plus `OIDC_PROMPT`, default `select_account`; allowed: `login`, `consent`,
+  `select_account`) and `max_age=0`, and the ID token must carry an `auth_time` from the last 5
+  minutes. A provider that sends no `auth_time` cannot be used for invites and links.
 - turnierwand recognises an account by issuer and subject (`iss` and `sub`), never by its email
   address. A user keeps at least one sign-in method that works now: a passkey or an account of
   the configured issuer.
 - On the account page, a signed-in organiser can also add a passkey (also a recent sign-in).
   Organisers who joined with their organisation account should add one as a fallback.
+- Starting an invite or a link needs a browser that sends Fetch Metadata (Chrome or Edge 76,
+  Firefox 90, Safari 16.4 or later). Older browsers are refused.
 - With `OIDC_ALLOWED_DOMAINS`, a sign-in also needs a verified `email` claim, or for Entra ID an
   `upn` claim, in one of the domains. For Google, it also needs the `hd` claim (Google Workspace)
   of one of the domains.
@@ -136,12 +143,14 @@ How accounts get access:
 
 Recovery: if an organiser cannot sign in any more (lost passkey, provider changed or switched
 off), an admin sends a new invite. The new user replaces the old one; tournaments belong to the
-club, not to a user.
+club, not to a user. A linked account counts as a working method while its issuer is the
+configured one, even if a narrower `OIDC_ALLOWED_DOMAINS` now refuses it; keep a passkey.
 
 Microsoft Entra ID: use the tenant-specific issuer
 `https://login.microsoftonline.com/<tenant id>/v2.0` (lowercase tenant id). `common`,
 `organizations` and `consumers` are refused. turnierwand checks that the `tid` claim names your
-tenant. For `OIDC_ALLOWED_DOMAINS`, add the optional ID token claim `upn` in the app registration.
+tenant. Add the optional ID token claim `auth_time` in the app registration (Token
+configuration), else invites and links fail. For `OIDC_ALLOWED_DOMAINS`, add `upn` as well.
 The subject is different for each app registration: if you replace the registration, organisers
 link their accounts again. Client secrets expire; note the date and keep one admin with a passkey.
 

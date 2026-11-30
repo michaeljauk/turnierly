@@ -30,6 +30,8 @@ account.post("/oidc/unlink", async (c) => {
   const config = oidcConfig(c.env);
   if (!config) return jsonError(c, 404, "notFound", "sign-in with an organisation is off");
   const user = c.get("user");
+  // Removing a sign-in method is the counterpart of adding one: it needs a recent sign-in too.
+  if (!recentSignIn(user)) return jsonError(c, 403, "reauthRequired", "sign in again first");
   const body = idBody.safeParse(await readJson(c));
   if (!body.success) return jsonError(c, 400, "badRequest", z.prettifyError(body.error));
   const removed = await c.env.DB.prepare(
@@ -57,6 +59,8 @@ account.post("/oidc/confirm", async (c) => {
   if (!oidcConfig(c.env))
     return jsonError(c, 404, "notFound", "sign-in with an organisation is off");
   const user = c.get("user");
+  // The pending link can be up to 15 minutes old: the sign-in must still be recent at confirm.
+  if (!recentSignIn(user)) return jsonError(c, 403, "reauthRequired", "sign in again first");
   const body = idBody.safeParse(await readJson(c));
   if (!body.success) return jsonError(c, 400, "badRequest", z.prettifyError(body.error));
   const pending = await c.env.DB.prepare(

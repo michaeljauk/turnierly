@@ -92,7 +92,7 @@ export const de: Messages = {
       passkeys: "Passkeys: {n}",
       organisationAccounts: "Organisationskonten",
       noAccounts: "Kein Organisationskonto verknüpft.",
-      unnamedAccount: "Organisationskonto",
+      unverifiedAccount: "Adresse nicht bestätigt",
       unlink: "Entfernen",
       lastMethodHint: "Du brauchst mindestens eine Anmeldemethode, daher bleibt die letzte.",
       linkAccount: "Organisationskonto verknüpfen",
@@ -128,6 +128,8 @@ export const de: Messages = {
         "Deine Sitzung ist abgelaufen. Melde dich neu an und verknüpfe das Konto dann.",
       crossSite: "Starte die Anmeldung auf dieser Seite.",
       failed: "Die Anmeldung hat nicht geklappt. Versuche es noch einmal.",
+      notFresh:
+        "Deine Organisation hat keine neue Anmeldung bestätigt. Starte neu und gib dein Passwort ein, wenn danach gefragt wird.",
     },
     admin: {
       title: "Turniere",

@@ -7,6 +7,7 @@ import {
   consumeState,
   displayNameOf,
   exchangeCode,
+  freshAuthTime,
   type IdTokenClaims,
   oidcConfig,
   OidcError,
@@ -59,6 +60,9 @@ export function safeNextPath(next: string | undefined, origin: string): string |
   if (url.pathname.startsWith("//") || decoded.startsWith("//") || decoded.includes("\\")) {
     return null;
   }
+  // No sign-in route and no API: a link from another site could otherwise make our own page
+  // start an invite or a link flow after the login.
+  if (/^\/(auth|api)(\/|$)/i.test(decoded)) return null;
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
@@ -142,6 +146,7 @@ oidc.get("/start", async (c) => {
   let userId: string | undefined;
   let sessionId: string | undefined;
   let nextPath: string | null = null;
+  let reauth = false;
   if (invite !== undefined) {
     if (!INVITE_TOKEN.test(invite) || !(await findInvite(c.env, invite))) {
       return errorPage(c, ctx, new OidcError("inviteInvalid", "invite"), back);
@@ -160,6 +165,8 @@ oidc.get("/start", async (c) => {
     sessionId = user.sessionId;
   } else {
     nextPath = safeNextPath(c.req.query("next"), origin);
+    // The login page after "sign in again": the provider must authenticate the user anew.
+    reauth = c.req.query("reauth") === "1";
   }
   let started;
   try {
@@ -169,6 +176,7 @@ oidc.get("/start", async (c) => {
       ...(userId ? { userId } : {}),
       ...(sessionId ? { sessionId } : {}),
       nextPath,
+      fresh: purpose !== "login" || reauth,
       locale: ctx.locale,
       redirectUri: redirectUri(c),
     });
@@ -212,9 +220,15 @@ oidc.get("/callback", async (c) => {
     const idToken = await exchangeCode(config, code, row.code_verifier, redirectUri(c));
     const claims = await verifyIdToken(config, idToken, row.nonce);
     checkDomain(config, claims);
-    if (row.purpose === "login") return await finishLogin(c, claims, row.next_path, ctx.locale);
-    if (row.purpose === "invite") return await finishInvite(c, claims, row.invite_hash, ctx.locale);
-    return await finishLink(c, claims, row, ctx.locale);
+    // A fresh `auth_time` makes the new session recent; without it the session is not.
+    const authAt = freshAuthTime(claims);
+    if (row.fresh === 1 && authAt === null) throw new OidcError("notFresh", "auth_time");
+    const verified: Verified = { claims, authAt, label: accountLabelOf(config, claims) };
+    if (row.purpose === "login") return await finishLogin(c, verified, row.next_path, ctx.locale);
+    if (row.purpose === "invite") {
+      return await finishInvite(c, verified, row.invite_hash, ctx.locale);
+    }
+    return await finishLink(c, verified, row, ctx.locale);
   } catch (error) {
     if (error instanceof OidcError) return errorPage(c, ctx, error, back);
     throw error;
@@ -234,9 +248,16 @@ const findIdentity = (env: Env, claims: IdTokenClaims): Promise<IdentityRow | nu
     .bind(claims.iss, claims.sub)
     .first<IdentityRow>();
 
+/** A checked ID token, the fresh authentication time it proves, and its verified label. */
+interface Verified {
+  claims: IdTokenClaims;
+  authAt: number | null;
+  label: string | null;
+}
+
 async function finishLogin(
   c: Context<AppEnv>,
-  claims: IdTokenClaims,
+  { claims, authAt }: Verified,
   nextPath: string | null,
   locale: Locale,
 ): Promise<Response> {
@@ -247,13 +268,13 @@ async function finishLogin(
   )
     .bind(identity.id)
     .run();
-  await signIn(c, identity.user_id);
+  await signIn(c, identity.user_id, authAt);
   return c.redirect(nextPath ?? withLocale("/admin", locale), 302);
 }
 
 async function finishInvite(
   c: Context<AppEnv>,
-  claims: IdTokenClaims,
+  { claims, authAt, label }: Verified,
   inviteHash: string | null,
   locale: Locale,
 ): Promise<Response> {
@@ -281,7 +302,7 @@ async function finishInvite(
            SELECT ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
            WHERE EXISTS (SELECT 1 FROM users WHERE id = ?)`,
         )
-        .bind(randomId(), claims.iss, claims.sub, userId, accountLabelOf(claims), userId),
+        .bind(randomId(), claims.iss, claims.sub, userId, label, userId),
       db
         .prepare(
           `UPDATE invites SET used_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), used_by = ?
@@ -300,7 +321,7 @@ async function finishInvite(
   }
   const used = (results[2]?.results as { org_id: string }[] | undefined)?.[0];
   if (!used || results[0]?.meta.changes !== 1) throw new OidcError("inviteInvalid", "invite");
-  await signIn(c, userId);
+  await signIn(c, userId, authAt);
   return c.redirect(withLocale("/admin", locale), 302);
 }
 
@@ -314,7 +335,7 @@ const PENDING_LINK_TTL_SECONDS = 5 * 60;
  */
 async function finishLink(
   c: Context<AppEnv>,
-  claims: IdTokenClaims,
+  { claims, label }: Verified,
   row: StateRow,
   locale: Locale,
 ): Promise<Response> {
@@ -342,7 +363,7 @@ async function finishLink(
       user.userId,
       claims.iss,
       claims.sub,
-      accountLabelOf(claims),
+      label,
       now + PENDING_LINK_TTL_SECONDS,
     ),
   ]);

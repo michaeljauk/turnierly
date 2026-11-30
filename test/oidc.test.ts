@@ -463,13 +463,11 @@ const sessionOf = (cookie: string): Record<string, string> => ({
   [SESSION_COOKIE]: cookie.slice(SESSION_COOKIE.length + 1),
 });
 
-/** Makes a session's sign-in older than the recent sign-in window. */
+/** Moves a session's last real authentication into the past. */
 async function ageSession(cookie: string, minutes: number): Promise<void> {
   const user = await readSession(env, cookie.slice(SESSION_COOKIE.length + 1));
-  await env.DB.prepare(
-    "UPDATE sessions SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?) WHERE id = ?",
-  )
-    .bind(`-${minutes} minutes`, user?.sessionId)
+  await env.DB.prepare("UPDATE sessions SET auth_at = ? WHERE id = ?")
+    .bind(Math.floor(Date.now() / 1000) - minutes * 60, user?.sessionId)
     .run();
 }
 
@@ -662,22 +660,26 @@ describe("OIDC account flows", () => {
     expect(withOrigin.status).toBe(302);
   });
 
-  it("asks the provider to pick the account for invites and links only", async () => {
+  it("asks for a fresh authentication for invites, links and a reauth only", async () => {
     const { cookie } = await signInAs("organiser");
     const { token } = await createInviteToken("organiser");
-    const prompt = async (query: string, e: Env = testEnv): Promise<string | null> => {
+    const params = async (query: string, e: Env = testEnv) => {
       const res = await get(e, `/auth/oidc/start${query}`, sessionOf(cookie), SAME);
-      return new URL(res.headers.get("location") ?? "").searchParams.get("prompt");
+      const url = new URL(res.headers.get("location") ?? "");
+      return { prompt: url.searchParams.get("prompt"), maxAge: url.searchParams.get("max_age") };
     };
-    expect(await prompt("?link=1")).toBe("select_account");
-    expect(await prompt(`?invite=${token}`)).toBe("select_account");
-    expect(await prompt("")).toBeNull();
-    expect(await prompt("?link=1", withOidc({ ...provider.env, OIDC_PROMPT: "login" }))).toBe(
-      "login",
-    );
-    expect(await prompt("?link=1", withOidc({ ...provider.env, OIDC_PROMPT: "none" }))).toBe(
-      "select_account",
-    );
+    const fresh = { prompt: "login select_account", maxAge: "0" };
+    expect(await params("?link=1")).toEqual(fresh);
+    expect(await params(`?invite=${token}`)).toEqual(fresh);
+    expect(await params("?reauth=1&next=%2Fadmin%2Faccount")).toEqual(fresh);
+    expect(await params("")).toEqual({ prompt: null, maxAge: null });
+    const consent = withOidc({ ...provider.env, OIDC_PROMPT: "consent" });
+    expect(await params("?link=1", consent)).toEqual({ prompt: "login consent", maxAge: "0" });
+    const invalid = withOidc({ ...provider.env, OIDC_PROMPT: "none" });
+    expect(await params("?link=1", invalid)).toEqual(fresh);
+    // The login page passes "sign in again" on to the organisation button.
+    const login = await (await get(testEnv, "/login?next=%2Fadmin%2Faccount&reauth=1")).text();
+    expect(login).toContain('href="/auth/oidc/start?next=%2Fadmin%2Faccount&amp;reauth=1"');
   });
 
   it("needs a recent sign-in to link an account or add a passkey", async () => {
@@ -717,7 +719,7 @@ describe("OIDC account flows", () => {
     const id = (flow.callback.headers.get("location") ?? "").split("/").at(-1);
     // Another session of the same user and another user cannot confirm it or see it.
     const { createSession } = await import("../src/auth/session");
-    const sameUser = `${SESSION_COOKIE}=${(await createSession(env, userId)).cookie}`;
+    const sameUser = `${SESSION_COOKIE}=${(await createSession(env, userId, Math.floor(Date.now() / 1000))).cookie}`;
     const other = (await signInAs("organiser")).cookie;
     for (const foreign of [sameUser, other]) {
       const res = await post(testEnv, "/api/v1/admin/account/oidc/confirm", foreign, { id });
@@ -747,7 +749,7 @@ describe("OIDC account flows", () => {
     );
     // A new sign-in of the same user in between ends the old session and starts another one.
     const { createSession } = await import("../src/auth/session");
-    const fresh = await createSession(env, userId);
+    const fresh = await createSession(env, userId, Math.floor(Date.now() / 1000));
     const res = await get(testEnv, path, { [OIDC_COOKIE]: state, [SESSION_COOKIE]: fresh.cookie });
     expect(await failure(res)).toEqual({ code: "linkSignedOut", reason: "session" });
   });
@@ -764,7 +766,7 @@ describe("OIDC account flows", () => {
     const response = await authenticator.register(options, ORIGIN);
     // The challenge belongs to this session: another session of the user cannot use it.
     const { createSession } = await import("../src/auth/session");
-    const other = await createSession(env, userId);
+    const other = await createSession(env, userId, Math.floor(Date.now() / 1000));
     const foreign = await post(
       testEnv,
       "/api/v1/admin/account/passkey/verify",
@@ -921,5 +923,211 @@ describe("account page while OIDC is off", () => {
     });
     const page = await get(on, "/admin/account", sessionOf(cookie));
     expect(page.status).toBe(500);
+  });
+});
+
+describe("OIDC fresh authentication", () => {
+  beforeEach(() => useProvider());
+
+  /** True if the account page offers the actions that need a recent sign-in. */
+  const recentOn = async (sessionCookie: string | undefined): Promise<boolean> => {
+    const html = await (
+      await get(testEnv, "/admin/account", { [SESSION_COOKIE]: sessionCookie ?? "" })
+    ).text();
+    expect(html).toContain("<h1>");
+    return html.includes('data-action="add-passkey"');
+  };
+
+  it("makes an OIDC session recent only with a fresh auth_time", async () => {
+    await linkedUser(ISSUER, "subject-authtime");
+    const now = Math.floor(Date.now() / 1000);
+    const silent = await signInFlow("", { sub: "subject-authtime", auth_time: undefined });
+    expect(silent.callback.status).toBe(302);
+    expect(await recentOn(silent.cookies[SESSION_COOKIE])).toBe(false);
+    const stale = await signInFlow("", { sub: "subject-authtime", auth_time: now - 3600 });
+    expect(await recentOn(stale.cookies[SESSION_COOKIE])).toBe(false);
+    const future = await signInFlow("", { sub: "subject-authtime", auth_time: now + 3600 });
+    expect(await recentOn(future.cookies[SESSION_COOKIE])).toBe(false);
+    const fresh = await signInFlow("", { sub: "subject-authtime", auth_time: now - 30 });
+    expect(await recentOn(fresh.cookies[SESSION_COOKIE])).toBe(true);
+  });
+
+  it("makes a passkey sign-in recent", async () => {
+    const authenticator = await SoftAuthenticator.create();
+    const { cookie, userId } = await signInAs("organiser");
+    const begin = (await (
+      await post(testEnv, "/api/v1/admin/account/passkey/options", cookie, {})
+    ).json()) as {
+      challengeId: string;
+      options: { challenge: string; rp: { id: string }; user: { id: string } };
+    };
+    await post(testEnv, "/api/v1/admin/account/passkey/verify", cookie, {
+      challengeId: begin.challengeId,
+      response: await authenticator.register(begin.options, ORIGIN),
+    });
+    const login = await post(testEnv, "/api/v1/auth/login/options", "", {});
+    const started = (await login.json()) as { challengeId: string; options: { challenge: string } };
+    const verified = await post(testEnv, "/api/v1/auth/login/verify", "", {
+      challengeId: started.challengeId,
+      response: await authenticator.login(started.options, ORIGIN),
+    });
+    expect(((await verified.json()) as { userId: string }).userId).toBe(userId);
+    expect(await recentOn(setCookies(verified)[SESSION_COOKIE])).toBe(true);
+  });
+
+  it("refuses a reauth, a link or an invite without a fresh auth_time", async () => {
+    await linkedUser(ISSUER, "subject-reauth");
+    const reauth = await signInFlow("?reauth=1", { sub: "subject-reauth", auth_time: undefined });
+    expect(await failure(reauth.callback)).toEqual({ code: "notFresh", reason: "auth_time" });
+    expect(reauth.cookies[SESSION_COOKIE]).toBeUndefined();
+    // An auth_time in the future is no proof either.
+    const ahead = await signInFlow("?reauth=1", {
+      sub: "subject-reauth",
+      auth_time: Math.floor(Date.now() / 1000) + 3600,
+    });
+    expect(await failure(ahead.callback)).toEqual({ code: "notFresh", reason: "auth_time" });
+    const ok = await signInFlow("?reauth=1", { sub: "subject-reauth" });
+    expect(await recentOn(ok.cookies[SESSION_COOKIE])).toBe(true);
+
+    const { cookie, userId } = await signInAs("organiser");
+    const now = Math.floor(Date.now() / 1000);
+    const link = await signInFlow(
+      "?link=1",
+      { sub: "subject-stale-link", auth_time: now - 600 },
+      sessionOf(cookie),
+    );
+    expect(await failure(link.callback)).toEqual({ code: "notFresh", reason: "auth_time" });
+    expect(
+      await count("SELECT COUNT(*) AS n FROM oidc_pending_links WHERE user_id = ?", userId),
+    ).toBe(0);
+
+    const { token } = await createInviteToken("organiser");
+    const users = await count("SELECT COUNT(*) AS n FROM users");
+    const invite = await signInFlow(`?invite=${token}`, {
+      sub: "subject-stale-invite",
+      auth_time: undefined,
+    });
+    expect(await failure(invite.callback)).toEqual({ code: "notFresh", reason: "auth_time" });
+    expect(await count("SELECT COUNT(*) AS n FROM users")).toBe(users);
+  });
+
+  it("labels a pending link with a verified address only", async () => {
+    const { cookie } = await signInAs("organiser");
+    const unverified = await signInFlow(
+      "?link=1",
+      { sub: "subject-unverified-label", email: "victim@example.org", email_verified: false },
+      sessionOf(cookie),
+    );
+    const page = await (
+      await get(testEnv, unverified.callback.headers.get("location") ?? "", sessionOf(cookie))
+    ).text();
+    expect(page).not.toContain("victim@example.org");
+    expect(page).toContain("Adresse nicht bestätigt (subject-)");
+    const id = (unverified.callback.headers.get("location") ?? "").split("/").at(-1);
+    expect((await post(testEnv, "/api/v1/admin/account/oidc/confirm", cookie, { id })).status).toBe(
+      200,
+    );
+    const stored = await env.DB.prepare("SELECT email FROM oidc_identities WHERE subject = ?")
+      .bind("subject-unverified-label")
+      .first<{ email: string | null }>();
+    expect(stored).toEqual({ email: null });
+    const account = await (await get(testEnv, "/admin/account", sessionOf(cookie))).text();
+    expect(account).toContain("Adresse nicht bestätigt (subject-)");
+
+    const verified = await signInFlow(
+      "?link=1",
+      { sub: "subject-verified-label", email: "erika@example.org" },
+      sessionOf(cookie),
+    );
+    const verifiedPage = await (
+      await get(testEnv, verified.callback.headers.get("location") ?? "", sessionOf(cookie))
+    ).text();
+    expect(verifiedPage).toContain("erika@example.org");
+  });
+
+  it("does not send a login on to the sign-in routes or the API", async () => {
+    await linkedUser(ISSUER, "subject-next-auth");
+    for (const next of [
+      "/auth/oidc/start?link=1",
+      "/%61uth/oidc/start?link=1",
+      "/admin/../auth/oidc/start?invite=x",
+      "/api/v1/admin/invites",
+    ]) {
+      const flow = await signInFlow(`?next=${encodeURIComponent(next)}`, {
+        sub: "subject-next-auth",
+      });
+      expect({ next, location: flow.callback.headers.get("location") }).toEqual({
+        next,
+        location: "/admin",
+      });
+    }
+    const allowed = await signInFlow(`?next=${encodeURIComponent("/authors")}`, {
+      sub: "subject-next-auth",
+    });
+    expect(allowed.callback.headers.get("location")).toBe("/authors");
+  });
+
+  it("needs a recent sign-in to confirm a link and to unlink", async () => {
+    const { cookie, userId } = await signInAs("organiser");
+    const flow = await signInFlow("?link=1", { sub: "subject-late-confirm" }, sessionOf(cookie));
+    const id = (flow.callback.headers.get("location") ?? "").split("/").at(-1);
+    await ageSession(cookie, 20);
+    const confirm = await post(testEnv, "/api/v1/admin/account/oidc/confirm", cookie, { id });
+    expect(confirm.status).toBe(403);
+    expect(await codeOf(confirm)).toBe("reauthRequired");
+
+    const identity = randomId();
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO oidc_identities (id, issuer, subject, user_id) VALUES (?, ?, ?, ?)",
+      ).bind(identity, ISSUER, "subject-late-unlink", userId),
+      env.DB.prepare(
+        "INSERT INTO passkey_credentials (id, user_id, public_key) VALUES (?, ?, 'key')",
+      ).bind(randomId(), userId),
+    ]);
+    const unlink = await post(testEnv, "/api/v1/admin/account/oidc/unlink", cookie, {
+      id: identity,
+    });
+    expect(unlink.status).toBe(403);
+    expect(await codeOf(unlink)).toBe("reauthRequired");
+    const page = await (await get(testEnv, "/admin/account", sessionOf(cookie))).text();
+    expect(page).toMatch(/data-action="unlink"[^>]*disabled/);
+  });
+
+  it("keeps one open passkey challenge per session", async () => {
+    const { cookie } = await signInAs("organiser");
+    const first = (await (
+      await post(testEnv, "/api/v1/admin/account/passkey/options", cookie, {})
+    ).json()) as {
+      challengeId: string;
+      options: { challenge: string; rp: { id: string }; user: { id: string } };
+    };
+    for (let i = 0; i < 3; i++) {
+      await post(testEnv, "/api/v1/admin/account/passkey/options", cookie, {});
+    }
+    const user = await readSession(env, cookie.slice(SESSION_COOKIE.length + 1));
+    expect(
+      await count(
+        "SELECT COUNT(*) AS n FROM account_challenges WHERE session_id = ?",
+        user?.sessionId,
+      ),
+    ).toBe(1);
+    // The replaced challenge no longer works.
+    const late = await post(testEnv, "/api/v1/admin/account/passkey/verify", cookie, {
+      challengeId: first.challengeId,
+      response: await (await SoftAuthenticator.create()).register(first.options, ORIGIN),
+    });
+    expect(late.status).toBe(400);
+  });
+});
+
+describe("safeNextPath in the browser", () => {
+  it("refuses the sign-in routes and the API", async () => {
+    const { safeNextPath } = await import("../public/js/policy.js");
+    for (const next of ["/auth/oidc/start?link=1", "/api/v1/admin/invites", "/auth", "/API/x"]) {
+      expect({ next, path: safeNextPath(next, ORIGIN) }).toEqual({ next, path: null });
+    }
+    expect(safeNextPath("/admin/account", ORIGIN)).toBe("/admin/account");
+    expect(safeNextPath("/authors", ORIGIN)).toBe("/authors");
   });
 });

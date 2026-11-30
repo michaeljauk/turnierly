@@ -34,12 +34,17 @@ const credentialJson = z.looseObject({ id: z.string().min(1).max(1024), type: z.
 
 /**
  * Starts a session. A session the browser still holds ends first: one browser, one session,
- * and a fixated or shared older cookie stops working.
+ * and a fixated or shared older cookie stops working. `authAt` is the time of the real
+ * authentication behind the sign-in (unix seconds), or null if the caller has no proof of one.
  */
-export async function signIn(c: Context<AppEnv>, userId: string): Promise<void> {
+export async function signIn(
+  c: Context<AppEnv>,
+  userId: string,
+  authAt: number | null,
+): Promise<void> {
   const previous = await readSession(c.env, getCookie(c, SESSION_COOKIE));
   if (previous) await revokeSession(c.env, previous.sessionId);
-  const session = await createSession(c.env, userId);
+  const session = await createSession(c.env, userId, authAt);
   setCookie(c, SESSION_COOKIE, session.cookie, {
     path: "/",
     httpOnly: true,
@@ -48,6 +53,9 @@ export async function signIn(c: Context<AppEnv>, userId: string): Promise<void> 
     maxAge: SESSION_TTL_SECONDS,
   });
 }
+
+/** Now in unix seconds: the authentication time of a verified passkey ceremony. */
+const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
 /** Setup is open while SETUP_TOKEN is set and no first admin exists. */
 async function setupOpen(env: Env): Promise<boolean> {
@@ -130,7 +138,7 @@ auth.post("/setup/verify", async (c) => {
   } catch {
     return jsonError(c, 409, "setupClosed", "setup is already done");
   }
-  await signIn(c, credential.userId);
+  await signIn(c, credential.userId, nowSeconds());
   return c.json({ ok: true, userId: credential.userId, orgId });
 });
 
@@ -154,7 +162,7 @@ auth.post("/auth/login/verify", async (c) => {
     body.data.response as never,
   );
   if (!userId) return jsonError(c, 401, "loginFailed", "the passkey did not verify");
-  await signIn(c, userId);
+  await signIn(c, userId, nowSeconds());
   return c.json({ ok: true, userId });
 });
 
@@ -268,7 +276,7 @@ auth.post("/invites/verify", async (c) => {
   if (!invite || results[0]?.meta.changes !== 1) {
     return jsonError(c, 404, "inviteInvalid", "the invite is used, expired or unknown");
   }
-  await signIn(c, credential.userId);
+  await signIn(c, credential.userId, nowSeconds());
   return c.json({ ok: true, userId: credential.userId, orgId: invite.org_id });
 });
 
