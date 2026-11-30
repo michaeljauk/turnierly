@@ -475,16 +475,21 @@ revoke one link without the others.
 with at most 12 values. `r` is a route template (`/t/:slug`, never a real path), `n` one of `LCP`,
 `INP`, `CLS` (the layout shift score) and `RDR` (milliseconds from a click on a link or step to
 the data of the new route), `v` the value and `t` an optional element name for attribution, built
-from tag, id, `data-slot` and one class. The body may come as `text/plain` (from
-`navigator.sendBeacon`), but only from this site. The answer is `204`, also when the day's cap is
-reached; `429 rateLimited` when an isolate gets more than 60 beacons in 10 seconds. The Worker
-keeps counts per day, route template, metric and value bucket in D1 (no path, no person, no IP)
-and shows p75 and p90 against the budgets to admins on `/admin/speed`.
+from tag, id, `data-slot` and one class (other text is dropped). The body may come as `text/plain`
+(from `navigator.sendBeacon`), but only from this site. The answer is `204`, also when the day's
+cap is reached; `429 rateLimited` when an isolate gets more than 60 beacons in 10 seconds. The
+Worker keeps counts per day, route template, metric and value bucket in D1 (no path, no person, no
+IP), and an element name only for a value over its budget. It stops at 5000 upserts a day (about
+10 000 written rows with the key index, a tenth of the D1 Free plan). Public views (plan, TV,
+print, embed, start page) send for one view in ten; organiser, helper and sign-in pages for every
+view. Admins see p75 and p90 against the budgets on `/admin/speed`.
 
 ## Assets
 
-Pages load CSS and JavaScript from `/v/<build>/...`, where `<build>` is the commit that
-`scripts/deploy.sh` passes as `__BUILD_COMMIT__`. The current build answers with
+Pages load CSS and JavaScript from `/v/<build>/...`, where `<build>` is a content hash of `public/`
+that `scripts/deploy.sh` passes as `__ASSET_VERSION__`. The current build answers with
 `Cache-Control: public, max-age=31536000, immutable`; every other version, and a deployment
-without a commit ("dev"), answers with `no-cache`. The plain paths (`/js/core.js`) stay available.
-Pages themselves are never cached (`no-store`, public pages `no-cache`).
+without an asset version ("dev"), answers with `no-cache`, and its pages load every link in full.
+The Worker reads the files through the `ASSETS` binding; a config without it gets a `307` to the
+plain path (`/js/core.js`), which stays available. Pages themselves are never cached (`no-store`,
+public pages `no-cache`).

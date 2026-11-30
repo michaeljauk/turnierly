@@ -29,7 +29,7 @@ import { issueItems } from "./error-text.js";
 import { problemsState } from "./publish-problems.js";
 import { connectShared } from "./live-pool.js";
 import "./nav.js";
-import { onLeave } from "./page.js";
+import { onLeave, pageLife } from "./page.js";
 import "./palette.js";
 import { markDataReady, markRouteStart } from "./vitals.js";
 import { addTeams, nameTaken, teamLabel } from "./team-list.js";
@@ -43,6 +43,12 @@ import { logoValidity, revealInvalid, zoneOptions } from "./settings-form.js";
 import { fieldChip, qrCode } from "./views.js";
 
 const page = readData("turnierwand-page");
+/**
+ * False once nav.js left this page: answers that arrive later neither draw nor send (page.js).
+ * Every write into the document and every command goes through `notice`, `render`,
+ * `renderStatus`, `send` or `loadAudit`, which check it.
+ */
+const life = pageLife();
 let snap = readData("turnierwand-snapshot");
 const base = `/api/v1/admin/tournaments/${page.slug}`;
 const STEPS = [
@@ -86,6 +92,7 @@ function stepFromUrl() {
 // Commands and state
 
 function notice(text, kind = "error") {
+  if (!life.alive) return;
   const node = slot("notice");
   if (!text) {
     node.hidden = true;
@@ -97,21 +104,25 @@ function notice(text, kind = "error") {
   node.textContent = text;
 }
 
-const reload = createReload({
+const loadState = createReload({
   read: () => api(`${base}/state`),
   getSnap: () => snap,
   setSnap: (next) => {
-    snap = next;
+    if (life.alive) snap = next;
   },
   onUnauthorized: () => {
+    if (!life.alive) return;
     location.href = withLang(
       `/login?next=${encodeURIComponent(location.pathname + location.search)}`,
     );
   },
 });
 
-/** Runs one command with the current version; see `createSender`. */
-const send = createSender({
+async function reload() {
+  if (life.alive) await loadState();
+}
+
+const sendCommand = createSender({
   // The answer carries the admin snapshot after the command: one request per action.
   post: (command) => api(`${base}/commands?include=adminSnapshot`, command),
   getSnap: () => snap,
@@ -133,6 +144,12 @@ const send = createSender({
   },
   showProblem: (body) => notice(errorText(body, subjectLabel)),
 });
+
+/** Runs one command with the current version; see `createSender`. A page that is gone sends nothing. */
+async function send(command, options = {}) {
+  if (!life.alive) return null;
+  return sendCommand(command, options);
+}
 
 /** Readable name of an issue subject: a team, a group or a match. Null for anything else. */
 function subjectLabel(subject) {
@@ -1791,6 +1808,7 @@ function problemsSection() {
 // Step: audit log
 
 async function loadAudit(more = false) {
+  if (!life.alive) return;
   const before = more && audit.entries.length ? `&before=${audit.entries.at(-1).seq}` : "";
   const res = await api(`${base}/audit?limit=50${before}`);
   if (res.status !== 200) return;
@@ -1861,6 +1879,7 @@ const RENDERERS = {
 };
 
 function renderStatus() {
+  if (!life.alive) return;
   const name = slot("name");
   if (name) name.textContent = snap.tournament.name;
   const vis = slot("visibility");
@@ -1882,6 +1901,7 @@ function renderStatus() {
 }
 
 function render() {
+  if (!life.alive) return;
   renderStatus();
   const container = slot("step");
   container.dataset.stepCurrent = step;

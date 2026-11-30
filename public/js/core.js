@@ -2,6 +2,7 @@
 // string comes from the catalog that the server puts into the page (src/i18n).
 
 import { errorMessage } from "./error-text.js";
+import { WRITE_EVENT } from "./nav-core.js";
 import { requestJson } from "./net.js";
 import { knockoutRound } from "./round-name.js";
 import { scoreParts } from "./score.js";
@@ -190,8 +191,15 @@ export function errorText(body, label) {
  * @param {string} [method]
  * @param {{ timeoutMs?: number }} [options]
  */
-export function api(path, body, method, options) {
-  return requestJson(path, body, method, options);
+export async function api(path, body, method, options) {
+  const write = body !== undefined || (method !== undefined && method !== "GET");
+  // A write makes pages that nav.js loaded ahead stale: it drops them before and after.
+  if (write) document.dispatchEvent(new Event(WRITE_EVENT));
+  try {
+    return await requestJson(path, body, method, options);
+  } finally {
+    if (write) document.dispatchEvent(new Event(WRITE_EVENT));
+  }
 }
 
 /** "14:05": the time of an ISO instant in the tournament's timezone. */

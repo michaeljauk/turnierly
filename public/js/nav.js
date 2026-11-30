@@ -11,7 +11,14 @@
 // module stays on them; header and footer stay as they are.
 
 import { leave } from "./page.js";
-import { moduleUrl, navTarget, pageKey, PrefetchCache } from "./nav-core.js";
+import {
+  moduleUrl,
+  navEnabled,
+  navTarget,
+  pageKey,
+  PrefetchCache,
+  WRITE_EVENT,
+} from "./nav-core.js";
 import { beginView, markDataReady, markRouteStart } from "./vitals.js";
 
 /** @type {PrefetchCache<Promise<{ ok: boolean, url: string, text?: string }>>} */
@@ -30,11 +37,18 @@ let current = 0;
 /** Pages slower than this show the loading bar. */
 const LOADING_DELAY_MS = 120;
 
-if ("scrollRestoration" in history) history.scrollRestoration = "manual";
-
 const here = () => new URL(location.href);
 const buildOf = (doc) =>
   doc.querySelector('meta[name="turnierwand-build"]')?.getAttribute("content") ?? "";
+/** Off on a deployment without asset version: every link then loads normally (`navEnabled`). */
+const enabled = navEnabled(buildOf(document));
+/** The address nav.js loads itself, or null for a normal page load. */
+const target = (href) => (enabled ? navTarget(href, here()) : null);
+
+if (enabled && "scrollRestoration" in history) history.scrollRestoration = "manual";
+
+// A write (a command, a new tournament, an invite) makes every prefetched page stale.
+document.addEventListener(WRITE_EVENT, () => cache.clear());
 
 /** @param {string} url */
 async function fetchPage(url) {
@@ -67,7 +81,7 @@ function preload(href) {
  * @param {string} href
  */
 export function prefetch(href) {
-  const url = navTarget(href, here());
+  const url = target(href);
   // The same path (wizard steps, filters) is the page module's business: nothing to load.
   if (!url || url.pathname === location.pathname) return;
   const key = pageKey(url);
@@ -230,7 +244,7 @@ function focusPage(url, scrollY) {
  * @param {{ replace?: boolean, fromHistory?: boolean }} [options]
  */
 export async function navigate(href, options = {}) {
-  const url = navTarget(href, here());
+  const url = target(href);
   if (!url) {
     location.assign(href);
     return;
@@ -305,7 +319,7 @@ document.addEventListener("click", (event) => {
   const node = event.target;
   const link = node instanceof Element ? node.closest("a[href]") : null;
   if (!(link instanceof HTMLAnchorElement) || linkOf({ target: link }) !== link) return;
-  if (!navTarget(link.href, here())) return;
+  if (!target(link.href)) return;
   event.preventDefault();
   void navigate(link.href);
 });
@@ -319,7 +333,7 @@ document.addEventListener("submit", (event) => {
   url.search = new URLSearchParams(
     /** @type {any} */ ([...new FormData(form)].filter(([, v]) => typeof v === "string")),
   ).toString();
-  if (!navTarget(url.href, here())) return;
+  if (!target(url.href)) return;
   event.preventDefault();
   void navigate(url.href);
 });
@@ -341,12 +355,18 @@ document.addEventListener(
   },
   { passive: true },
 );
+// Focus moves fast through a table with the Tab key: load only where it stays a moment.
+let focusTimer = 0;
 document.addEventListener("focusin", (event) => {
   const link = linkOf(event);
-  if (link && !saveData()) prefetch(link.href);
+  if (!link || saveData()) return;
+  clearTimeout(focusTimer);
+  focusTimer = setTimeout(() => prefetch(link.href), 100);
 });
+document.addEventListener("focusout", () => clearTimeout(focusTimer));
 
 addEventListener("popstate", () => {
+  if (!enabled) return;
   // A step on the same path (wizard steps) belongs to the page module.
   if (location.pathname === renderedPath) return;
   // Stop the old page first, so its own history listener does not draw it again.

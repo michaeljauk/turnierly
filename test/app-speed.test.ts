@@ -1,14 +1,25 @@
 import { env } from "cloudflare:workers";
+import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { connectShared } from "../public/js/live-pool.js";
-import { moduleUrl, navTarget, PrefetchCache } from "../public/js/nav-core.js";
-import { rollsBack, shownPenalties, snapshotGate } from "../public/js/optimistic.js";
+import { moduleUrl, navEnabled, navTarget, PrefetchCache } from "../public/js/nav-core.js";
+import { laterSnapshot, rollsBack, shownPenalties, snapshotGate } from "../public/js/optimistic.js";
+import { leave, pageLife } from "../public/js/page.js";
 import { filterItems, isTyping, matchScore, shortcuts } from "../public/js/palette-core.js";
-import { beaconBody, clsOf, inpOf, targetName } from "../public/js/vitals-core.js";
-import { BUILD, MODULE_GRAPH } from "../src/assets";
+import {
+  beaconBody,
+  clsOf,
+  inpOf,
+  PUBLIC_SAMPLE_RATE,
+  sampleRate,
+  targetName,
+} from "../public/js/vitals-core.js";
+import { assetVersion, configProblems, parseJsonc } from "../scripts/deploy-checks.mjs";
+import { BUILD, MODULE_GRAPH, serveVersionedAsset } from "../src/assets";
+import type { AppEnv } from "../src/http";
 import {
   bucketOf,
-  DAILY_SAMPLE_CAP,
+  DAILY_ROW_CAP,
   dayOf,
   parseBeacon,
   percentileOf,
@@ -52,15 +63,15 @@ function closure(file: string): string[] {
 
 describe("versioned assets", () => {
   it("names CSS and modules under the build version and preloads the whole module graph", async () => {
-    expect(BUILD).toBe("testcommit1234");
+    expect(BUILD).toBe("a1b2c3d4e5f6");
     const login = await (await call("/login")).text();
-    expect(login).toContain('href="/v/testcommit1234/css/app.css"');
-    expect(login).toContain('src="/v/testcommit1234/js/auth.js"');
+    expect(login).toContain('href="/v/a1b2c3d4e5f6/css/app.css"');
+    expect(login).toContain('src="/v/a1b2c3d4e5f6/js/auth.js"');
     for (const file of MODULE_GRAPH["auth.js"] ?? []) {
-      expect(login).toContain(`<link rel="modulepreload" href="/v/testcommit1234/js/${file}"/>`);
+      expect(login).toContain(`<link rel="modulepreload" href="/v/a1b2c3d4e5f6/js/${file}"/>`);
     }
     expect(login).toContain('<meta name="turnierwand-route" content="/login"/>');
-    expect(login).toContain('<meta name="turnierwand-build" content="testcommit1234"/>');
+    expect(login).toContain('<meta name="turnierwand-build" content="a1b2c3d4e5f6"/>');
   });
 
   it("lists every module that each page module imports, directly or not", () => {
@@ -77,13 +88,13 @@ describe("versioned assets", () => {
   });
 
   it("serves the current build for a year and another version without caching", async () => {
-    const current = await call("/v/testcommit1234/js/core.js");
+    const current = await call("/v/a1b2c3d4e5f6/js/core.js");
     expect(current.status).toBe(200);
     expect(current.headers.get("content-type")).toContain("javascript");
     expect(current.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
     expect(await current.text()).toContain("export function fmt");
 
-    const css = await call("/v/testcommit1234/css/app.css");
+    const css = await call("/v/a1b2c3d4e5f6/css/app.css");
     expect(css.status).toBe(200);
     expect(css.headers.get("content-type")).toContain("text/css");
 
@@ -92,10 +103,10 @@ describe("versioned assets", () => {
     expect(old.headers.get("cache-control")).toBe("no-cache");
 
     for (const path of [
-      "/v/testcommit1234/js/missing.js",
-      "/v/testcommit1234/js/live.d.ts",
-      "/v/testcommit1234/../wrangler.jsonc",
-      "/v/testcommit1234/js/../../src/index.tsx",
+      "/v/a1b2c3d4e5f6/js/missing.js",
+      "/v/a1b2c3d4e5f6/js/live.d.ts",
+      "/v/a1b2c3d4e5f6/../wrangler.jsonc",
+      "/v/a1b2c3d4e5f6/js/../../src/index.tsx",
     ]) {
       const res = await call(path);
       expect({ path, status: res.status }).toEqual({ path, status: 404 });
@@ -197,15 +208,17 @@ describe("speed beacon", () => {
     const res = await beacon(
       JSON.stringify({
         m: [
-          { r: "/h/:token", n: "INP", v: 180.4, t: "click button.plus" },
-          { r: "/h/:token", n: "LCP", v: 1900, t: "p.big-score" },
+          { r: "/h/:token", n: "INP", v: 580.4, t: "click button.plus" },
+          { r: "/h/:token", n: "LCP", v: 3100, t: "li > p.big-score" },
           { r: "/h/:token", n: "CLS", v: 0.04 },
-          { r: "/admin/t/:slug", n: "RDR", v: 640 },
-          // Unknown route and metric, a negative value and a target with text: left out.
+          { r: "/admin/t/:slug", n: "RDR", v: 640, t: "section#main[slot=step]" },
+          // Unknown route and metric, a negative value: left out.
           { r: "/h/abcdefghijklmnopqrstuv", n: "INP", v: 100 },
           { r: "/h/:token", n: "FID", v: 100 },
           { r: "/h/:token", n: "INP", v: -1 },
-          { r: "/t/:slug", n: "INP", v: 90, t: "Max Mustermann <script>" },
+          // Text that is no element name: the value counts, the text does not.
+          { r: "/t/:slug", n: "INP", v: 900, t: "Max Mustermann <script>" },
+          { r: "/t/:slug", n: "INP", v: 900, t: "call 0664 1234567 for help" },
         ],
       }),
     );
@@ -214,21 +227,29 @@ describe("speed beacon", () => {
     const rows = await readPercentiles(env.DB, day);
     const find = (route: string, metric: string) =>
       rows.find((r) => r.route === route && r.metric === metric);
-    expect(find("/h/:token", "INP")).toMatchObject({ n: 1, p75: 200 });
-    expect(find("/h/:token", "LCP")).toMatchObject({ n: 1, p75: 2000 });
+    expect(find("/h/:token", "INP")).toMatchObject({ n: 1, p75: 600 });
+    expect(find("/h/:token", "LCP")).toMatchObject({ n: 1, p75: 4000 });
     expect(find("/h/:token", "CLS")).toMatchObject({ n: 1, p75: 50 });
     expect(find("/admin/t/:slug", "RDR")).toMatchObject({ n: 1, p75: 800 });
-    expect(find("/t/:slug", "INP")).toMatchObject({ n: 1 });
+    expect(find("/t/:slug", "INP")).toMatchObject({ n: 2 });
     expect(rows.some((r) => r.route.includes("abcdefghij") || (r.metric as string) === "FID")).toBe(
       false,
     );
     const targets = await readTargets(env.DB, day);
-    expect(targets.map((x) => x.target).sort()).toEqual(["click button.plus", "p.big-score"]);
+    // Attribution only for values over budget (the RDR of 640 ms is within 1 s).
+    expect(targets.map((x) => x.target).sort()).toEqual(["click button.plus", "li > p.big-score"]);
     // No row holds a path, a token or text from the page.
     const all = await env.DB.prepare(
       "SELECT route, target FROM speed_targets UNION ALL SELECT route, metric FROM speed_buckets",
     ).all();
-    expect(JSON.stringify(all.results)).not.toMatch(/Mustermann|abcdefghij/);
+    expect(JSON.stringify(all.results)).not.toMatch(/Mustermann|abcdefghij|0664/);
+    // The day counter counts upserts: counter, 6 values, 2 element names.
+    const counter = await env.DB.prepare(
+      "SELECT n FROM speed_buckets WHERE day = ? AND route = '*'",
+    )
+      .bind(day)
+      .first<{ n: number }>();
+    expect(counter?.n).toBe(9);
   });
 
   it("takes a beacon only from this site and only as JSON or text", async () => {
@@ -250,21 +271,59 @@ describe("speed beacon", () => {
     expect(other.status).toBe(415);
   });
 
-  it("stops counting at the daily cap", async () => {
+  it("stops at the daily cap of written rows, not values", async () => {
     const now = Date.UTC(2031, 0, 5, 12);
     const day = dayOf(now);
     await env.DB.prepare(
       "INSERT INTO speed_buckets (day, route, metric, bucket, n) VALUES (?, '*', '*', 0, ?)",
     )
-      .bind(day, DAILY_SAMPLE_CAP)
+      .bind(day, DAILY_ROW_CAP - 2)
       .run();
-    const stored = await storeSamples(
+    // One value over budget with a name: counter, value and name are 3 rows, one too many.
+    const over = await storeSamples(
       env.DB,
-      [{ route: "/", metric: "LCP", value: 100, target: null }],
+      [{ route: "/", metric: "LCP", value: 9000, target: "main > h1" }],
       now,
     );
-    expect(stored).toBe(false);
+    expect(over).toBe(false);
     expect(await readPercentiles(env.DB, day)).toEqual([]);
+    // Without a name it is 2 rows: it fits, and then the day is full.
+    const fits = await storeSamples(
+      env.DB,
+      [{ route: "/", metric: "LCP", value: 100, target: "main > h1" }],
+      now,
+    );
+    expect(fits).toBe(true);
+    expect(await readPercentiles(env.DB, day)).toMatchObject([{ route: "/", n: 1 }]);
+  });
+
+  it("deletes old rows with the first beacon of a day, and never on a GET", async () => {
+    const now = Date.UTC(2031, 5, 1, 12);
+    const old = dayOf(now - 100 * 86_400_000);
+    const insertOld = () =>
+      env.DB.batch([
+        env.DB.prepare(
+          "INSERT OR IGNORE INTO speed_buckets (day, route, metric, bucket, n) VALUES (?, '/', 'LCP', 3, 1)",
+        ).bind(old),
+        env.DB.prepare(
+          "INSERT OR IGNORE INTO speed_targets (day, route, metric, target, n, worst) VALUES (?, '/', 'LCP', 'main h1', 1, 9000)",
+        ).bind(old),
+      ]);
+    const count = async () =>
+      (
+        await env.DB.prepare(
+          "SELECT (SELECT COUNT(*) FROM speed_buckets WHERE day = ?1) + (SELECT COUNT(*) FROM speed_targets WHERE day = ?1) AS n",
+        )
+          .bind(old)
+          .first<{ n: number }>()
+      )?.n;
+    await insertOld();
+    // The admin page only reads.
+    const admin = await signInAs("admin");
+    expect((await call("/admin/speed", { cookie: admin.cookie })).status).toBe(200);
+    expect(await count()).toBe(2);
+    await storeSamples(env.DB, [{ route: "/", metric: "LCP", value: 100, target: null }], now);
+    expect(await count()).toBe(0);
   });
 
   it("limits beacons per isolate", () => {
@@ -296,7 +355,7 @@ describe("speed page", () => {
     await storeSamples(
       env.DB,
       [
-        { route: "/t/:slug", metric: "INP", value: 120, target: "click a" },
+        { route: "/t/:slug", metric: "INP", value: 120, target: "click a.small" },
         { route: "/t/:slug", metric: "INP", value: 900, target: "click button.plus" },
       ],
       Date.now(),
@@ -308,6 +367,8 @@ describe("speed page", () => {
     expect(html).toContain('data-route="/t/:slug" data-metric="INP"');
     expect(html).toContain("über dem Budget");
     expect(html).toContain("click button.plus");
+    // Within budget: counted, but no element name kept.
+    expect(html).not.toContain("click a.small");
     const list = await (await call("/admin", { cookie: admin.cookie })).text();
     expect(list).toContain('href="/admin/speed"');
 
@@ -363,17 +424,17 @@ describe("speed metrics in the browser (vitals-core.js)", () => {
 
   it("builds a beacon the server accepts", () => {
     const body = beaconBody([
-      { route: "/t/:slug", metric: "LCP", value: 812.6, target: "main h1" },
+      { route: "/t/:slug", metric: "LCP", value: 812.6, target: "main > h1" },
       { route: "/t/:slug", metric: "CLS", value: 0.0123 },
     ]);
     expect(JSON.parse(body)).toEqual({
       m: [
-        { r: "/t/:slug", n: "LCP", v: 813, t: "main h1" },
+        { r: "/t/:slug", n: "LCP", v: 813, t: "main > h1" },
         { r: "/t/:slug", n: "CLS", v: 0.012 },
       ],
     });
     expect(parseBeacon(body)).toEqual([
-      { route: "/t/:slug", metric: "LCP", value: 813, target: "main h1" },
+      { route: "/t/:slug", metric: "LCP", value: 813, target: "main > h1" },
       { route: "/t/:slug", metric: "CLS", value: 12, target: null },
     ]);
   });
@@ -562,5 +623,123 @@ describe("command palette (palette-core.js)", () => {
     expect(isTyping({ tagName: "DIV", isContentEditable: true })).toBe(true);
     expect(isTyping({ tagName: "BUTTON" })).toBe(false);
     expect(isTyping(null)).toBe(false);
+  });
+});
+
+describe("deploy safety", () => {
+  it("sends the versioned path to the plain file when the config has no asset binding", async () => {
+    const app = new Hono<AppEnv>();
+    app.get("/v/*", serveVersionedAsset);
+    const res = await app.request("https://turnierwand.example/v/a1b2c3d4e5f6/js/core.js", {}, {
+      ...env,
+      ASSETS: undefined,
+    } as unknown as Env);
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("/js/core.js");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  const config = Object.values(
+    import.meta.glob<string>("../wrangler.jsonc", {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    }),
+  )[0] as string;
+
+  it("accepts the repository config and refuses one without the asset binding", () => {
+    expect(configProblems(parseJsonc(config))).toEqual([]);
+    const old = config.replace(', "binding": "ASSETS"', "");
+    // The control probe: the replacement must have changed the text.
+    expect(old).not.toBe(config);
+    expect(configProblems(parseJsonc(old))).toEqual([
+      'top level: "assets" needs "binding": "ASSETS".',
+    ]);
+    expect(configProblems({})).toEqual(['top level: "assets" is missing.']);
+    const scoped = { assets: { binding: "ASSETS" }, env: { club: { assets: { directory: "x" } } } };
+    expect(configProblems(scoped, "club")).toHaveLength(1);
+    expect(configProblems(scoped, "other")).toEqual([]);
+    // The messages never carry a value of the file.
+    expect(JSON.stringify(configProblems({ assets: { binding: "SECRET_VALUE" } }))).not.toContain(
+      "SECRET_VALUE",
+    );
+  });
+
+  it("reads JSONC with comments, trailing commas and slashes in strings", () => {
+    expect(
+      parseJsonc(`{
+        // a comment
+        "url": "https://example.org/a//b", /* block */
+        "list": [1, 2,],
+        "quote": "say \\"hi\\" // not a comment",
+      }`),
+    ).toEqual({
+      url: "https://example.org/a//b",
+      list: [1, 2],
+      quote: 'say "hi" // not a comment',
+    });
+  });
+
+  it("derives the asset version from the content, so changed files get a new URL", async () => {
+    const bytes = (text: string) => new TextEncoder().encode(text);
+    const files = [
+      { path: "js/core.js", bytes: bytes("export const a = 1;") },
+      { path: "css/app.css", bytes: bytes("a{b:1}") },
+    ];
+    const version = await assetVersion(files);
+    expect(version).toMatch(/^[0-9a-f]{12}$/);
+    expect(await assetVersion([...files].reverse())).toBe(version);
+    expect(
+      // Same length, other bytes.
+      await assetVersion([files[0]!, { path: "css/app.css", bytes: bytes("a{b:2}") }]),
+    ).not.toBe(version);
+    expect(
+      await assetVersion([files[0]!, { path: "css/other.css", bytes: bytes("a{b:1}") }]),
+    ).not.toBe(version);
+  });
+});
+
+describe("page changes and stale pages", () => {
+  it("marks a page module as gone when nav.js leaves the page", () => {
+    let hook = () => {};
+    const life = pageLife((fn) => (hook = fn));
+    expect(life.alive).toBe(true);
+    hook();
+    expect(life.alive).toBe(false);
+    // With the real registry: leave() ends every life of the page.
+    const real = pageLife();
+    leave();
+    expect(real.alive).toBe(false);
+  });
+
+  it("turns page changes without reload off on a deployment without asset version", () => {
+    expect(navEnabled("dev")).toBe(false);
+    expect(navEnabled("")).toBe(false);
+    expect(navEnabled("a1b2c3d4e5f6")).toBe(true);
+  });
+
+  it("drops every prefetched page after a write", () => {
+    const cache = new PrefetchCache<string>(10_000, 8);
+    cache.set("a", "A", 0);
+    cache.set("b", "B", 0);
+    cache.clear();
+    expect([cache.get("a", 1), cache.get("b", 1)]).toEqual([undefined, undefined]);
+  });
+
+  it("never shows an older snapshot over a newer one", () => {
+    expect(laterSnapshot({ version: 7 }, { version: 6 })).toEqual({ version: 7 });
+    expect(laterSnapshot({ version: 7 }, { version: 8 })).toEqual({ version: 8 });
+    expect(laterSnapshot({ version: 7 }, null)).toEqual({ version: 7 });
+    expect(laterSnapshot(null, { version: 1 })).toEqual({ version: 1 });
+  });
+
+  it("samples the public views and keeps every organiser and helper view", () => {
+    expect(PUBLIC_SAMPLE_RATE).toBe(0.1);
+    for (const route of ["/", "/t/:slug", "/t/:slug/tv", "/t/:slug/print", "/t/:slug/embed"]) {
+      expect({ route, rate: sampleRate(route) }).toEqual({ route, rate: 0.1 });
+    }
+    for (const route of ["/admin", "/admin/t/:slug", "/h/:token", "/login"]) {
+      expect({ route, rate: sampleRate(route) }).toEqual({ route, rate: 1 });
+    }
   });
 });

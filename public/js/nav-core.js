@@ -44,6 +44,17 @@ export function navTarget(href, current) {
   return url;
 }
 
+/**
+ * True if pages of this deployment may load without reload. A deployment without an asset
+ * version ("dev", src/assets.ts) cannot tell a page that a deploy changed the modules it holds
+ * in memory, so every page loads normally there.
+ * @param {string} build the content of `<meta name="turnierwand-build">`
+ */
+export const navEnabled = (build) => /^[0-9a-z]{4,40}$/.test(build) && build !== "dev";
+
+/** The event that core.js sends before and after every write request (`api` with a body). */
+export const WRITE_EVENT = "turnierwand:write";
+
 /** The cache key of a page address: without the anchor. */
 export const pageKey = (url) => {
   const copy = new URL(url);
@@ -89,6 +100,11 @@ export class PrefetchCache {
   /** @param {string} key */
   delete(key) {
     this.entries.delete(key);
+  }
+
+  /** Forgets every page: after a write, a prefetched page may show the state before it. */
+  clear() {
+    this.entries.clear();
   }
 }
 

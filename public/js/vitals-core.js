@@ -5,6 +5,28 @@
 /** Most values in one beacon (MAX_VALUES in src/vitals.ts). */
 export const MAX_VALUES = 12;
 
+/**
+ * Pages that many people open (plan, TV, print, embed, start page) send for one view in ten, to
+ * keep the D1 writes small (src/vitals.ts); organiser, helper and sign-in pages, which few
+ * people open and where speed matters most, send for every view.
+ */
+const SAMPLED = new Set([
+  "/",
+  "/t/:slug",
+  "/t/:slug/tv",
+  "/t/:slug/print",
+  "/t/:slug/embed",
+  "other",
+]);
+export const PUBLIC_SAMPLE_RATE = 0.1;
+
+/**
+ * The share of views of a route template that send a beacon.
+ * @param {string} route
+ * @returns {number}
+ */
+export const sampleRate = (route) => (SAMPLED.has(route) ? PUBLIC_SAMPLE_RATE : 1);
+
 const NAME = /[^A-Za-z0-9_-]/g;
 const part = (value, max = 40) =>
   String(value ?? "")

@@ -3,23 +3,27 @@ import type { AppEnv } from "./http";
 
 /**
  * Versioned asset URLs. Pages name their CSS and JavaScript as `/v/<build>/css/app.css`, where
- * `<build>` is the commit that `scripts/deploy.sh` sets as `__BUILD_COMMIT__`. A deploy changes
- * every asset URL, so the browser may keep an asset for a year (`immutable`) and never asks
- * again. The pages themselves are never cached (`renderPage`).
+ * `<build>` is the asset version that `scripts/deploy.sh` sets as `__ASSET_VERSION__`: a content
+ * hash of `public/` (`assetVersion` in scripts/deploy-checks.mjs). Other content gives another
+ * URL, so the browser may keep an asset for a year (`immutable`) and never asks again; a deploy
+ * from a changed working tree cannot put new content under an old URL. The pages themselves are
+ * never cached (`renderPage`).
  *
  * The files stay at their plain paths in `public/` (`/js/core.js`); the Worker serves the
  * versioned path from the `ASSETS` binding. ES module imports are relative (`./core.js`), so a
  * module under `/v/<build>/js/` loads its imports from the same version.
  *
- * A deployment without a commit (a self-hoster's own `wrangler deploy`, `wrangler dev`) uses the
- * version "dev" and answers with `no-cache`: nothing goes stale, the browser only revalidates.
+ * A deployment without an asset version (a self-hoster's own `wrangler deploy`, `wrangler dev`)
+ * uses the version "dev" and answers with `no-cache`: nothing goes stale, the browser only
+ * revalidates. Pages of a "dev" deployment also load every page normally (nav.js): without a
+ * version, a page cannot tell that a deploy changed the modules it holds.
  */
-declare const __BUILD_COMMIT__: string | undefined;
+declare const __ASSET_VERSION__: string | undefined;
 
-const commit = typeof __BUILD_COMMIT__ === "string" ? __BUILD_COMMIT__.trim() : "";
+const version = typeof __ASSET_VERSION__ === "string" ? __ASSET_VERSION__.trim() : "";
 
-/** The asset version of this deployment: the commit, or "dev". */
-export const BUILD = /^[0-9a-z]{4,40}$/.test(commit) ? commit : "dev";
+/** The asset version of this deployment, or "dev". */
+export const BUILD = /^[0-9a-z]{4,40}$/.test(version) && version !== "dev" ? version : "dev";
 
 /** `/css/app.css` gives `/v/<build>/css/app.css`. */
 export const assetPath = (path: string): string => `/v/${BUILD}${path}`;
@@ -67,9 +71,19 @@ export const MODULE_GRAPH: Readonly<Record<string, readonly string[]>> = {
     "page.js",
     "policy.js",
   ],
-  "embed.js": ["core.js", "net.js", "vitals.js", "vitals-core.js", "live.js", "views.js", "qr.js"],
+  "embed.js": [
+    "core.js",
+    "nav-core.js",
+    "net.js",
+    "vitals.js",
+    "vitals-core.js",
+    "live.js",
+    "views.js",
+    "qr.js",
+  ],
   "helper.js": [
     "core.js",
+    "nav-core.js",
     "net.js",
     "vitals.js",
     "vitals-core.js",
@@ -77,7 +91,15 @@ export const MODULE_GRAPH: Readonly<Record<string, readonly string[]>> = {
     "policy.js",
     "optimistic.js",
   ],
-  "print.js": ["core.js", "net.js", "vitals.js", "vitals-core.js", "views.js", "qr.js"],
+  "print.js": [
+    "core.js",
+    "nav-core.js",
+    "net.js",
+    "vitals.js",
+    "vitals-core.js",
+    "views.js",
+    "qr.js",
+  ],
   "public.js": [
     "core.js",
     "net.js",
@@ -100,7 +122,16 @@ export const MODULE_GRAPH: Readonly<Record<string, readonly string[]>> = {
     "nav-core.js",
     "page.js",
   ],
-  "tv.js": ["core.js", "net.js", "vitals.js", "vitals-core.js", "live.js", "views.js", "qr.js"],
+  "tv.js": [
+    "core.js",
+    "nav-core.js",
+    "net.js",
+    "vitals.js",
+    "vitals-core.js",
+    "live.js",
+    "views.js",
+    "qr.js",
+  ],
 };
 
 /** `immutable` for a year: the URL changes with every deploy. */
@@ -120,9 +151,19 @@ export async function serveVersionedAsset(c: Context<AppEnv>): Promise<Response>
   if (!/^\/(?:css|js)\/[a-z0-9-]+\.(?:css|js)$|^\/[a-z0-9-]+\.svg$/.test(path)) {
     return c.notFound();
   }
+  // A config without the binding (an instance config from before this version): the plain path
+  // is a static file, so the page keeps its CSS and JavaScript. scripts/deploy.sh refuses such a
+  // config; this covers a deploy without it.
+  const assets = c.env.ASSETS as Fetcher | undefined;
+  if (!assets) {
+    return new Response(null, {
+      status: 307,
+      headers: { Location: path, "Cache-Control": "no-store" },
+    });
+  }
   // The ETag check of the asset layer stays: a "dev" or older asset is revalidated, not resent.
   const conditional = c.req.header("if-none-match");
-  const file = await c.env.ASSETS.fetch(
+  const file = await assets.fetch(
     new Request(new URL(path, url.origin), {
       headers: conditional ? { "if-none-match": conditional } : {},
     }),

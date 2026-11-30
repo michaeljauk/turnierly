@@ -5,7 +5,7 @@
 // that the server put into `<meta name="turnierwand-route">`, never the address: addresses hold
 // slugs and helper tokens. Nothing here changes what the page shows.
 
-import { beaconBody, clsOf, inpOf, targetName } from "./vitals-core.js";
+import { beaconBody, clsOf, inpOf, sampleRate, targetName } from "./vitals-core.js";
 
 const ENDPOINT = "/api/v1/vitals";
 
@@ -18,9 +18,12 @@ let view = newView(true);
 let routeStart = null;
 
 function newView(hardLoad) {
+  const route = routeOf();
   return {
-    route: routeOf(),
+    route,
     hardLoad,
+    // Decided once per view (`sampleRate`): a view either sends everything or nothing.
+    sampled: Math.random() < sampleRate(route),
     lcp: null,
     events: [],
     shifts: [],
@@ -80,6 +83,7 @@ observe("layout-shift", (entries) => {
 
 /** Sends what this view measured. Each value is sent once. */
 function flush() {
+  if (!view.sampled) return;
   const samples = [];
   const route = view.route;
   if (!view.sent) {

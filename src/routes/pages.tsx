@@ -4,15 +4,7 @@ import { sha256Hex } from "../auth/crypto";
 import { groupGoverned, inviteNeedsOidc, oidcConfig } from "../auth/oidc";
 import { readSession, recentSignIn, SESSION_COOKIE, type SessionUser } from "../auth/session";
 import { type AppEnv, room } from "../http";
-import {
-  BUDGETS,
-  dayOf,
-  type Metric,
-  pruneSamples,
-  readPercentiles,
-  readTargets,
-  SHOWN_DAYS,
-} from "../vitals";
+import { BUDGETS, dayOf, type Metric, readPercentiles, readTargets, SHOWN_DAYS } from "../vitals";
 import {
   Document,
   formatDate,
@@ -680,7 +672,6 @@ pages.get("/admin/speed", async (c) => {
   const [rows, targets] = await Promise.all([
     readPercentiles(c.env.DB, from),
     readTargets(c.env.DB, from),
-    pruneSamples(c.env.DB, now),
   ]);
   const t = ctx.t.speed;
   const metricName = (m: Metric): string => t[`metric${m}`];

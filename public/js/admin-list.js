@@ -2,9 +2,13 @@
 
 import { api, errorText, fill, fmt, formText, h, slot, t, wireLogout, withLang } from "./core.js";
 import { navigate } from "./nav.js";
+import { pageLife } from "./page.js";
 import "./palette.js";
 import { EMPTY_SLUG_STATE, slugProblem, typeName, typeSlug } from "./slug.js";
 import { startProblem } from "./start-time.js";
+
+/** False once nav.js left this page: a late answer does not open the new tournament (page.js). */
+const life = pageLife();
 
 /** Defaults of a new tournament. The organiser changes them in the settings step. */
 const DEFAULT_TIEBREAK = ["points", "goalDifference", "goalsFor", "headToHead", "lots"];
@@ -121,7 +125,7 @@ create?.addEventListener("submit", async (event) => {
     if (SLUG_REFUSALS.includes(res.body?.code)) address.reveal();
     return;
   }
-  void navigate(withLang(`/admin/t/${slug}?step=settings`));
+  if (life.alive) void navigate(withLang(`/admin/t/${slug}?step=settings`));
 });
 
 const invite = document.querySelector('form[data-form="invite"]');

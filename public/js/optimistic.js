@@ -47,6 +47,16 @@ export function snapshotGate() {
   };
 }
 
+/**
+ * The snapshot to show: `next` if it is at least as new as `current`, else `current`. Live
+ * socket and command answers travel on separate connections, so an older one can come last.
+ * @template {{ version: number }} T
+ * @param {T | null | undefined} current
+ * @param {T | null | undefined} next
+ */
+export const laterSnapshot = (current, next) =>
+  next && next.version >= (current?.version ?? -1) ? next : current;
+
 /** Commands whose queued entry the page counts into the shown score or penalties. */
 const SHOWN = new Set(["goal", "setPenalties"]);
 

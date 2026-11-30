@@ -5,6 +5,7 @@ import { dateText, fill, h, readData, showConnection, slot, t } from "./core.js"
 import { emptyText } from "./empty-states.js";
 import { connectShared } from "./live-pool.js";
 import "./nav.js";
+import { pageLife } from "./page.js";
 import {
   groupTables,
   matchList,
@@ -33,8 +34,11 @@ function fillSelect(select, options, value) {
   select.value = options.some(([id]) => id === value) ? value : "";
 }
 
+/** False once nav.js left this page: nothing draws into the next one (page.js). */
+const life = pageLife();
+
 function render() {
-  if (!snapshot) return;
+  if (!snapshot || !life.alive) return;
   const filter = filterFromUrl();
   renderHeader(snapshot, dateText);
   fillSelect(

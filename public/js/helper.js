@@ -23,7 +23,7 @@ import {
 import { planPending } from "./empty-states.js";
 import { connectLive } from "./live.js";
 import { COMMAND_TIMEOUT_MS } from "./net.js";
-import { rollsBack, shownPenalties, snapshotGate } from "./optimistic.js";
+import { laterSnapshot, rollsBack, shownPenalties, snapshotGate } from "./optimistic.js";
 import {
   addEntry,
   applyAnswer,
@@ -54,9 +54,9 @@ let snapshot = readData("turnierwand-snapshot");
  * already hold the entry that the queue still counts (`snapshotGate` in optimistic.js).
  */
 const gate = snapshotGate();
-/** Shows `next` if it is at least as new as the snapshot on the page. */
+/** Shows `next` if it is at least as new as the snapshot on the page (`laterSnapshot`). */
 function showSnapshot(next) {
-  if (next && next.version >= (snapshot?.version ?? -1)) snapshot = next;
+  snapshot = laterSnapshot(snapshot, next);
 }
 let sending = false;
 let retryTimer = 0;
@@ -333,6 +333,12 @@ async function flush() {
   clearTimeout(retryTimer);
   /** True from loading the queue until the answer is stored; false while the page shows it. */
   let inRequest = false;
+  /**
+   * Live snapshots that came while the request was on its way. Shown after the answer, and also
+   * when anything below fails: the live connection counts them as delivered and does not send
+   * them again (`since`), so a dropped one would leave the page behind until the next change.
+   */
+  let held = null;
   try {
     for (;;) {
       if (linkEnded) break;
@@ -348,8 +354,7 @@ async function flush() {
       const command = sentCommand(entry, ownEntries.load());
       gate.begin();
       let res;
-      /** Live snapshots that came while the request was on its way. */
-      let held = null;
+      held = null;
       try {
         // A request that hangs (network without uplink) counts as no network after the deadline.
         res = await api(commandPath, requestBody(entry, command), undefined, {
@@ -368,6 +373,7 @@ async function flush() {
       inRequest = false;
       // After the answer is stored: the entry left the queue if the room stored or refused it.
       showSnapshot(held);
+      held = null;
       if (result.outcome === "retry") {
         lastTry = { status: res.status, code };
         showLink();
@@ -409,6 +415,9 @@ async function flush() {
       render();
     }
   } catch {
+    // A live snapshot kept for this request is shown anyway: at worst the entry counts twice
+    // until the resend's answer, as after a lost answer.
+    showSnapshot(held);
     // An unexpected error must not stop the queue: the queue tries again later. Only an error on
     // the request path (a browser API the request relies on is missing, storage fails) counts as
     // a try without network. An error while the page shows a stored answer (render, notice)
@@ -874,7 +883,8 @@ live = connectLive({
   onSnapshot: (next) => {
     const shown = gate.offer(next);
     if (!shown) return;
-    snapshot = shown;
+    // Only a snapshot at least as new as the one shown: the command answer may have come first.
+    showSnapshot(shown);
     render();
   },
   onStatus: (state) => {

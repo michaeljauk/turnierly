@@ -5,9 +5,20 @@
  * bucket (`speed_buckets`) and per attribution target (`speed_targets`): no path, no person, no
  * IP. Admins read p75 and p90 against the budgets on `/admin/speed`.
  *
- * Cost on the Workers Free plan: D1 allows 100 000 written rows a day. A beacon writes at most
- * one row per value plus the day counter, and the Worker stops counting at `DAILY_SAMPLE_CAP`
- * values a day. Each isolate also takes at most `RATE_LIMIT` beacons per `RATE_WINDOW_MS`.
+ * Cost on the Workers Free plan: D1 allows 100 000 written rows a day, shared with sessions,
+ * sign-in and the tournament registry. The endpoint is open, so the cost has a hard ceiling:
+ *
+ * - A beacon runs one upsert per value, one per value over its budget (attribution), and one for
+ *   the day counter. The counter counts these upserts; at `DAILY_ROW_CAP` the Worker stops
+ *   writing for the day.
+ * - D1 also counts the update of each table's primary key index as a written row, so one upsert
+ *   writes about two rows: at most about 10 000 written rows a day, a tenth of the Free plan.
+ *   The first beacon of a day also deletes the rows older than `KEPT_DAYS` (a few hundred at
+ *   most).
+ * - Public views (plan, TV, print, embed, start page) send for one view in ten
+ *   (`sampleRate` in public/js/vitals-core.js); organiser, helper and sign-in pages for every
+ *   view. Sampling changes the counts on the admin page, not the percentiles.
+ * - Each isolate takes at most `RATE_LIMIT` beacons per `RATE_WINDOW_MS`.
  */
 
 /** Route templates a page may report. The pages set them in `<meta name="turnierwand-route">`. */
@@ -56,12 +67,13 @@ export const BUCKET_EDGES = [
   5000, 7500, 10000, 20000, 60000,
 ] as const;
 
-export const DAILY_SAMPLE_CAP = 15_000;
+/** Upserts a day, the day counter included. See the cost note at the top. */
+export const DAILY_ROW_CAP = 5_000;
 export const RATE_LIMIT = 60;
 export const RATE_WINDOW_MS = 10_000;
 /** Most values in one beacon. A page view has four metrics plus a few route changes. */
 export const MAX_VALUES = 12;
-/** Days the admin page shows. Older rows are deleted when an admin opens the page. */
+/** Days the admin page shows. Rows older than `KEPT_DAYS` go with the first beacon of a day. */
 export const SHOWN_DAYS = 7;
 export const KEPT_DAYS = 90;
 
@@ -79,11 +91,19 @@ export function bucketOf(value: number): number {
   return i < 0 ? BUCKET_EDGES.length - 1 : i;
 }
 
+/** One element as `targetName` in public/js/vitals-core.js builds it: tag, id, class, slot. */
+const ELEMENT =
+  "[a-z][a-z0-9]{0,11}(?:#[A-Za-z0-9_-]{1,40})?(?:\\.[A-Za-z0-9_-]{1,40})?(?:\\[slot=[A-Za-z0-9_-]{1,40}\\])?";
+
 /**
- * An attribution target as the page builds it: `click button.plus`, `div#main[slot=step]`. Tag,
- * id, data-slot and one class only, so it never holds text that a person typed.
+ * An attribution target in the shape the page builds: an optional event name, then an element,
+ * optionally behind its parent: `click button.plus`, `li > a`, `section#main[slot=step]`. Any
+ * other text (a sentence, a phone number with spaces) is left out, so the admin page shows
+ * element names only.
  */
-const TARGET = /^[A-Za-z0-9 #.>_[\]=:-]{1,120}$/;
+const EVENTS =
+  "(?:click|dblclick|auxclick|contextmenu|pointerdown|pointerup|mousedown|mouseup|keydown|keyup|keypress|touchstart|touchend|input|beforeinput|change|submit|focusin|focusout)";
+const TARGET = new RegExp(`^(?:${EVENTS} )?(?:${ELEMENT} > )?${ELEMENT}$`);
 
 const isRoute = (value: unknown): value is RouteTemplate =>
   typeof value === "string" && (ROUTE_TEMPLATES as readonly string[]).includes(value);
@@ -149,13 +169,16 @@ export async function storeSamples(
 ): Promise<boolean> {
   if (samples.length === 0) return true;
   const day = dayOf(now);
+  // Attribution only where it helps: a value over its budget. It halves the writes.
+  const attributed = samples.filter((s) => s.target !== null && s.value > BUDGETS[s.metric].p75);
   const counted = await db
     .prepare(
       "SELECT n FROM speed_buckets WHERE day = ? AND route = ? AND metric = ? AND bucket = ?",
     )
     .bind(day, COUNTER.route, COUNTER.metric, COUNTER.bucket)
     .first<{ n: number }>();
-  if ((counted?.n ?? 0) >= DAILY_SAMPLE_CAP) return false;
+  const rows = 1 + samples.length + attributed.length;
+  if ((counted?.n ?? 0) + rows > DAILY_ROW_CAP) return false;
   const bucketUpsert = db.prepare(
     `INSERT INTO speed_buckets (day, route, metric, bucket, n) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT (day, route, metric, bucket) DO UPDATE SET n = n + excluded.n`,
@@ -166,11 +189,11 @@ export async function storeSamples(
      DO UPDATE SET n = n + 1, worst = MAX(worst, excluded.worst)`,
   );
   const statements = [
-    bucketUpsert.bind(day, COUNTER.route, COUNTER.metric, COUNTER.bucket, samples.length),
+    bucketUpsert.bind(day, COUNTER.route, COUNTER.metric, COUNTER.bucket, rows),
     ...samples.map((s) => bucketUpsert.bind(day, s.route, s.metric, bucketOf(s.value), 1)),
-    ...samples
-      .filter((s) => s.target !== null)
-      .map((s) => targetUpsert.bind(day, s.route, s.metric, s.target, s.value)),
+    ...attributed.map((s) => targetUpsert.bind(day, s.route, s.metric, s.target, s.value)),
+    // The first beacon of a day removes what is older than `KEPT_DAYS`. A GET never writes.
+    ...(counted === null ? pruneStatements(db, now) : []),
   ];
   await db.batch(statements);
   return true;
@@ -259,11 +282,11 @@ export async function readTargets(
   return rows.results;
 }
 
-/** Deletes rows older than `KEPT_DAYS`. */
-export async function pruneSamples(db: D1Database, now: number): Promise<void> {
+/** Deletes the rows older than `KEPT_DAYS`. */
+function pruneStatements(db: D1Database, now: number): D1PreparedStatement[] {
   const oldest = dayOf(now - KEPT_DAYS * 86_400_000);
-  await db.batch([
+  return [
     db.prepare("DELETE FROM speed_buckets WHERE day < ?").bind(oldest),
     db.prepare("DELETE FROM speed_targets WHERE day < ?").bind(oldest),
-  ]);
+  ];
 }
