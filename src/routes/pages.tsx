@@ -3,7 +3,6 @@ import { getCookie } from "hono/cookie";
 import { sha256Hex } from "../auth/crypto";
 import { readSession, SESSION_COOKIE, type SessionUser } from "../auth/session";
 import { type AppEnv, room } from "../http";
-import { messagesFor } from "../i18n";
 import {
   Document,
   formatDate,
@@ -12,6 +11,7 @@ import {
   pageContext,
   renderPage,
 } from "../pages/layout";
+import { Lockup } from "../pages/brand";
 
 /**
  * Server-rendered pages. Each page is a frame plus the room's snapshot as JSON; the modules in
@@ -27,18 +27,16 @@ const pathOf = (c: Context<AppEnv>): string => {
   return `${url.pathname}${url.search}`;
 };
 
-/** A link inside the site that keeps the language. */
-const href = (ctx: PageContext, path: string): string =>
-  ctx.locale === "de" ? path : `${path}${path.includes("?") ? "&" : "?"}lang=en`;
+/** A link inside the site that keeps the language and the colour preview. */
+const href = (ctx: PageContext, path: string): string => {
+  const extra = [ctx.locale === "de" ? "" : "lang=en", ctx.preview].filter(Boolean).join("&");
+  return extra ? `${path}${path.includes("?") ? "&" : "?"}${extra}` : path;
+};
 
 function Brand(props: { ctx: PageContext; to: string }) {
   return (
     <a class="brand" href={href(props.ctx, props.to)}>
-      <svg class="brand-mark" width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
-        <rect x="2" y="2" width="28" height="28" rx="7" fill="currentColor" />
-        <path d="M9 11h14M16 11v13" stroke="#fff" stroke-width="3" stroke-linecap="round" />
-      </svg>
-      <span>turnierwand</span>
+      <Lockup />
     </a>
   );
 }
@@ -69,22 +67,69 @@ async function organiser(c: Context<AppEnv>): Promise<SessionUser | Response> {
 
 pages.get("/", (c) => {
   const ctx = pageContext(c);
-  const app = messagesFor(ctx.locale).app;
+  const p = ctx.t.plan;
   return renderPage(
     c,
-    <Document ctx={ctx} title={app.name} langSwitch path={pathOf(c)}>
-      <main id="main" class="page narrow home">
-        <h1>{app.name}</h1>
-        <p class="lead">{app.tagline}</p>
-        <p>{ctx.t.home.intro}</p>
-        <p class="actions">
-          <a class="button" href={href(ctx, "/login")}>
-            {ctx.t.home.organiserLogin}
-          </a>
-          <a class="button ghost" href={href(ctx, "/setup")}>
-            {ctx.t.home.setupLink}
-          </a>
-        </p>
+    <Document ctx={ctx} title="turnierwand" langSwitch path={pathOf(c)}>
+      <main id="main" class="page landing">
+        <div class="home-copy">
+          <p class="brand home-brand">
+            <Lockup size={40} />
+          </p>
+          <h1>{ctx.t.home.headline}</h1>
+          <p class="lead">{ctx.t.home.intro}</p>
+          <p class="actions">
+            <a class="button" href={href(ctx, "/login")}>
+              {ctx.t.home.organiserLogin}
+            </a>
+            <a class="button ghost" href={href(ctx, "/setup")}>
+              {ctx.t.home.setupLink}
+            </a>
+          </p>
+        </div>
+        <figure class="home-sample" aria-hidden="true">
+          <div class="sample-live">
+            <p class="sample-label">
+              <span class="live-badge">{p.statusLive}</span>
+              <span>{ctx.f(ctx.t.common.field, { n: 1 })}</span>
+              <span>{ctx.f(ctx.t.groups.groupName, { letter: "A" })}</span>
+            </p>
+            <p class="sample-score">
+              <span class="team">FC Example</span>
+              <strong class="score">2:1</strong>
+              <span class="team">SV Sample</span>
+            </p>
+          </div>
+          <table class="standings sample-table">
+            <thead>
+              <tr>
+                <th class="num">#</th>
+                <th class="name">{p.team}</th>
+                <th class="num">{p.played}</th>
+                <th class="num">{p.difference}</th>
+                <th class="num pts">{p.pointsShort}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(
+                [
+                  ["FC Example", 3, "+4", 7],
+                  ["SV Sample", 3, "+2", 6],
+                  ["Union Demo", 3, "-1", 3],
+                  ["SC Muster", 3, "-5", 1],
+                ] as const
+              ).map(([name, played, diff, pts], i) => (
+                <tr>
+                  <td class="num">{i + 1}.</td>
+                  <th class="name">{name}</th>
+                  <td class="num">{played}</td>
+                  <td class="num">{diff}</td>
+                  <td class="num pts">{pts}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </figure>
       </main>
     </Document>,
     { cache: "no-cache" },
@@ -98,7 +143,7 @@ pages.get("/setup", async (c) => {
   return renderPage(
     c,
     <Document ctx={ctx} title={ctx.t.auth.setupTitle} script="auth.js" langSwitch path={pathOf(c)}>
-      <main id="main" class="page narrow">
+      <main id="main" class="page narrow auth">
         <Brand ctx={ctx} to="/" />
         <h1>{ctx.t.auth.setupTitle}</h1>
         {open ? (
@@ -136,7 +181,7 @@ pages.get("/login", (c) => {
   return renderPage(
     c,
     <Document ctx={ctx} title={ctx.t.auth.loginTitle} script="auth.js" langSwitch path={pathOf(c)}>
-      <main id="main" class="page narrow">
+      <main id="main" class="page narrow auth">
         <Brand ctx={ctx} to="/" />
         <h1>{ctx.t.auth.loginTitle}</h1>
         <form class="card form" data-auth="login">
@@ -156,7 +201,7 @@ pages.get("/invite/:token", (c) => {
   return renderPage(
     c,
     <Document ctx={ctx} title={ctx.t.auth.inviteTitle} script="auth.js" langSwitch path={pathOf(c)}>
-      <main id="main" class="page narrow">
+      <main id="main" class="page narrow auth">
         <Brand ctx={ctx} to="/" />
         <h1>{ctx.t.auth.inviteTitle}</h1>
         <form class="card form" data-auth="invite">
@@ -506,20 +551,20 @@ pages.get("/t/:slug", async (c) => {
           </label>
         </form>
         <div class="plan-grid">
-          <section aria-labelledby="live-title" class="block">
+          <section aria-labelledby="live-title" class="block block-live">
             <h2 id="live-title">{t.liveNow}</h2>
             <div data-slot="live" />
           </section>
-          <section aria-labelledby="next-title" class="block">
+          <section aria-labelledby="next-title" class="block block-next">
             <h2 id="next-title">{t.next}</h2>
             <div data-slot="next" />
           </section>
-          <section aria-labelledby="results-title" class="block">
+          <section aria-labelledby="results-title" class="block block-results">
             <h2 id="results-title">{t.results}</h2>
             <div data-slot="recent" />
           </section>
           {hidden ? (
-            <section class="block" aria-labelledby="tables-title">
+            <section class="block block-tables" aria-labelledby="tables-title">
               <h2 id="tables-title">{t.tables}</h2>
               <p class="muted" data-slot="ranking-hidden">
                 {t.rankingHidden}
@@ -527,17 +572,25 @@ pages.get("/t/:slug", async (c) => {
             </section>
           ) : (
             <>
-              <section aria-labelledby="tables-title" class="block" data-section="tables">
+              <section
+                aria-labelledby="tables-title"
+                class="block block-tables"
+                data-section="tables"
+              >
                 <h2 id="tables-title">{t.tables}</h2>
                 <div data-slot="tables" />
               </section>
-              <section aria-labelledby="ranking-title" class="block" data-section="ranking">
+              <section
+                aria-labelledby="ranking-title"
+                class="block block-ranking"
+                data-section="ranking"
+              >
                 <h2 id="ranking-title">{t.finalRanking}</h2>
                 <div data-slot="ranking" />
               </section>
             </>
           )}
-          <section aria-labelledby="schedule-title" class="block wide">
+          <section aria-labelledby="schedule-title" class="block block-schedule wide">
             <h2 id="schedule-title">{t.schedule}</h2>
             <div data-slot="schedule" />
           </section>

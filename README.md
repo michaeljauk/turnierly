@@ -76,6 +76,11 @@ later, pnpm 10 and a Cloudflare account.
    dashboard (Workers & Pages > turnierwand > Settings > Variables and Secrets). Do not add it to
    `vars` in the config file: a deploy would then replace the value from the dashboard.
 
+   Optional, in the same place: `THEME_PRIMARY` sets your club colour as hex (for example
+   `#4169E1`). Buttons, links and markers take it; text in it is darkened where needed so it
+   stays readable. To preview a colour before you set it, add `?primary=4169E1` to the address
+   of any page.
+
 7. Open `<PUBLIC_URL>/setup`, enter the `SETUP_TOKEN` and register the passkey of the first
    organiser. Setup closes after that; you can delete `SETUP_TOKEN` with
    `pnpm exec wrangler secret delete SETUP_TOKEN -c wrangler.local.jsonc`.
@@ -90,6 +95,12 @@ pnpm db:migrate:local
 pnpm dev
 pnpm check
 ```
+
+## Fonts
+
+The pages use self-hosted fonts in `public/fonts/`, under the SIL Open Font License 1.1: Barlow
+(`public/fonts/OFL-barlow.txt`) and Barlow Condensed (`public/fonts/OFL-barlow-condensed.txt`).
+The licence files are served with the fonts.
 
 ## Contributing
 

@@ -4,6 +4,7 @@ import { type AppEnv, csrfGuard, jsonError, limitBody, securityHeaders } from ".
 import { admin } from "./routes/admin";
 import { auth } from "./routes/auth";
 import { helper } from "./routes/helper";
+import { theme } from "./pages/theme";
 import { pages } from "./routes/pages";
 import { publicApi } from "./routes/public";
 
@@ -30,6 +31,7 @@ app.route("/api/v1/admin", admin);
 app.route("/api/v1/helper", helper);
 // Pages come before the `/h` API alias, so `/h/<token>` is the helper page. `/h/<token>/state`
 // and the other routes stay aliases of `/api/v1/helper/<token>/...`.
+app.route("/", theme);
 app.route("/", pages);
 app.route("/h", helper);
 

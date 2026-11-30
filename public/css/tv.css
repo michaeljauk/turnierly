@@ -1,10 +1,15 @@
-/* TV view: fills a 16:9 screen, text sized from the viewport so it reads from 5 m. */
+/*
+ * TV view: fills a 16:9 screen, text sized from the viewport so it reads from 5 m. Every size
+ * below is in em of the body, so a 4K screen gets the same layout as 1080p, only sharper. Light
+ * surfaces: a hall is bright, and dark text on white carries furthest.
+ */
 body.tv {
   margin: 0;
   height: 100vh;
   overflow: hidden;
-  background: #f3f5f1;
-  font-size: max(1.15vw, 2vh);
+  background: var(--paper);
+  background-image: none;
+  font-size: max(1.1vw, 1.95vh);
 }
 
 body.tv .skip,
@@ -16,21 +21,23 @@ body.tv .page-footer {
   height: 100vh;
   display: flex;
   flex-direction: column;
-  padding: 2vh 2vw;
+  padding: 2vh 2.2vw;
   gap: 1.6vh;
 }
 
 .tv .plan-header {
   margin: 0;
   gap: 1vh 3vw;
+  align-items: center;
 }
 
 .tv .plan-name {
-  font-size: 2.4em;
+  font-size: 2.3em;
 }
 
 .tv .plan-meta {
   font-size: 1em;
+  margin-top: 0.3em;
 }
 
 .tv .sponsor {
@@ -50,24 +57,24 @@ body.tv .page-footer {
   flex: 1;
   min-height: 0;
   display: grid;
-  gap: 1.6vw;
+  gap: 1.4vw;
 }
 
 .tv-split .tv-body {
-  grid-template-columns: 3fr 2fr;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
 }
 
 .tv-panel {
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 1vw;
-  padding: 1.4vh 1.4vw;
+  border-radius: calc(var(--radius) * 1.5);
+  padding: 1.6vh 1.4vw;
   overflow: hidden;
   min-height: 0;
 }
 
 .tv-panel h2 {
-  font-size: 1.3em;
+  font-size: 1.25em;
   margin: 0 0 0.5em;
 }
 
@@ -75,9 +82,38 @@ body.tv .page-footer {
   margin-top: 0.9em;
 }
 
+/* Labels are in rem elsewhere; here they follow the screen. */
+.tv thead th {
+  font-size: 0.62em;
+}
+
+.tv .badge,
+.tv .tag,
+.tv .live-badge {
+  font-size: 0.55em;
+}
+
+.tv .standings tbody td,
+.tv .standings tbody th,
+.tv .match-time {
+  font-size: 1em;
+}
+
+.tv .standings td.pts {
+  font-size: 1.15em;
+}
+
+.tv .schedule td {
+  white-space: nowrap;
+}
+
+.tv .row-hint {
+  display: none;
+}
+
 .tv .tables {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1.2vh 1.4vw;
+  gap: 1.2vh 1.6vw;
 }
 
 .tv [data-count="1"] .tables,
@@ -86,55 +122,120 @@ body.tv .page-footer {
 }
 
 .tv .group-table h3 {
-  font-size: 1.1em;
+  font-size: 1.05em;
   margin: 0 0 0.2em;
+}
+
+.tv .standings {
+  font-size: 1.4em;
+}
+
+.tv .standings .name {
+  max-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tv .standings th,
 .tv .standings td {
-  padding: 0.25em 0.4em;
-}
-
-.tv .row-hint {
-  font-size: 0.7em;
+  padding: 0.32em 0.4em;
 }
 
 .tv .match {
-  padding: 0.4em 0;
-}
-
-.tv .match.live {
-  padding: 0.5em 0.6em;
+  padding: 0.45em 0;
 }
 
 .tv .match-meta {
-  font-size: 0.75em;
+  font-size: 0.72em;
 }
 
 .tv .match-teams {
   font-size: 1.05em;
 }
 
-.tv .match.live .match-teams {
-  font-size: 1.5em;
+.tv-side .match .live-badge {
+  display: none;
+}
+
+/* The live match on the TV: the score is the largest thing on the screen, on the
+   scoreboard yellow. */
+.tv-side [data-slot="live"] .match.live {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  padding: 0.7em 0.6em 0.8em;
+  background: var(--live);
+  border-color: var(--live);
+}
+
+.tv-side [data-slot="live"] .match.live .match-meta {
+  order: 2;
+  justify-content: center;
+}
+
+.tv-side [data-slot="live"] .match.live .match-teams {
+  order: 1;
+  width: 100%;
+  font-size: 1.45em;
+  font-family: var(--font-display);
+  font-weight: var(--display-weight);
+  line-height: 1.1;
+}
+
+.tv-side [data-slot="live"] .match.live .match-meta,
+.tv-side [data-slot="live"] .match.live .match-time {
+  color: var(--ink);
+}
+
+.tv-side [data-slot="live"] .match.live .score {
+  font-size: 2.1em;
+  line-height: 1;
+  min-width: 0;
+  background: #ffffff;
+  border-radius: var(--radius);
+  padding: 0.05em 0.2em 0;
 }
 
 .tv .schedule th,
 .tv .schedule td {
-  padding: 0.2em 0.5em;
+  padding: 0.3em 0.5em;
+}
+
+.tv-full .schedule {
+  font-size: 1.2em;
+}
+
+.tv-full .schedule td:last-child {
+  font-family: var(--font-num);
+  font-weight: var(--num-weight);
 }
 
 .tv-columns {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 2vw;
   align-items: start;
 }
 
-.tv .standings {
-  font-size: 1.25em;
-}
+/* A narrow window (a phone opening the TV link): stack and scroll. */
+@media (aspect-ratio < 1) {
+  body.tv {
+    height: auto;
+    overflow: auto;
+    font-size: 15px;
+  }
 
-.tv-side .match .live-badge {
-  display: none;
+  .tv-screen {
+    height: auto;
+  }
+
+  .tv-split .tv-body,
+  .tv-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tv .tables {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

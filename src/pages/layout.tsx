@@ -3,6 +3,8 @@ import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 import { type AppEnv, contentSecurityPolicy } from "../http";
 import { format, isLocale, type Locale, messagesFor, type Messages, uiCatalogJson } from "../i18n";
+import { Lockup } from "./brand";
+import { parseHex, primaryOf } from "./theme";
 
 /**
  * The page layer. Pages are thin server-rendered shells: the Worker renders the frame and puts
@@ -17,16 +19,27 @@ export interface PageContext {
   t: Messages["ui"];
   /** Fills `{slot}`s in a page text. */
   f: (template: string, values?: Record<string, string | number>) => string;
+  /** Club colour as six hex digits, or null for the brand colour (see theme.ts). */
+  primary: string | null;
+  /**
+   * The valid colour preview of this request (`primary=4169e1`), or "". Links inside the site
+   * carry it, so a preview survives navigation.
+   */
+  preview: string;
 }
 
-/** Locale from `?lang=`, German by default. */
+/** Locale from `?lang=`, German by default. Club colour from theme.ts. */
 export function pageContext(c: Context<AppEnv>): PageContext {
   const lang = c.req.query("lang");
   const locale: Locale = isLocale(lang) ? lang : "de";
+  const primary = primaryOf(c.env, (name) => c.req.query(name));
+  const asked = parseHex(c.req.query("primary"));
   return {
     locale,
     t: messagesFor(locale).ui,
     f: (template, values) => format(locale, template, values),
+    primary,
+    preview: asked ? `primary=${asked}` : "",
   };
 }
 
@@ -76,6 +89,7 @@ export function Document(props: DocumentProps) {
         <title>{props.title}</title>
         <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="/css/app.css" />
+        {ctx.primary ? <link rel="stylesheet" href={`/theme.css?p=${ctx.primary}`} /> : null}
         {(props.styles ?? []).map((href) => (
           <link rel="stylesheet" href={href} />
         ))}
@@ -102,6 +116,9 @@ export function Document(props: DocumentProps) {
         {props.children}
         {props.langSwitch && props.path ? (
           <footer class="page-footer">
+            <span class="footer-brand">
+              <Lockup size={20} />
+            </span>
             <a
               href={otherLanguageHref(props.path, ctx.locale)}
               hreflang={ctx.locale === "de" ? "en" : "de"}
