@@ -21,6 +21,7 @@ import { adoptAnswer } from "./adopt-answer.js";
  *   getSnap: () => Snap,
  *   setSnap: (snap: Snap) => void,
  *   reload: () => Promise<void>,
+ *   settle?: (body: Body | null) => Promise<void>,
  *   showReloaded: () => void,
  *   showSaved: () => void,
  *   showConflict: () => void,
@@ -32,6 +33,7 @@ export function createSender({
   getSnap,
   setSnap,
   reload,
+  settle = () => reload(),
   showReloaded,
   showSaved,
   showConflict,
@@ -41,7 +43,8 @@ export function createSender({
    * Runs one command with the current version. Answers the command answer, or null after it showed
    * the problem in plain words. `options.quiet` skips the "saved" notice; `options.reload: false`
    * keeps the view (the caller already shows the change) and takes the new version. When someone
-   * else wrote in between, it loads the state again and draws it (`showReloaded`).
+   * else wrote in between, it loads the state again and draws it (`showReloaded`). `settle` takes
+   * the snapshot an answer carries, and loads the state only when the answer has none.
    * `options.expectedVersion` replaces the current version for a command that undoes an earlier
    * one.
    *
@@ -55,13 +58,14 @@ export function createSender({
     if (res.status === 200 && res.body) {
       const kept = options.reload === false ? adoptAnswer(getSnap(), res.body, sentVersion) : null;
       if (kept) setSnap(kept.snap);
-      if (!kept || kept.reload) await reload();
+      if (!kept) await settle(res.body);
+      else if (kept.reload) await reload();
       if (kept?.reload) showReloaded();
       if (!options.quiet) showSaved();
       return res.body;
     }
     if (res.status === 409 && res.body?.code === "versionConflict") {
-      await reload();
+      await settle(res.body);
       showConflict();
       return null;
     }

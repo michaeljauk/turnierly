@@ -127,6 +127,8 @@ export function connectLive(options) {
     status("connecting");
     const url = new URL(options.wsPath, location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+    // The version the page shows: the room sends the first snapshot only if it is newer.
+    if (version >= 0) url.searchParams.set("since", String(version));
     let ws;
     try {
       ws = new WebSocket(url);

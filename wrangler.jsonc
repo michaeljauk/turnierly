@@ -7,7 +7,9 @@
   // in Workers Logs.
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
   "upload_source_maps": true,
-  "assets": { "directory": "./public" },
+  // `ASSETS` serves the versioned asset paths `/v/<build>/...` (src/assets.ts). The plain paths
+  // stay served as files, without the Worker.
+  "assets": { "directory": "./public", "binding": "ASSETS" },
   "d1_databases": [
     {
       "binding": "DB",

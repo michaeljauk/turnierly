@@ -15,7 +15,7 @@ const JSON_TYPE = "application/json; charset=utf-8";
 
 export const jsonError = (
   c: Context<AppEnv>,
-  status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 500,
+  status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 429 | 500,
   code: ErrorCode,
   message: string,
 ): Response => c.json({ ok: false, code, message }, status);
@@ -65,6 +65,9 @@ export const limitBody: MiddlewareHandler<AppEnv> = bodyLimit({
 });
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/** The speed beacon (src/routes/vitals.ts). */
+export const VITALS_PATH = "/api/v1/vitals";
 
 /** The origins of this deployment: the request's own and the one in PUBLIC_URL. */
 function allowedOrigins(request: Request, publicUrl: string | undefined): string[] {
@@ -117,6 +120,9 @@ export const csrfGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
     return jsonError(c, 403, "crossSite", "cross-site requests are not allowed");
   }
   const type = c.req.header("content-type") ?? "";
+  // `navigator.sendBeacon` sends a string as text/plain. The speed beacon changes no state of a
+  // person or tournament (counts only), so it may come as text, but only from our own pages.
+  if (c.req.path === VITALS_PATH && type.toLowerCase().startsWith("text/plain")) return next();
   if (!type.toLowerCase().startsWith("application/json")) {
     return jsonError(c, 415, "jsonOnly", "send the body as application/json");
   }
@@ -166,6 +172,9 @@ export function upgradeToRoom(
     Upgrade: "websocket",
     "x-turnierwand-role": viewer.role,
   };
+  // The version the page already shows: the room skips the first snapshot while it is current.
+  const since = c.req.query("since");
+  if (since !== undefined && /^\d{1,9}$/.test(since)) headers["x-turnierwand-since"] = since;
   if (viewer.role === "admin") {
     headers["x-turnierwand-session"] = viewer.sessionId;
     headers["x-turnierwand-expires"] = String(viewer.expiresAt);

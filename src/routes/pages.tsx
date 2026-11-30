@@ -5,6 +5,15 @@ import { groupGoverned, inviteNeedsOidc, oidcConfig } from "../auth/oidc";
 import { readSession, recentSignIn, SESSION_COOKIE, type SessionUser } from "../auth/session";
 import { type AppEnv, room } from "../http";
 import {
+  BUDGETS,
+  dayOf,
+  type Metric,
+  pruneSamples,
+  readPercentiles,
+  readTargets,
+  SHOWN_DAYS,
+} from "../vitals";
+import {
   Document,
   formatDate,
   helperLinkEnded,
@@ -48,7 +57,7 @@ function Brand(props: { ctx: PageContext; to: string }) {
 function OrganiserBar(props: { ctx: PageContext; user: SessionUser }) {
   const { ctx, user } = props;
   return (
-    <header class="topbar">
+    <header class="topbar" data-role={user.role}>
       <div class="topbar-inner">
         <Brand ctx={ctx} to="/admin" />
         <span class="topbar-user">{ctx.f(ctx.t.auth.signedInAs, { name: user.displayName })}</span>
@@ -56,6 +65,16 @@ function OrganiserBar(props: { ctx: PageContext; user: SessionUser }) {
           <a class="button ghost" href={href(ctx, "/admin/account")}>
             {ctx.t.account.link}
           </a>
+          {/* The command palette (public/js/palette.js); the button shows that it exists. */}
+          <button
+            type="button"
+            class="button ghost"
+            data-action="palette"
+            aria-keyshortcuts="Control+K Meta+K"
+            aria-haspopup="dialog"
+          >
+            {ctx.t.palette.title}
+          </button>
           <button type="button" class="button ghost" data-action="logout">
             {ctx.t.auth.logout}
           </button>
@@ -84,7 +103,15 @@ pages.get("/", async (c) => {
   const setupOpen = !(await setupIsDone(c.env));
   return renderPage(
     c,
-    <Document ctx={ctx} title="turnierwand" bodyClass="home" langSwitch path={pathOf(c)}>
+    <Document
+      ctx={ctx}
+      title="turnierwand"
+      script="site.js"
+      route="/"
+      bodyClass="home"
+      langSwitch
+      path={pathOf(c)}
+    >
       <header class="home-top">
         <Brand ctx={ctx} to="/" />
       </header>
@@ -118,7 +145,14 @@ pages.get("/setup", async (c) => {
   const open = Boolean(c.env.SETUP_TOKEN) && !(await setupIsDone(c.env));
   return renderPage(
     c,
-    <Document ctx={ctx} title={ctx.t.auth.setupTitle} script="auth.js" langSwitch path={pathOf(c)}>
+    <Document
+      ctx={ctx}
+      title={ctx.t.auth.setupTitle}
+      script="auth.js"
+      route="/setup"
+      langSwitch
+      path={pathOf(c)}
+    >
       <main id="main" class="page narrow auth">
         <div class="auth-panel">
           <Brand ctx={ctx} to="/" />
@@ -170,7 +204,14 @@ pages.get("/login", (c) => {
   const oidcStart = `/auth/oidc/start${startQuery.size > 0 ? `?${startQuery.toString()}` : ""}`;
   return renderPage(
     c,
-    <Document ctx={ctx} title={ctx.t.auth.loginTitle} script="auth.js" langSwitch path={pathOf(c)}>
+    <Document
+      ctx={ctx}
+      title={ctx.t.auth.loginTitle}
+      script="auth.js"
+      route="/login"
+      langSwitch
+      path={pathOf(c)}
+    >
       <main id="main" class="page narrow auth">
         <div class="auth-panel">
           <Brand ctx={ctx} to="/" />
@@ -236,6 +277,7 @@ pages.get("/invite/:token", async (c) => {
       ctx={ctx}
       title={t.inviteTitle}
       {...(state.kind === "valid" ? { script: "auth.js" } : {})}
+      route="/invite/:token"
       langSwitch
       path={pathOf(c)}
     >
@@ -344,7 +386,14 @@ pages.get("/admin/account", async (c) => {
   const recent = recentSignIn(user);
   return renderPage(
     c,
-    <Document ctx={ctx} title={t.title} script="account.js" langSwitch path={pathOf(c)}>
+    <Document
+      ctx={ctx}
+      title={t.title}
+      script="account.js"
+      route="/admin/account"
+      langSwitch
+      path={pathOf(c)}
+    >
       <OrganiserBar ctx={ctx} user={user} />
       <main id="main" class="page narrow">
         <p class="crumbs">
@@ -442,7 +491,14 @@ pages.get("/admin/account/link/:id", async (c) => {
   const t = ctx.t.account;
   return renderPage(
     c,
-    <Document ctx={ctx} title={t.confirmTitle} script="account.js" langSwitch path={pathOf(c)}>
+    <Document
+      ctx={ctx}
+      title={t.confirmTitle}
+      script="account.js"
+      route="/admin/account/link/:id"
+      langSwitch
+      path={pathOf(c)}
+    >
       <OrganiserBar ctx={ctx} user={user} />
       <main id="main" class="page narrow">
         <h1>{t.confirmTitle}</h1>
@@ -491,7 +547,15 @@ pages.get("/admin", async (c) => {
   const t = ctx.t.admin;
   return renderPage(
     c,
-    <Document ctx={ctx} title={t.title} script="admin-list.js" langSwitch path={pathOf(c)}>
+    <Document
+      ctx={ctx}
+      title={t.title}
+      script="admin-list.js"
+      route="/admin"
+      styles={["/css/palette.css"]}
+      langSwitch
+      path={pathOf(c)}
+    >
       <OrganiserBar ctx={ctx} user={user} />
       <main id="main" class="page">
         <h1>{t.title}</h1>
@@ -591,6 +655,126 @@ pages.get("/admin", async (c) => {
             </form>
           </section>
         ) : null}
+        {user.role === "admin" ? (
+          <p class="links">
+            <a href={href(ctx, "/admin/speed")}>{ctx.t.speed.link}</a>
+          </p>
+        ) : null}
+      </main>
+    </Document>,
+  );
+});
+
+/** "180 ms", or "0.05" for the layout shift (stored times 1000). */
+const metricValue = (metric: Metric, value: number): string =>
+  metric === "CLS" ? (value / 1000).toFixed(2) : `${value} ms`;
+
+/** The speed metrics of the pages against the budgets (src/vitals.ts). Admins only. */
+pages.get("/admin/speed", async (c) => {
+  const user = await organiser(c);
+  if (user instanceof Response) return user;
+  const ctx = pageContext(c);
+  if (user.role !== "admin") return notFound(c, ctx);
+  const now = Date.now();
+  const from = dayOf(now - (SHOWN_DAYS - 1) * 86_400_000);
+  const [rows, targets] = await Promise.all([
+    readPercentiles(c.env.DB, from),
+    readTargets(c.env.DB, from),
+    pruneSamples(c.env.DB, now),
+  ]);
+  const t = ctx.t.speed;
+  const metricName = (m: Metric): string => t[`metric${m}`];
+  const verdict = (ok: boolean) => (
+    <span class={`badge ${ok ? "within" : "over"}`}>{ok ? t.withinBudget : t.overBudget}</span>
+  );
+  return renderPage(
+    c,
+    <Document
+      ctx={ctx}
+      title={t.title}
+      script="admin-list.js"
+      route="/admin/speed"
+      styles={["/css/palette.css"]}
+      langSwitch
+      path={pathOf(c)}
+    >
+      <OrganiserBar ctx={ctx} user={user} />
+      <main id="main" class="page">
+        <p class="crumbs">
+          <a href={href(ctx, "/admin")}>{ctx.t.admin.allTournaments}</a>
+        </p>
+        <h1>{t.title}</h1>
+        <p class="hint">{ctx.f(t.intro, { days: SHOWN_DAYS })}</p>
+        {rows.length === 0 ? (
+          <p class="muted">{t.empty}</p>
+        ) : (
+          <div class="table-wrap card">
+            <table class="data" data-slot="speed">
+              <thead>
+                <tr>
+                  <th scope="col">{t.route}</th>
+                  <th scope="col">{t.metric}</th>
+                  <th scope="col">{t.samples}</th>
+                  <th scope="col">p75</th>
+                  <th scope="col">p90</th>
+                  <th scope="col">{t.budget}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => {
+                  const budget = BUDGETS[r.metric];
+                  const ok =
+                    r.p75 <= budget.p75 && (budget.p90 === undefined || r.p90 <= budget.p90);
+                  return (
+                    <tr data-route={r.route} data-metric={r.metric}>
+                      <td class="mono">{r.route}</td>
+                      <td>{metricName(r.metric)}</td>
+                      <td>{r.n}</td>
+                      <td>{`≤ ${metricValue(r.metric, r.p75)}`}</td>
+                      <td>{`≤ ${metricValue(r.metric, r.p90)}`}</td>
+                      <td>
+                        {`p75 ≤ ${metricValue(r.metric, budget.p75)}`}
+                        {budget.p90 === undefined
+                          ? ""
+                          : `, p90 ≤ ${metricValue(r.metric, budget.p90)}`}{" "}
+                        {verdict(ok)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {targets.length === 0 ? null : (
+          <section class="card" aria-labelledby="targets-title">
+            <h2 id="targets-title">{t.targets}</h2>
+            <div class="table-wrap">
+              <table class="data">
+                <thead>
+                  <tr>
+                    <th scope="col">{t.route}</th>
+                    <th scope="col">{t.metric}</th>
+                    <th scope="col">{t.target}</th>
+                    <th scope="col">{t.samples}</th>
+                    <th scope="col">{t.worst}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {targets.map((x) => (
+                    <tr>
+                      <td class="mono">{x.route}</td>
+                      <td>{metricName(x.metric)}</td>
+                      <td class="mono">{x.target}</td>
+                      <td>{x.n}</td>
+                      <td>{metricValue(x.metric, x.worst)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
       </main>
     </Document>,
   );
@@ -629,6 +813,8 @@ pages.get("/admin/t/:slug", async (c) => {
       ctx={ctx}
       title={row.name}
       script="admin.js"
+      route="/admin/t/:slug"
+      styles={["/css/palette.css"]}
       data={{
         "turnierwand-snapshot": snapshot.body,
         "turnierwand-page": JSON.stringify({
@@ -697,6 +883,7 @@ pages.get("/h/:token", async (c) => {
       title={t.title}
       bodyClass="helper"
       script="helper.js"
+      route="/h/:token"
       data={{ "turnierwand-snapshot": snapshot.body }}
       langSwitch
       path={pathOf(c)}
@@ -802,6 +989,7 @@ pages.get("/t/:slug", async (c) => {
       title={row.name}
       bodyClass="plan"
       script="public.js"
+      route="/t/:slug"
       data={{ "turnierwand-snapshot": snapshot.body }}
       langSwitch
       path={pathOf(c)}
@@ -901,6 +1089,7 @@ pages.get("/t/:slug/tv", async (c) => {
       bodyClass={`tv ${full ? "tv-full" : "tv-split"}`}
       styles={["/css/tv.css"]}
       script="tv.js"
+      route="/t/:slug/tv"
       data={{ "turnierwand-snapshot": snapshot.body }}
     >
       <main id="main" class="tv-screen">
@@ -948,6 +1137,7 @@ pages.get("/t/:slug/print", async (c) => {
       bodyClass="print"
       styles={["/css/print.css"]}
       script="print.js"
+      route="/t/:slug/print"
       data={{ "turnierwand-snapshot": snapshot.body }}
     >
       <main id="main" class="print-page">
@@ -997,6 +1187,7 @@ pages.get("/t/:slug/embed", async (c) => {
       title={row.name}
       bodyClass={`embed embed-${view}`}
       script="embed.js"
+      route="/t/:slug/embed"
       data={{
         "turnierwand-snapshot": snapshot.body,
         "turnierwand-page": JSON.stringify({ view, group }),

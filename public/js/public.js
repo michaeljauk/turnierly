@@ -3,7 +3,8 @@
 
 import { dateText, fill, h, readData, showConnection, slot, t } from "./core.js";
 import { emptyText } from "./empty-states.js";
-import { connectLive } from "./live.js";
+import { connectShared } from "./live-pool.js";
+import "./nav.js";
 import {
   groupTables,
   matchList,
@@ -97,7 +98,7 @@ if (new URLSearchParams(location.search).get("lang") === "en") qrUrl.searchParam
 fill(slot("qr"), qrCode(qrUrl.href, 168));
 
 render();
-connectLive({
+connectShared({
   wsPath: `/api/v1/tournaments/${slug}/ws`,
   pollPath: `/api/v1/tournaments/${slug}`,
   goneState: "notPublic",

@@ -1,6 +1,8 @@
 // The tournament list: create a tournament and (admins) create invite links.
 
 import { api, errorText, fill, fmt, formText, h, slot, t, wireLogout, withLang } from "./core.js";
+import { navigate } from "./nav.js";
+import "./palette.js";
 import { EMPTY_SLUG_STATE, slugProblem, typeName, typeSlug } from "./slug.js";
 import { startProblem } from "./start-time.js";
 
@@ -119,7 +121,7 @@ create?.addEventListener("submit", async (event) => {
     if (SLUG_REFUSALS.includes(res.body?.code)) address.reveal();
     return;
   }
-  location.href = withLang(`/admin/t/${slug}?step=settings`);
+  void navigate(withLang(`/admin/t/${slug}?step=settings`));
 });
 
 const invite = document.querySelector('form[data-form="invite"]');

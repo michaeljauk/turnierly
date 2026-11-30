@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { serveVersionedAsset } from "./assets";
 import { ConfigError } from "./auth/session";
 import { type AppEnv, csrfGuard, jsonError, limitBody, securityHeaders } from "./http";
 import { admin } from "./routes/admin";
@@ -8,6 +9,7 @@ import { theme } from "./pages/theme";
 import { oidc } from "./routes/oidc";
 import { pages } from "./routes/pages";
 import { publicApi } from "./routes/public";
+import { vitals } from "./routes/vitals";
 
 export { TournamentRoom } from "./tournament-room";
 
@@ -24,6 +26,8 @@ app.onError((error, c) => {
 });
 
 app.get("/healthz", (c) => c.text("ok"));
+// CSS and JavaScript under the build version, cached for a year (src/assets.ts).
+app.get("/v/*", serveVersionedAsset);
 
 // JSON API, version 1. The pages use the same routes.
 app.route("/api/v1", auth);
@@ -32,6 +36,7 @@ app.route("/api/v1/admin", admin);
 app.route("/api/v1/helper", helper);
 // Browser routes of the optional OIDC sign-in. They answer 404 while OIDC is not set up.
 app.route("/auth/oidc", oidc);
+app.route("/api/v1", vitals);
 // Pages come before the `/h` API alias, so `/h/<token>` is the helper page. `/h/<token>/state`
 // and the other routes stay aliases of `/api/v1/helper/<token>/...`.
 app.route("/", theme);

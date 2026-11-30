@@ -74,9 +74,11 @@ admin.get("/tournaments/:slug/state", async (c) =>
 admin.post("/tournaments/:slug/commands", async (c) => {
   const body = await readJson(c);
   if (body === undefined) return jsonError(c, 400, "badRequest", "the body is not JSON");
+  // `?include=adminSnapshot`: the answer also carries the admin snapshot (one request per action).
   const result = await room(c.env, c.get("tournamentId")).command(
     { kind: "admin", userId: c.get("user").userId },
     body,
+    { adminSnapshot: c.req.query("include") === "adminSnapshot" },
   );
   return roomResponse(result);
 });

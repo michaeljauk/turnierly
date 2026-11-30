@@ -347,7 +347,27 @@ export class TournamentRoom extends DurableObject<Env> {
   }
 
   /** Runs one command. Organisers may run every command, helpers only result commands. */
-  async command(actor: Actor, raw: unknown): Promise<RoomResponse> {
+  /**
+   * Runs one command. With `adminSnapshot` (organiser pages), an answer with a body that is a
+   * JSON object also carries the admin snapshot of the state after the command, so the page
+   * needs no second request to show it: a 200 answer and a `409 versionConflict` alike.
+   */
+  async command(
+    actor: Actor,
+    raw: unknown,
+    options: { adminSnapshot?: boolean } = {},
+  ): Promise<RoomResponse> {
+    const result = await this.runCommand(actor, raw);
+    if (!options.adminSnapshot || actor.kind !== "admin" || !this.doc) return result;
+    if (result.status !== 200 && result.status !== 409) return result;
+    if (!result.body.endsWith("}")) return result;
+    return {
+      ...result,
+      body: `${result.body.slice(0, -1)},"adminSnapshot":${this.adminSnapshotBody()}}`,
+    };
+  }
+
+  private async runCommand(actor: Actor, raw: unknown): Promise<RoomResponse> {
     if (!this.doc) return failure(404, "notFound", "no such tournament");
     const parsed = commandSchema.safeParse(raw);
     if (!parsed.success) return failure(400, "badRequest", z.prettifyError(parsed.error));
@@ -1068,9 +1088,12 @@ export class TournamentRoom extends DurableObject<Env> {
       role === "public"
         ? this.ctx.getWebSockets("public").length
         : this.ctx.getWebSockets("admin").length + this.ctx.getWebSockets("helper").length;
+    // A page that holds the current version in its own HTML (`since`) needs no first snapshot:
+    // the next message comes with the next change.
+    const since = Number(header("x-turnierwand-since") || Number.NaN);
     if (count > limit) {
       server.close(CLOSE.full, "room full, try again later");
-    } else {
+    } else if (since !== this.doc.version) {
       server.send(this.message(role === "admin" ? "admin" : "public"));
     }
     return new Response(null, { status: 101, webSocket: client });

@@ -2856,3 +2856,33 @@ details.new-tournament > summary::-webkit-details-marker {
   text-decoration: underline;
   cursor: pointer;
 }
+/* Page change without reload (public/js/nav.js): a thin bar at the top while the next page loads. */
+html.nav-loading body::after {
+  position: fixed;
+  z-index: 100;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 3px;
+  background: var(--primary);
+  content: "";
+  transform-origin: left;
+  animation: nav-loading 1.2s ease-out infinite;
+}
+
+@keyframes nav-loading {
+  from {
+    transform: scaleX(0.05);
+  }
+
+  to {
+    transform: scaleX(0.9);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.nav-loading body::after {
+    transform: scaleX(0.6);
+    animation: none;
+  }
+}

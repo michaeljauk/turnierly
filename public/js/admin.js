@@ -27,7 +27,11 @@ import { createReload, takeNewerSnapshot } from "./adopt-answer.js";
 import { createSender } from "./command-sender.js";
 import { issueItems } from "./error-text.js";
 import { problemsState } from "./publish-problems.js";
-import { connectLive } from "./live.js";
+import { connectShared } from "./live-pool.js";
+import "./nav.js";
+import { onLeave } from "./page.js";
+import "./palette.js";
+import { markDataReady, markRouteStart } from "./vitals.js";
 import { addTeams, nameTaken, teamLabel } from "./team-list.js";
 import { createRenamer } from "./team-rename.js";
 import { bindTeamRow, showStoredTeam } from "./team-row.js";
@@ -108,12 +112,18 @@ const reload = createReload({
 
 /** Runs one command with the current version; see `createSender`. */
 const send = createSender({
-  post: (command) => api(`${base}/commands`, command),
+  // The answer carries the admin snapshot after the command: one request per action.
+  post: (command) => api(`${base}/commands?include=adminSnapshot`, command),
   getSnap: () => snap,
   setSnap: (next) => {
     snap = next;
   },
   reload,
+  settle: async (body) => {
+    const next = body?.adminSnapshot;
+    if (typeof next?.version !== "number") return reload();
+    snap = takeNewerSnapshot(snap, next).snap;
+  },
   showReloaded: showLiveChange,
   showSaved: () => notice(t.common.saved, "ok"),
   showConflict: () => {
@@ -1788,7 +1798,10 @@ async function loadAudit(more = false) {
     entries: more ? [...audit.entries, ...res.body.entries] : res.body.entries,
     done: res.body.entries.length < 50,
   };
-  if (step === "audit") render();
+  if (step === "audit") {
+    render();
+    markDataReady();
+  }
 }
 
 /** What the activity sentences name: matches, their sides and helper links of the current state. */
@@ -1879,19 +1892,35 @@ for (const link of document.querySelectorAll("[data-step]")) {
   link.addEventListener("click", (event) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey) return;
     event.preventDefault();
+    markRouteStart(event.timeStamp);
     step = link.dataset.step;
     draft = {};
     notice("");
     history.pushState(null, "", link.getAttribute("href"));
     render();
     slot("step").focus?.();
+    // The audit log shows its data once it has loaded (`loadAudit`).
+    if (step !== "audit" || audit.entries.length > 0) markDataReady();
   });
 }
-window.addEventListener("popstate", () => {
+// The audit log loads ahead when the pointer or focus reaches its step (prefetch).
+const auditLink = document.querySelector('[data-step="audit"]');
+const loadAuditAhead = () => {
+  if (audit.entries.length === 0 && !audit.loading) {
+    audit.loading = true;
+    void loadAudit();
+  }
+};
+for (const type of ["pointerenter", "pointerdown", "focus"]) {
+  auditLink?.addEventListener(type, loadAuditAhead, { passive: true });
+}
+const onPopState = () => {
   step = stepFromUrl();
   draft = {};
   render();
-});
+};
+window.addEventListener("popstate", onPopState);
+onLeave(() => window.removeEventListener("popstate", onPopState));
 
 /** Draws a state that arrived from outside, for example another organiser's change. */
 function showLiveChange() {
@@ -1905,7 +1934,7 @@ function showLiveChange() {
 wireLogout();
 slot("step").setAttribute("tabindex", "-1");
 render();
-connectLive({
+connectShared({
   wsPath: `${base}/ws`,
   pollPath: `${base}/state`,
   version: snap.version,
