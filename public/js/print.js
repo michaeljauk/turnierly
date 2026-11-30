@@ -4,7 +4,7 @@
 import { dateText, fill, fmt, h, readData, slot, t } from "./core.js";
 import { groupTables, qrCode, renderHeader, scheduleTable } from "./views.js";
 
-const snapshot = readData("turnierly-snapshot");
+const snapshot = readData("turnierwand-snapshot");
 
 function render() {
   if (!snapshot) return;

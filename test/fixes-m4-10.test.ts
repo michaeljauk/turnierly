@@ -299,7 +299,7 @@ describe("live status after a heartbeat timeout while the new socket hangs (L2)"
       removeEventListener: () => {},
     });
     vi.stubGlobal("window", { addEventListener: () => {}, removeEventListener: () => {} });
-    vi.stubGlobal("location", { href: "https://turnierly.example/t/x", protocol: "https:" });
+    vi.stubGlobal("location", { href: "https://turnierwand.example/t/x", protocol: "https:" });
     vi.stubGlobal("fetch", async () => new Response(null, { status: 304 }));
     FakeSocket.all = [];
   }

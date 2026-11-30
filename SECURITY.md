@@ -1,6 +1,6 @@
 # Security policy
 
-turnierly handles tournament data and organiser accounts. Please report security problems
+turnierwand handles tournament data and organiser accounts. Please report security problems
 privately.
 
 ## Reporting a vulnerability

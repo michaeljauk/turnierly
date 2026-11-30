@@ -148,11 +148,14 @@ export function upgradeToRoom(
   if (viewer.role !== "public" && !sameOriginRequest(c.req.raw, c.env.PUBLIC_URL)) {
     return jsonError(c, 403, "crossSite", "cross-site sockets are not allowed");
   }
-  const headers: Record<string, string> = { Upgrade: "websocket", "x-turnierly-role": viewer.role };
+  const headers: Record<string, string> = {
+    Upgrade: "websocket",
+    "x-turnierwand-role": viewer.role,
+  };
   if (viewer.role === "admin") {
-    headers["x-turnierly-session"] = viewer.sessionId;
-    headers["x-turnierly-expires"] = String(viewer.expiresAt);
+    headers["x-turnierwand-session"] = viewer.sessionId;
+    headers["x-turnierwand-expires"] = String(viewer.expiresAt);
   }
-  if (viewer.role === "helper") headers["x-turnierly-link"] = viewer.linkId;
+  if (viewer.role === "helper") headers["x-turnierwand-link"] = viewer.linkId;
   return room(c.env, tournamentId).fetch("https://room/ws", { headers });
 }

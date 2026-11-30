@@ -3,7 +3,7 @@
 
 import { requestJson } from "./net.js";
 
-const uiData = JSON.parse(document.getElementById("turnierly-ui")?.textContent ?? "{}");
+const uiData = JSON.parse(document.getElementById("turnierwand-ui")?.textContent ?? "{}");
 
 /** "de" or "en". */
 export const locale = uiData.locale ?? "de";

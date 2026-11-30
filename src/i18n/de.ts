@@ -2,7 +2,7 @@ import type { Messages } from "./en";
 
 export const de: Messages = {
   app: {
-    name: "turnierly",
+    name: "turnierwand",
     tagline: "Fußballturniere planen.",
     status: "In früher Entwicklung. Noch nicht einsatzbereit.",
   },

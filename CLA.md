@@ -1,6 +1,6 @@
 # Contributor License Agreement
 
-This agreement covers each contribution you make to turnierly. A contribution is any code, text
+This agreement covers each contribution you make to turnierwand. A contribution is any code, text
 or other material that you submit to the project, for example in a pull request.
 
 The "Maintainer" is the person or legal entity named in the line **Licensor** at the end of this

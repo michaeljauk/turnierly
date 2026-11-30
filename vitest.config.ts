@@ -22,7 +22,7 @@ export default defineConfig(async () => {
             // Test-only values. Real deployments set these as secrets.
             SESSION_SECRET: "test-session-secret-with-at-least-32-chars",
             SETUP_TOKEN: "test-setup-token",
-            PUBLIC_URL: "https://turnierly.example",
+            PUBLIC_URL: "https://turnierwand.example",
           },
         },
       }),

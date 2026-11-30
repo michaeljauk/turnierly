@@ -13,7 +13,7 @@ describe("app", () => {
     const res = await app.request("/", {}, env);
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain("<h1>turnierly</h1>");
+    expect(html).toContain("<h1>turnierwand</h1>");
     expect(html).toContain('lang="de"');
     expect(html).not.toContain("prefers-color-scheme");
   });

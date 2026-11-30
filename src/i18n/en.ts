@@ -14,7 +14,7 @@ const ordinal = (n: number): string => {
 
 export const en = {
   app: {
-    name: "turnierly",
+    name: "turnierwand",
     tagline: "Plan football tournaments.",
     status: "Early development. Not ready for use.",
   },

@@ -1,4 +1,4 @@
-/* turnierly: light mode only. Tokens on :root, no dark variants. */
+/* turnierwand: light mode only. Tokens on :root, no dark variants. */
 :root {
   color-scheme: light;
   --bg: #f6f7f4;

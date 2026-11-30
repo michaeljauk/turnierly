@@ -6,7 +6,7 @@ tournaments cannot be embedded.
 ## Address
 
 ```
-https://<your turnierly>/t/<slug>/embed?view=<view>&group=<group id>&lang=en
+https://<your turnierwand>/t/<slug>/embed?view=<view>&group=<group id>&lang=en
 ```
 
 | Parameter | Values                            | Default    |
@@ -31,21 +31,21 @@ Group ids are in the public JSON at `/api/v1/tournaments/<slug>` (`groups[].id`)
   height="420"
   loading="lazy"
   style="border: 0"
-  data-turnierly
+  data-turnierwand
 ></iframe>
 <script>
   // Optional: the widget reports its height, so the iframe needs no scroll bar.
   window.addEventListener("message", (event) => {
     if (event.origin !== "https://turniere.example.org") return;
-    if (event.data?.type !== "turnierly:height") return;
-    for (const frame of document.querySelectorAll("iframe[data-turnierly]")) {
+    if (event.data?.type !== "turnierwand:height") return;
+    for (const frame of document.querySelectorAll("iframe[data-turnierwand]")) {
       if (frame.contentWindow === event.source) frame.height = String(event.data.height);
     }
   });
 </script>
 ```
 
-Replace `https://turniere.example.org` with the address of your turnierly.
+Replace `https://turniere.example.org` with the address of your turnierwand.
 
 ## Headers
 

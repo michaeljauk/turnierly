@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for your interest in turnierly. Bug reports, fixes, docs and translations are welcome.
+Thanks for your interest in turnierwand. Bug reports, fixes, docs and translations are welcome.
 
 ## Before you start
 
@@ -10,7 +10,7 @@ Thanks for your interest in turnierly. Bug reports, fixes, docs and translations
 
 ## Your first pull request
 
-turnierly is licensed under the [AGPL-3.0](LICENSE). Before we can merge your first pull request,
+turnierwand is licensed under the [AGPL-3.0](LICENSE). Before we can merge your first pull request,
 you must sign the [Contributor License Agreement](CLA.md). The CLA bot comments on your pull
 request with a link. You sign once through that link, and the bot remembers it for later
 pull requests. The CLA lets the maintainer distribute your change under the AGPL-3.0 and, if needed,

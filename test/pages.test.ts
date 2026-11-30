@@ -25,7 +25,7 @@ function call(
 
 /** The snapshot JSON a page carries for its browser module. */
 function embeddedSnapshot(html: string): PublicSnapshot {
-  const match = /<script type="application\/json" id="turnierly-snapshot">(.*?)<\/script>/s.exec(
+  const match = /<script type="application\/json" id="turnierwand-snapshot">(.*?)<\/script>/s.exec(
     html,
   );
   if (!match?.[1]) throw new Error("no snapshot in the page");

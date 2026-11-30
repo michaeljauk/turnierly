@@ -44,8 +44,8 @@ import {
 
 const token = location.pathname.split("/")[2];
 const commandPath = `/api/v1/helper/${token}/commands`;
-const queueKey = `turnierly-queue-${token.slice(0, 8)}`;
-let snapshot = readData("turnierly-snapshot");
+const queueKey = `turnierwand-queue-${token.slice(0, 8)}`;
+let snapshot = readData("turnierwand-snapshot");
 let sending = false;
 let retryTimer = 0;
 /** Failed tries in a row, for the backoff. */
@@ -125,15 +125,15 @@ function stored(key, empty = () => ({})) {
  * phone. Every read sorts the lists (`sortedEntriesStore`): an older page stored them in arrival
  * order.
  */
-const ownEntries = sortedEntriesStore(stored(`turnierly-entries-${token.slice(0, 8)}`));
+const ownEntries = sortedEntriesStore(stored(`turnierwand-entries-${token.slice(0, 8)}`));
 /** Client ids of discarded entries per match: later entries name them in `after`. */
-const discardedEntries = stored(`turnierly-discarded-${token.slice(0, 8)}`);
+const discardedEntries = stored(`turnierwand-discarded-${token.slice(0, 8)}`);
 /**
  * The "not sent" list (`noteNotSent` in policy.js): entries that left the queue unsent because
  * they rested on a discarded or refused entry. It stays until the helper closes it, and every
  * tab of the phone shows it.
  */
-const notSentEntries = stored(`turnierly-not-sent-${token.slice(0, 8)}`, () => []);
+const notSentEntries = stored(`turnierwand-not-sent-${token.slice(0, 8)}`, () => []);
 
 /**
  * The queue state of policy.js (`QueueState`), as stored now. Every action loads it right before
@@ -162,7 +162,7 @@ function saveState(before, after) {
 }
 // An earlier version kept client ids by version here; nothing reads them any more.
 try {
-  localStorage.removeItem(`turnierly-entry-ids-${token.slice(0, 8)}`);
+  localStorage.removeItem(`turnierwand-entry-ids-${token.slice(0, 8)}`);
 } catch {
   // No storage: nothing to remove.
 }
