@@ -92,15 +92,16 @@ Organisers sign in with passkeys. If your club already has an identity provider 
 ID, Google Workspace, Keycloak or another OpenID Connect provider), organisers can also sign in
 with that account. Without the settings below, turnierwand offers passkeys only.
 
-| Setting                | Kind     | Content                                                            |
-| ---------------------- | -------- | ------------------------------------------------------------------ |
-| `OIDC_ISSUER`          | variable | Issuer URL, https, without `/.well-known/openid-configuration`     |
-| `OIDC_CLIENT_ID`       | variable | Client id of the app registration                                  |
-| `OIDC_CLIENT_SECRET`   | secret   | Client secret of the app registration                              |
-| `OIDC_LABEL`           | variable | Optional. Button text, default "Mit Organisation anmelden"         |
-| `OIDC_ALLOWED_DOMAINS` | variable | Optional. Comma-separated email domains, for example `example.org` |
-| `OIDC_EXTRA_SCOPES`    | variable | Optional. Scopes in addition to `openid profile email`             |
-| `OIDC_PROMPT`          | variable | Optional. `prompt` for fresh sign-ins, default `select_account`    |
+| Setting                | Kind     | Content                                                                      |
+| ---------------------- | -------- | ---------------------------------------------------------------------------- |
+| `OIDC_ISSUER`          | variable | Issuer URL, https, without `/.well-known/openid-configuration`               |
+| `OIDC_CLIENT_ID`       | variable | Client id of the app registration                                            |
+| `OIDC_CLIENT_SECRET`   | secret   | Client secret of the app registration                                        |
+| `OIDC_LABEL`           | variable | Optional. Button text, default "Mit Organisation anmelden"                   |
+| `OIDC_ALLOWED_DOMAINS` | variable | Optional. Comma-separated email domains, for example `example.org`           |
+| `OIDC_ALLOWED_GROUPS`  | variable | Optional. Comma-separated group ids; a sign-in needs one of them in `groups` |
+| `OIDC_EXTRA_SCOPES`    | variable | Optional. Scopes in addition to `openid profile email`                       |
+| `OIDC_PROMPT`          | variable | Optional. `prompt` for fresh sign-ins, default `select_account`              |
 
 The feature is on when the first three are set. Set them in the dashboard like `PUBLIC_URL`, and
 the secret with `pnpm exec wrangler secret put OIDC_CLIENT_SECRET -c wrangler.local.jsonc`.
@@ -128,6 +129,9 @@ How accounts get access:
   this sign-in and in the last 5 minutes. The provider also gets `prompt` from `OIDC_PROMPT`
   (default `select_account`; allowed: `login`, `consent`, `select_account`; Google does not
   accept `login`). A provider that sends no `auth_time` cannot be used for invites and links.
+  If invites, links or "sign in again" end in `notFresh` although the user signed in, the
+  provider ignores `max_age=0`: set `OIDC_PROMPT` to `login select_account` (not for Google,
+  which refuses `login`).
 - turnierwand recognises an account by issuer and subject (`iss` and `sub`), never by its email
   address. A user keeps at least one sign-in method that works now: a passkey or an account of
   the configured issuer.
@@ -142,6 +146,11 @@ How accounts get access:
   consumer provider, anyone can create an account with a verified address of your domain.
   Restrict access at the provider, for example with "Assignment required" in Entra ID, and keep
   invites as the way in.
+- With `OIDC_ALLOWED_GROUPS`, every sign-in, invite and link needs a `groups` claim in the ID
+  token that names one of the groups. Use it when the provider cannot restrict the app to a
+  group itself (in Entra ID, "Assignment required" with a group needs Entra ID P1 or P2). A
+  missing `groups` claim is refused. The check runs at sign-in: removing a person from the group
+  ends their access at their next sign-in, not their running session (at most 12 hours).
 
 Recovery: if an organiser cannot sign in any more (lost passkey, provider changed or switched
 off), an admin sends a new invite. The new user replaces the old one; tournaments belong to the
@@ -153,6 +162,11 @@ Microsoft Entra ID: use the tenant-specific issuer
 `organizations` and `consumers` are refused. turnierwand checks that the `tid` claim names your
 tenant. Add the optional ID token claim `auth_time` in the app registration (Token
 configuration), else invites and links fail. For `OIDC_ALLOWED_DOMAINS`, add `upn` as well.
+For `OIDC_ALLOWED_GROUPS`, set "Groups claim" to security groups in Token configuration (the
+manifest setting `groupMembershipClaims: SecurityGroup`); the token then carries group object
+ids. An account in more than 200 groups gets no `groups` claim (group overage, the token names
+`_claim_names.groups` instead); turnierwand refuses it with its own message. A small club stays
+far below that limit; otherwise emit only the groups assigned to the application.
 The subject is different for each app registration: if you replace the registration, organisers
 link their accounts again. Client secrets expire; note the date and keep one admin with a passkey.
 

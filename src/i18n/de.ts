@@ -130,6 +130,9 @@ export const de: Messages = {
       failed: "Die Anmeldung hat nicht geklappt. Versuche es noch einmal.",
       notFresh:
         "Deine Organisation hat keine neue Anmeldung bestätigt. Starte neu und gib dein Passwort ein, wenn danach gefragt wird.",
+      notInGroup: "Kein Zugriff: dein Konto ist nicht in der Organisatoren-Gruppe.",
+      groupOverage:
+        "Kein Zugriff: dein Konto ist in so vielen Gruppen, dass deine Organisation die Gruppen nicht mitschickt (Gruppen-Überlauf). Bitte den Admin, das Konto aus nicht benötigten Gruppen zu nehmen.",
     },
     admin: {
       title: "Turniere",

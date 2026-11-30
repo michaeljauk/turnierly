@@ -918,6 +918,17 @@ thead th.visually-hidden-text {
   font-size: 0.9rem;
 }
 
+/* Account and logout stay together; on a narrow screen they wrap as one group. */
+.topbar-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.topbar-actions .button {
+  white-space: nowrap;
+}
+
 .status-line {
   display: flex;
   flex-wrap: wrap;
@@ -2414,8 +2425,10 @@ body.embed {
     padding-top: 16px;
   }
 
+  /* The organiser bar wraps instead of pushing the buttons off a narrow screen. */
   .topbar-inner {
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 8px 12px;
   }
 
   .topbar-user {
@@ -2426,8 +2439,12 @@ body.embed {
     margin-left: auto;
   }
 
-  /* Account and logout sit together at the right end. */
-  .topbar-inner .button + .button {
+  /* The actions sit at the right end, also on a second line. */
+  .topbar-actions {
+    margin-left: auto;
+  }
+
+  .topbar-actions .button {
     margin-left: 0;
   }
 

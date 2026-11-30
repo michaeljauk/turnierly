@@ -27,6 +27,12 @@ interface TurnierwandSecrets {
    * verified `email` claim or (Entra ID) an `upn` claim in one of these domains.
    */
   OIDC_ALLOWED_DOMAINS?: string;
+  /**
+   * Comma-separated group ids, e.g. the object ids of Entra ID security groups. When set, every
+   * sign-in, invite and link needs a `groups` claim in the ID token that names one of them.
+   * Checked at sign-in only: running sessions stay until they end.
+   */
+  OIDC_ALLOWED_GROUPS?: string;
   /** Scopes in addition to "openid profile email", separated by spaces or commas. */
   OIDC_EXTRA_SCOPES?: string;
   /**

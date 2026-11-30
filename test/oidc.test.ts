@@ -1156,3 +1156,80 @@ describe("safeNextPath in the browser", () => {
     expect(safeNextPath("/authors", ORIGIN)).toBe("/authors");
   });
 });
+
+describe("OIDC allowed groups", () => {
+  const GROUP_A = "0f0e0d0c-0b0a-4000-8000-0000000000a1";
+  const GROUP_B = "0f0e0d0c-0b0a-4000-8000-0000000000a2";
+  beforeEach(() =>
+    useProvider(ISSUER, { OIDC_ALLOWED_GROUPS: `${GROUP_A}, ${GROUP_B.toUpperCase()}` }),
+  );
+
+  it("signs in an account in one of the groups", async () => {
+    await linkedUser(ISSUER, "subject-group-in");
+    const flow = await signInFlow("", { sub: "subject-group-in", groups: ["other", GROUP_B] });
+    expect(flow.callback.status).toBe(302);
+    expect(flow.cookies[SESSION_COOKIE]).toBeTruthy();
+  });
+
+  it("refuses an account outside the groups or without a groups claim", async () => {
+    await linkedUser(ISSUER, "subject-group-out");
+    const outside = await signInFlow("", { sub: "subject-group-out", groups: ["other"] });
+    expect(outside.callback.status).toBe(403);
+    expect(await failure(outside.callback)).toEqual({ code: "notInGroup", reason: "group" });
+    expect(outside.cookies[SESSION_COOKIE]).toBeUndefined();
+    const missing = await signInFlow("", { sub: "subject-group-out" });
+    expect(await failure(missing.callback)).toEqual({
+      code: "notInGroup",
+      reason: "no groups claim",
+    });
+  });
+
+  it("names the group overage as the cause", async () => {
+    await linkedUser(ISSUER, "subject-overage");
+    const named = await signInFlow("", {
+      sub: "subject-overage",
+      _claim_names: { groups: "src1" },
+      _claim_sources: { src1: { endpoint: "https://graph.example.org/x" } },
+    });
+    expect(await failure(named.callback)).toEqual({
+      code: "groupOverage",
+      reason: "group overage",
+    });
+    const flagged = await signInFlow("", { sub: "subject-overage", hasgroups: true });
+    expect(await failure(flagged.callback)).toEqual({
+      code: "groupOverage",
+      reason: "group overage",
+    });
+  });
+
+  it("checks the groups for invites and links too", async () => {
+    const { token } = await createInviteToken("organiser");
+    const users = await count("SELECT COUNT(*) AS n FROM users");
+    const invite = await signInFlow(`?invite=${token}`, {
+      sub: "subject-group-invite",
+      groups: ["other"],
+    });
+    expect(await failure(invite.callback)).toEqual({ code: "notInGroup", reason: "group" });
+    expect(await count("SELECT COUNT(*) AS n FROM users")).toBe(users);
+
+    const { cookie, userId } = await signInAs("organiser");
+    const link = await signInFlow("?link=1", { sub: "subject-group-link" }, sessionOf(cookie));
+    expect(await failure(link.callback)).toEqual({
+      code: "notInGroup",
+      reason: "no groups claim",
+    });
+    expect(
+      await count("SELECT COUNT(*) AS n FROM oidc_pending_links WHERE user_id = ?", userId),
+    ).toBe(0);
+  });
+
+  it("checks nothing while OIDC_ALLOWED_GROUPS is unset", async () => {
+    vi.restoreAllMocks();
+    await useProvider();
+    await linkedUser(ISSUER, "subject-group-off");
+    const flow = await signInFlow("", { sub: "subject-group-off", groups: ["other"] });
+    expect(flow.callback.status).toBe(302);
+    const overage = await signInFlow("", { sub: "subject-group-off", hasgroups: true });
+    expect(overage.callback.status).toBe(302);
+  });
+});

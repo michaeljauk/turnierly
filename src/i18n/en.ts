@@ -142,6 +142,9 @@ export const en = {
       failed: "The sign-in did not work. Try again.",
       notFresh:
         "Your organisation did not confirm a fresh sign-in. Start again and enter your password when asked.",
+      notInGroup: "No access: your account is not in the organisers group.",
+      groupOverage:
+        "No access: your account is in so many groups that your organisation does not send them (group overage). Ask the admin to remove the account from groups it does not need.",
     },
     admin: {
       title: "Tournaments",

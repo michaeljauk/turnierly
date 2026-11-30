@@ -19,7 +19,7 @@ export const CLOCK_SKEW_SECONDS = 60;
 const CACHE_TTL_MS = 60 * 60 * 1000;
 /** Signing keys stay cached for a shorter time, so a key the provider withdrew stops working soon. */
 const JWKS_TTL_MS = 10 * 60 * 1000;
-/** `prompt` values a provider may get for invite and link flows (OIDC_PROMPT). */
+/** `prompt` values a provider may get for fresh flows: invite, link and reauth (OIDC_PROMPT). */
 const PROMPTS = new Set(["login", "consent", "select_account"]);
 const DEFAULT_PROMPT = "select_account";
 /** A provider that does not answer in this time counts as unavailable. */
@@ -50,7 +50,9 @@ export type OidcErrorCode =
   | "linkSignedOut"
   | "crossSite"
   | "failed"
-  | "notFresh";
+  | "notFresh"
+  | "notInGroup"
+  | "groupOverage";
 
 export class OidcError extends Error {
   constructor(
@@ -70,16 +72,21 @@ export interface OidcConfig {
   label: string | null;
   /** Lowercase email domains from OIDC_ALLOWED_DOMAINS. Empty: every account of the issuer. */
   allowedDomains: string[];
+  /** Lowercase group ids from OIDC_ALLOWED_GROUPS. Empty: no group check. */
+  allowedGroups: string[];
   scopes: string[];
   /** Entra ID tenant from the issuer, or null for other providers. */
   tenantId: string | null;
   /** True for Google: with allowed domains, the `hd` claim must name one of them. */
   google: boolean;
-  /** `prompt` for invite and link flows, so the user picks the account on purpose. */
+  /** `prompt` for invite, link and reauth flows, so the user picks the account on purpose. */
   prompt: string;
 }
 
-/** OIDC_PROMPT as a space-separated list of known values, else the default. */
+/**
+ * OIDC_PROMPT as a space-separated list of known values, else the default. Sent with invite,
+ * link and reauth ("sign in again") flows.
+ */
 function promptOf(value: string | undefined): string {
   const values = list(value, /[\s,]+/);
   if (values.length === 0 || !values.every((v) => PROMPTS.has(v))) return DEFAULT_PROMPT;
@@ -131,6 +138,7 @@ export function oidcConfig(env: Env): OidcConfig | null {
     allowedDomains: list(env.OIDC_ALLOWED_DOMAINS, /,/).map((d) =>
       d.toLowerCase().replace(/^@/, ""),
     ),
+    allowedGroups: list(env.OIDC_ALLOWED_GROUPS, /,/).map((g) => g.toLowerCase()),
     scopes: [...new Set([...BASE_SCOPES, ...extra])],
     tenantId: tenant,
     google: url.hostname === "accounts.google.com",
@@ -269,8 +277,8 @@ export async function startFlow(
     env.DB.prepare(
       `INSERT INTO oidc_states
          (id, nonce, code_verifier, purpose, invite_hash, user_id, session_id, next_path, fresh,
-          locale, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          locale, started_at, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
       state,
       nonce,
@@ -282,6 +290,7 @@ export async function startFlow(
       input.nextPath ?? null,
       input.fresh ? 1 : 0,
       input.locale,
+      now,
       now + STATE_TTL_SECONDS,
     ),
   ]);
@@ -313,7 +322,7 @@ export interface StateRow {
   user_id: string | null;
   session_id: string | null;
   fresh: number;
-  expires_at: number;
+  started_at: number;
   next_path: string | null;
   locale: string;
 }
@@ -323,7 +332,7 @@ export async function consumeState(env: Env, state: string): Promise<StateRow | 
   return env.DB.prepare(
     `DELETE FROM oidc_states WHERE id = ? AND expires_at > ?
      RETURNING nonce, code_verifier, purpose, invite_hash, user_id, session_id, next_path, fresh,
-       locale, expires_at`,
+       locale, started_at`,
   )
     .bind(state, Math.floor(Date.now() / 1000))
     .first<StateRow>();
@@ -403,6 +412,11 @@ export interface IdTokenClaims {
   auth_time?: number;
   /** Google Workspace domain of the account. */
   hd?: string;
+  /** Group ids of the account (Entra ID: groupMembershipClaims). */
+  groups?: unknown;
+  /** Entra ID group overage: the groups are not in the token. */
+  _claim_names?: unknown;
+  hasgroups?: unknown;
   name?: string;
   given_name?: string;
   family_name?: string;
@@ -584,6 +598,30 @@ export function checkDomain(config: OidcConfig, claims: IdTokenClaims): void {
   }
 }
 
+/**
+ * Refuses a token whose `groups` claim names none of OIDC_ALLOWED_GROUPS. With too many groups,
+ * Entra ID leaves `groups` out and sends `_claim_names.groups` (or `hasgroups`) instead; that is
+ * refused with its own code, because only a smaller group set fixes it.
+ */
+export function checkGroups(config: OidcConfig, claims: IdTokenClaims): void {
+  if (config.allowedGroups.length === 0) return;
+  const names = claims._claim_names;
+  const overage =
+    claims.hasgroups === true ||
+    claims.hasgroups === "true" ||
+    (typeof names === "object" && names !== null && "groups" in names);
+  if (overage && !Array.isArray(claims.groups)) {
+    throw new OidcError("groupOverage", "group overage");
+  }
+  if (!Array.isArray(claims.groups)) throw new OidcError("notInGroup", "no groups claim");
+  const groups = claims.groups
+    .filter((g): g is string => typeof g === "string")
+    .map((g) => g.toLowerCase());
+  if (!config.allowedGroups.some((g) => groups.includes(g))) {
+    throw new OidcError("notInGroup", "group");
+  }
+}
+
 /** A display name from the token, at most 80 characters. */
 export function displayNameOf(claims: IdTokenClaims): string {
   const joined = [claims.given_name, claims.family_name]
@@ -602,9 +640,8 @@ export function accountLabelOf(config: OidcConfig, claims: IdTokenClaims): strin
   return label ? label.slice(0, 200) : null;
 }
 
-/** Unix seconds at which a flow started, from its state row. */
-export const flowStart = (row: Pick<StateRow, "expires_at">): number =>
-  row.expires_at - STATE_TTL_SECONDS;
+/** Unix seconds at which a flow started, as its state row stored it. */
+export const flowStart = (row: Pick<StateRow, "started_at">): number => row.started_at;
 
 /**
  * The token's `auth_time` if it proves an authentication during this flow (not before

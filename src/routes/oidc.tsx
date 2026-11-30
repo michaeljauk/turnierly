@@ -4,6 +4,7 @@ import { randomId, randomToken, sameSecret, sha256Hex } from "../auth/crypto";
 import {
   accountLabelOf,
   checkDomain,
+  checkGroups,
   consumeState,
   displayNameOf,
   exchangeCode,
@@ -222,6 +223,8 @@ oidc.get("/callback", async (c) => {
     const idToken = await exchangeCode(config, code, row.code_verifier, redirectUri(c));
     const claims = await verifyIdToken(config, idToken, row.nonce);
     checkDomain(config, claims);
+    // Group membership is checked at every sign-in, invite and link; sessions keep running.
+    checkGroups(config, claims);
     // A fresh `auth_time` makes the new session recent; without it the session is not.
     // The proof must come from this flow: an `auth_time` from before the start is a provider
     // session the browser already held.

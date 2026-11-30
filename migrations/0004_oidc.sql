@@ -32,6 +32,8 @@ CREATE TABLE oidc_states (
   -- 1 when the callback must see a fresh authentication (auth_time): invite, link, reauth.
   fresh INTEGER NOT NULL DEFAULT 0,
   locale TEXT NOT NULL DEFAULT 'de',
+  -- Unix seconds of the start: an auth_time from before it is no fresh authentication.
+  started_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL
 );
 
