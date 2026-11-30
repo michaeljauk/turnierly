@@ -6,7 +6,10 @@
  * on top. Components below read tokens only.
  *
  *   a "Anzeigetafel"  hall scoreboard: condensed sport type, signal yellow for live, dense.
- *   b "Pinnwand"      the plan sheet on the wall: hyperlegible type, grid paper, calm (default).
+ *   b "Pinnwand"      the plan sheet on the wall: hyperlegible type, pinned sheets, calm (default).
+ *
+ * The page ground is white or near white in every direction: sections are set apart by space,
+ * type and thin full borders, not by grey fills.
  *   c "Flutlicht"     TV broadcast: wide heavy type, slanted score bug, high contrast.
  */
 
@@ -129,12 +132,10 @@
   color-scheme: light;
 
   /* Surfaces and ink. Secondary text reaches 4.5:1 on --paper and --surface. */
-  --paper: #eceee9;
-  --paper-pattern:
-    linear-gradient(#e1e4dc 1px, transparent 1px) 0 0 / 24px 24px,
-    linear-gradient(90deg, #e1e4dc 1px, transparent 1px) 0 0 / 24px 24px;
+  --paper: #fdfdfb;
+  --paper-pattern: none;
   --surface: #ffffff;
-  --surface-2: #f5f6f3;
+  --surface-2: #f7f8f5;
   --ink: #1d2730;
   --ink-2: #545f69;
   --line: #dfe2db;
@@ -182,7 +183,7 @@
   --pad: 20px;
   --gap: 16px;
   --row-y: 9px;
-  --shadow: 0 1px 0 rgb(29 39 48 / 6%), 0 1px 3px rgb(29 39 48 / 6%);
+  --shadow: none;
   --page-width: 1240px;
   --gutter: 16px;
   --score-xl: clamp(2.6rem, 2rem + 4vw, 4.2rem);
@@ -192,10 +193,10 @@
 /* ---------------------------------------------------------------- tokens: a "Anzeigetafel" */
 
 :root[data-direction="a"] {
-  --paper: #e8ebf0;
+  --paper: #fcfcfd;
   --paper-pattern: none;
   --surface: #ffffff;
-  --surface-2: #f2f4f7;
+  --surface-2: #f6f7f9;
   --ink: #121a2c;
   --ink-2: #4a5468;
   --line: #d3d8e0;
@@ -232,17 +233,17 @@
   --pad: 16px;
   --gap: 12px;
   --row-y: 6px;
-  --shadow: 0 1px 0 rgb(18 26 44 / 12%);
+  --shadow: none;
   --score-xl: clamp(3.4rem, 2.4rem + 5vw, 5.6rem);
 }
 
 /* ---------------------------------------------------------------- tokens: c "Flutlicht" */
 
 :root[data-direction="c"] {
-  --paper: #f3f4f6;
+  --paper: #ffffff;
   --paper-pattern: none;
   --surface: #ffffff;
-  --surface-2: #eceef2;
+  --surface-2: #f5f6f8;
   --ink: #0b0e14;
   --ink-2: #3b4250;
   --line: #d9dce2;
@@ -282,7 +283,7 @@
   --pad: 18px;
   --gap: 14px;
   --row-y: 8px;
-  --shadow: 0 1px 2px rgb(11 14 20 / 10%);
+  --shadow: none;
   --score-xl: clamp(3rem, 2.2rem + 4.4vw, 5rem);
 }
 
@@ -1202,7 +1203,7 @@ tr.sortable {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   padding: 12px;
-  background: var(--surface-2);
+  background: var(--surface);
   min-height: 120px;
 }
 
@@ -1733,7 +1734,7 @@ tr.sortable {
   border-color: var(--live-line);
 }
 
-/* b: a pinned sheet: white paper on the grid, a pin at the top, the live colour only in the
+/* b: a pinned sheet: white paper, a pin at the top, the live colour only in the
    badge. */
 :root:not([data-direction="a"], [data-direction="c"]) .block-live .match.live,
 :root:not([data-direction="a"], [data-direction="c"]) .tv-side [data-slot="live"] .match.live {
@@ -1761,11 +1762,6 @@ tr.sortable {
   box-shadow:
     0 0 0 3px var(--surface),
     0 2px 4px rgb(29 39 48 / 30%);
-}
-
-:root:not([data-direction="a"], [data-direction="c"]) .block-live {
-  background: var(--paper);
-  background-image: var(--paper-pattern);
 }
 
 :root:not([data-direction="a"], [data-direction="c"]) .block-live .match.live .score {
@@ -1865,7 +1861,8 @@ tr.sortable {
 }
 
 :root[data-direction="c"] .standings td.pts {
-  background: var(--surface-2);
+  color: var(--ink);
+  font-stretch: 112%;
 }
 
 .empty {
@@ -2024,7 +2021,7 @@ tr.sortable {
 .helper-card.done {
   padding: 10px 14px;
   box-shadow: none;
-  background: var(--surface-2);
+  background: var(--surface);
 }
 
 .card-head {
