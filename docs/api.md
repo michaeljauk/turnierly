@@ -192,9 +192,9 @@ browser: the cookie must match `state`. It exchanges the code, checks the ID tok
 ES256, `iss`, `aud`, `exp`, `iat`, `nonce`, and `tid` for Entra ID) and ends in the same session
 as a passkey login. A failed sign-in shows a page with a short code for the administrator.
 For `link=1`, the session must come from a sign-in in the last 10 minutes; otherwise `start`
-redirects to `/login?reauth=1`. Invites, links and `reauth=1` send `prompt=login` and
-`max_age=0` and need an `auth_time` from the last 5 minutes in the ID token (`notFresh`
-otherwise). `start` with `invite` or `link` needs `Sec-Fetch-Site:
+redirects to `/login?reauth=1`. Invites, links and `reauth=1` send `max_age=0` (and `prompt`
+from `OIDC_PROMPT`) and need an `auth_time` after the start of the sign-in and in the last 5
+minutes (`notFresh` otherwise). `start` with `invite` or `link` needs `Sec-Fetch-Site:
 same-origin` (or a matching `Origin`). The callback of a link stores the account as pending (5
 minutes, bound to the session) and redirects to `/admin/account/link/<id>`, where the user
 confirms it.

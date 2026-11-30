@@ -18,3 +18,4 @@ CREATE TABLE account_challenges (
 );
 
 CREATE INDEX account_challenges_expires_at ON account_challenges (expires_at);
+CREATE INDEX account_challenges_session_id ON account_challenges (session_id);

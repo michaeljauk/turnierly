@@ -7,6 +7,7 @@ import {
   consumeState,
   displayNameOf,
   exchangeCode,
+  flowStart,
   freshAuthTime,
   type IdTokenClaims,
   oidcConfig,
@@ -221,8 +222,12 @@ oidc.get("/callback", async (c) => {
     const claims = await verifyIdToken(config, idToken, row.nonce);
     checkDomain(config, claims);
     // A fresh `auth_time` makes the new session recent; without it the session is not.
-    const authAt = freshAuthTime(claims);
-    if (row.fresh === 1 && authAt === null) throw new OidcError("notFresh", "auth_time");
+    // The proof must come from this flow: an `auth_time` from before the start is a provider
+    // session the browser already held.
+    const authAt = freshAuthTime(claims, flowStart(row));
+    // Invites and links are always fresh flows, whatever the stored flag says.
+    const needsFresh = row.purpose !== "login" || row.fresh !== 0;
+    if (needsFresh && authAt === null) throw new OidcError("notFresh", "auth_time");
     const verified: Verified = { claims, authAt, label: accountLabelOf(config, claims) };
     if (row.purpose === "login") return await finishLogin(c, verified, row.next_path, ctx.locale);
     if (row.purpose === "invite") {

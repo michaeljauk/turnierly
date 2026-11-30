@@ -295,10 +295,11 @@ export async function startFlow(
   url.searchParams.set("code_challenge", await codeChallenge(verifier));
   url.searchParams.set("code_challenge_method", "S256");
   // An invite, a link and a reauth need a real authentication now, not the provider session the
-  // browser holds: the provider asks for the credentials again (`prompt=login`, `max_age=0`) and
-  // lets the user pick the account (OIDC_PROMPT). The callback checks `auth_time`.
+  // browser holds. `max_age=0` asks the provider to authenticate again and makes `auth_time`
+  // required (OIDC Core 3.1.2.1); the callback enforces it. `prompt` comes only from OIDC_PROMPT
+  // (default select_account): Google refuses `prompt=login`.
   if (input.fresh) {
-    url.searchParams.set("prompt", [...new Set(["login", ...config.prompt.split(" ")])].join(" "));
+    url.searchParams.set("prompt", config.prompt);
     url.searchParams.set("max_age", "0");
   }
   return { state, url: url.toString() };
@@ -312,6 +313,7 @@ export interface StateRow {
   user_id: string | null;
   session_id: string | null;
   fresh: number;
+  expires_at: number;
   next_path: string | null;
   locale: string;
 }
@@ -321,7 +323,7 @@ export async function consumeState(env: Env, state: string): Promise<StateRow | 
   return env.DB.prepare(
     `DELETE FROM oidc_states WHERE id = ? AND expires_at > ?
      RETURNING nonce, code_verifier, purpose, invite_hash, user_id, session_id, next_path, fresh,
-       locale`,
+       locale, expires_at`,
   )
     .bind(state, Math.floor(Date.now() / 1000))
     .first<StateRow>();
@@ -600,15 +602,25 @@ export function accountLabelOf(config: OidcConfig, claims: IdTokenClaims): strin
   return label ? label.slice(0, 200) : null;
 }
 
+/** Unix seconds at which a flow started, from its state row. */
+export const flowStart = (row: Pick<StateRow, "expires_at">): number =>
+  row.expires_at - STATE_TTL_SECONDS;
+
 /**
- * The token's `auth_time` if it proves an authentication in the last FRESH_AUTH_SECONDS, else
- * null. A provider that omits `auth_time` proves nothing.
+ * The token's `auth_time` if it proves an authentication during this flow (not before
+ * `startedAt`, with clock skew) and in the last FRESH_AUTH_SECONDS, else null. A provider that
+ * omits `auth_time`, or answers silently from an older provider session, proves nothing.
  */
-export function freshAuthTime(claims: IdTokenClaims, now = Date.now()): number | null {
+export function freshAuthTime(
+  claims: IdTokenClaims,
+  startedAt: number,
+  now = Date.now(),
+): number | null {
   const at = claims.auth_time;
   if (typeof at !== "number" || !Number.isFinite(at)) return null;
   const seconds = Math.floor(now / 1000);
   if (at > seconds + CLOCK_SKEW_SECONDS) return null;
   if (at < seconds - FRESH_AUTH_SECONDS - CLOCK_SKEW_SECONDS) return null;
+  if (at < startedAt - CLOCK_SKEW_SECONDS) return null;
   return Math.floor(at);
 }

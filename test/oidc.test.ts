@@ -668,13 +668,13 @@ describe("OIDC account flows", () => {
       const url = new URL(res.headers.get("location") ?? "");
       return { prompt: url.searchParams.get("prompt"), maxAge: url.searchParams.get("max_age") };
     };
-    const fresh = { prompt: "login select_account", maxAge: "0" };
+    const fresh = { prompt: "select_account", maxAge: "0" };
     expect(await params("?link=1")).toEqual(fresh);
     expect(await params(`?invite=${token}`)).toEqual(fresh);
     expect(await params("?reauth=1&next=%2Fadmin%2Faccount")).toEqual(fresh);
     expect(await params("")).toEqual({ prompt: null, maxAge: null });
     const consent = withOidc({ ...provider.env, OIDC_PROMPT: "consent" });
-    expect(await params("?link=1", consent)).toEqual({ prompt: "login consent", maxAge: "0" });
+    expect(await params("?link=1", consent)).toEqual({ prompt: "consent", maxAge: "0" });
     const invalid = withOidc({ ...provider.env, OIDC_PROMPT: "none" });
     expect(await params("?link=1", invalid)).toEqual(fresh);
     // The login page passes "sign in again" on to the organisation button.
@@ -1008,6 +1008,31 @@ describe("OIDC fresh authentication", () => {
       auth_time: undefined,
     });
     expect(await failure(invite.callback)).toEqual({ code: "notFresh", reason: "auth_time" });
+    expect(await count("SELECT COUNT(*) AS n FROM users")).toBe(users);
+  });
+
+  it("accepts only an auth_time from the running flow", async () => {
+    await linkedUser(ISSUER, "subject-flow-start");
+    // Inside the 5 minute window, but from before the flow started: a provider session the
+    // browser already held, answered silently.
+    const before = Math.floor(Date.now() / 1000) - 120;
+    const reauth = await signInFlow("?reauth=1", { sub: "subject-flow-start", auth_time: before });
+    expect(await failure(reauth.callback)).toEqual({ code: "notFresh", reason: "auth_time" });
+    const plain = await signInFlow("", { sub: "subject-flow-start", auth_time: before });
+    expect(plain.callback.status).toBe(302);
+    expect(await recentOn(plain.cookies[SESSION_COOKIE])).toBe(false);
+  });
+
+  it("treats invites and links as fresh flows even if the stored flag says otherwise", async () => {
+    const { token } = await createInviteToken("organiser");
+    const users = await count("SELECT COUNT(*) AS n FROM users");
+    const { path, state } = await startAndAuthorize(`?invite=${token}`, {
+      sub: "subject-flag",
+      auth_time: undefined,
+    });
+    await env.DB.prepare("UPDATE oidc_states SET fresh = 0 WHERE id = ?").bind(state).run();
+    const res = await get(testEnv, path, { [OIDC_COOKIE]: state });
+    expect(await failure(res)).toEqual({ code: "notFresh", reason: "auth_time" });
     expect(await count("SELECT COUNT(*) AS n FROM users")).toBe(users);
   });
 

@@ -92,15 +92,15 @@ Organisers sign in with passkeys. If your club already has an identity provider 
 ID, Google Workspace, Keycloak or another OpenID Connect provider), organisers can also sign in
 with that account. Without the settings below, turnierwand offers passkeys only.
 
-| Setting                | Kind     | Content                                                                      |
-| ---------------------- | -------- | ---------------------------------------------------------------------------- |
-| `OIDC_ISSUER`          | variable | Issuer URL, https, without `/.well-known/openid-configuration`               |
-| `OIDC_CLIENT_ID`       | variable | Client id of the app registration                                            |
-| `OIDC_CLIENT_SECRET`   | secret   | Client secret of the app registration                                        |
-| `OIDC_LABEL`           | variable | Optional. Button text, default "Mit Organisation anmelden"                   |
-| `OIDC_ALLOWED_DOMAINS` | variable | Optional. Comma-separated email domains, for example `example.org`           |
-| `OIDC_EXTRA_SCOPES`    | variable | Optional. Scopes in addition to `openid profile email`                       |
-| `OIDC_PROMPT`          | variable | Optional. Extra `prompt` values for fresh sign-ins, default `select_account` |
+| Setting                | Kind     | Content                                                            |
+| ---------------------- | -------- | ------------------------------------------------------------------ |
+| `OIDC_ISSUER`          | variable | Issuer URL, https, without `/.well-known/openid-configuration`     |
+| `OIDC_CLIENT_ID`       | variable | Client id of the app registration                                  |
+| `OIDC_CLIENT_SECRET`   | secret   | Client secret of the app registration                              |
+| `OIDC_LABEL`           | variable | Optional. Button text, default "Mit Organisation anmelden"         |
+| `OIDC_ALLOWED_DOMAINS` | variable | Optional. Comma-separated email domains, for example `example.org` |
+| `OIDC_EXTRA_SCOPES`    | variable | Optional. Scopes in addition to `openid profile email`             |
+| `OIDC_PROMPT`          | variable | Optional. `prompt` for fresh sign-ins, default `select_account`    |
 
 The feature is on when the first three are set. Set them in the dashboard like `PUBLIC_URL`, and
 the secret with `pnpm exec wrangler secret put OIDC_CLIENT_SECRET -c wrangler.local.jsonc`.
@@ -122,10 +122,12 @@ How accounts get access:
   count. After the provider, turnierwand shows which account came back and links it only when
   the organiser confirms. The page shows only a verified address; otherwise "Adresse nicht
   bestätigt" and the start of the account's subject.
-- Invites, links and "sign in again" are fresh sign-ins: the provider gets `prompt=login`
-  (plus `OIDC_PROMPT`, default `select_account`; allowed: `login`, `consent`,
-  `select_account`) and `max_age=0`, and the ID token must carry an `auth_time` from the last 5
-  minutes. A provider that sends no `auth_time` cannot be used for invites and links.
+- Invites, links and "sign in again" are fresh sign-ins: the provider gets `max_age=0`, which
+  asks it to authenticate the user again and makes `auth_time` required in the ID token (OIDC
+  Core 3.1.2.1). turnierwand accepts the sign-in only if `auth_time` lies after the start of
+  this sign-in and in the last 5 minutes. The provider also gets `prompt` from `OIDC_PROMPT`
+  (default `select_account`; allowed: `login`, `consent`, `select_account`; Google does not
+  accept `login`). A provider that sends no `auth_time` cannot be used for invites and links.
 - turnierwand recognises an account by issuer and subject (`iss` and `sub`), never by its email
   address. A user keeps at least one sign-in method that works now: a passkey or an account of
   the configured issuer.

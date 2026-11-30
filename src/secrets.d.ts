@@ -30,9 +30,9 @@ interface TurnierwandSecrets {
   /** Scopes in addition to "openid profile email", separated by spaces or commas. */
   OIDC_EXTRA_SCOPES?: string;
   /**
-   * Extra `prompt` values for fresh sign-ins (invite, link, "sign in again"), which always send
-   * "login" and max_age=0: "select_account" (default) or "consent", or a space-separated mix.
-   * Unknown values fall back to the default. Plain sign-ins send no prompt.
+   * `prompt` for fresh sign-ins (invite, link, "sign in again"), which also send max_age=0:
+   * "select_account" (default), "login" or "consent", or a space-separated mix. Unknown values
+   * fall back to the default. Google does not accept "login". Plain sign-ins send no prompt.
    */
   OIDC_PROMPT?: string;
 }
