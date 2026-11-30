@@ -52,7 +52,8 @@ export type OidcErrorCode =
   | "failed"
   | "notFresh"
   | "notInGroup"
-  | "groupOverage";
+  | "groupOverage"
+  | "groupConfig";
 
 export class OidcError extends Error {
   constructor(
@@ -72,8 +73,11 @@ export interface OidcConfig {
   label: string | null;
   /** Lowercase email domains from OIDC_ALLOWED_DOMAINS. Empty: every account of the issuer. */
   allowedDomains: string[];
-  /** Lowercase group ids from OIDC_ALLOWED_GROUPS. Empty: no group check. */
-  allowedGroups: string[];
+  /**
+   * Lowercase group ids from OIDC_ALLOWED_GROUPS, or null while the setting is unset or empty.
+   * An empty list means the setting holds no id (for example " , "): every sign-in is refused.
+   */
+  allowedGroups: string[] | null;
   scopes: string[];
   /** Entra ID tenant from the issuer, or null for other providers. */
   tenantId: string | null;
@@ -138,7 +142,9 @@ export function oidcConfig(env: Env): OidcConfig | null {
     allowedDomains: list(env.OIDC_ALLOWED_DOMAINS, /,/).map((d) =>
       d.toLowerCase().replace(/^@/, ""),
     ),
-    allowedGroups: list(env.OIDC_ALLOWED_GROUPS, /,/).map((g) => g.toLowerCase()),
+    allowedGroups: env.OIDC_ALLOWED_GROUPS?.trim()
+      ? list(env.OIDC_ALLOWED_GROUPS, /,/).map((g) => g.toLowerCase())
+      : null,
     scopes: [...new Set([...BASE_SCOPES, ...extra])],
     tenantId: tenant,
     google: url.hostname === "accounts.google.com",
@@ -604,7 +610,13 @@ export function checkDomain(config: OidcConfig, claims: IdTokenClaims): void {
  * refused with its own code, because only a smaller group set fixes it.
  */
 export function checkGroups(config: OidcConfig, claims: IdTokenClaims): void {
-  if (config.allowedGroups.length === 0) return;
+  const allowed = config.allowedGroups;
+  if (allowed === null) return;
+  // A setting without any id is a mistake, not "no check": the gate stays closed.
+  if (allowed.length === 0) {
+    console.warn("oidc config: OIDC_ALLOWED_GROUPS is set but names no group id");
+    throw new OidcError("groupConfig", "OIDC_ALLOWED_GROUPS");
+  }
   const names = claims._claim_names;
   const overage =
     claims.hasgroups === true ||
@@ -617,9 +629,28 @@ export function checkGroups(config: OidcConfig, claims: IdTokenClaims): void {
   const groups = claims.groups
     .filter((g): g is string => typeof g === "string")
     .map((g) => g.toLowerCase());
-  if (!config.allowedGroups.some((g) => groups.includes(g))) {
+  if (!allowed.some((g) => groups.includes(g))) {
     throw new OidcError("notInGroup", "group");
   }
+}
+
+/**
+ * True if the group gate decides this user's access: OIDC_ALLOWED_GROUPS is set, and the user is
+ * not an admin and has a linked account of the configured issuer. Such a user signs in only
+ * through the provider, so the group check runs at every sign-in: no passkey sign-in, no new
+ * passkey. Admins keep their passkeys as the way in when the provider fails.
+ */
+export async function groupGoverned(env: Env, userId: string): Promise<boolean> {
+  const config = oidcConfig(env);
+  if (!config || config.allowedGroups === null) return false;
+  const row = await env.DB.prepare(
+    `SELECT 1 AS governed FROM users u
+     WHERE u.id = ?1 AND u.role <> 'admin' AND EXISTS (
+       SELECT 1 FROM oidc_identities i WHERE i.user_id = ?1 AND rtrim(i.issuer, '/') = ?2)`,
+  )
+    .bind(userId, config.issuer)
+    .first();
+  return row !== null;
 }
 
 /** A display name from the token, at most 80 characters. */

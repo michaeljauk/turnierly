@@ -99,6 +99,8 @@ export const de: Messages = {
       linked: "Das Organisationskonto ist verknüpft. Du kannst dich jetzt damit anmelden.",
       passkeyAdded: "Der Passkey ist angelegt. Du kannst dich jetzt damit anmelden.",
       addPasskey: "Passkey hinzufügen",
+      passkeysOff:
+        "Dein Zugang läuft über das Organisationskonto und dessen Gruppe. Passkeys sind für dein Konto aus.",
       inactiveAccount: "Anbieter nicht mehr eingerichtet",
       reauthHint:
         "Melde dich zuerst neu an, um einen Passkey hinzuzufügen oder ein Konto zu verknüpfen.",
@@ -133,6 +135,8 @@ export const de: Messages = {
       notInGroup: "Kein Zugriff: dein Konto ist nicht in der Organisatoren-Gruppe.",
       groupOverage:
         "Kein Zugriff: dein Konto ist in so vielen Gruppen, dass deine Organisation die Gruppen nicht mitschickt (Gruppen-Überlauf). Bitte den Admin, das Konto aus nicht benötigten Gruppen zu nehmen.",
+      groupConfig:
+        "Die Anmeldung mit der Organisation ist falsch eingerichtet: die erlaubten Gruppen fehlen. Sag einem Admin Bescheid.",
     },
     admin: {
       title: "Turniere",
@@ -430,6 +434,8 @@ export const de: Messages = {
       identityLinked:
         "Dieses Organisationskonto ist schon mit einem Benutzer verknüpft. Melde dich stattdessen mit ihm an.",
       reauthRequired: "Melde dich zuerst neu an. Wiederhole dann diesen Schritt.",
+      organisationSignInOnly:
+        "Dein Konto meldet sich nur über deine Organisation an. Nutze die Anmeldung mit der Organisation.",
       lastSignInMethod:
         "Du brauchst mindestens eine Anmeldemethode. Die letzte bleibt, also entferne sie nicht.",
       network: "Keine Verbindung. Prüfe das Netz und versuch es noch einmal.",

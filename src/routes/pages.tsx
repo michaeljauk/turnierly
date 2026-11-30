@@ -1,7 +1,7 @@
 import { type Context, Hono } from "hono";
 import { getCookie } from "hono/cookie";
 import { sha256Hex } from "../auth/crypto";
-import { oidcConfig } from "../auth/oidc";
+import { groupGoverned, oidcConfig } from "../auth/oidc";
 import { readSession, recentSignIn, SESSION_COOKIE, type SessionUser } from "../auth/session";
 import { type AppEnv, room } from "../http";
 import {
@@ -284,9 +284,12 @@ pages.get("/admin/account", async (c) => {
   const active = (a: LinkedAccount): boolean =>
     oidc !== null && a.issuer.replace(/\/+$/, "") === oidc.issuer;
   const activeCount = linked.filter(active).length;
+  // While the group gate governs the user, passkeys do not sign in and none can be added.
+  const governed = await groupGoverned(c.env, user.userId);
+  const workingPasskeys = governed ? 0 : passkeyCount;
   /** True if removing this account would leave no way to sign in that works now. */
   const isLast = (a: LinkedAccount): boolean =>
-    passkeyCount + activeCount - (active(a) ? 1 : 0) < 1;
+    workingPasskeys + activeCount - (active(a) ? 1 : 0) < 1;
   const recent = recentSignIn(user);
   return renderPage(
     c,
@@ -311,7 +314,12 @@ pages.get("/admin/account", async (c) => {
         <section class="card" aria-labelledby="passkeys-title">
           <h2 id="passkeys-title">{t.methods}</h2>
           <p data-slot="passkeys">{ctx.f(t.passkeys, { n: passkeyCount })}</p>
-          {recent ? (
+          {governed ? (
+            <p class="hint" data-slot="passkeys-off">
+              {t.passkeysOff}
+            </p>
+          ) : null}
+          {recent && !governed ? (
             <p>
               <button type="button" class="button ghost" data-action="add-passkey">
                 {t.addPasskey}

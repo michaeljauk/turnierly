@@ -1,7 +1,7 @@
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { randomId } from "../auth/crypto";
-import { oidcConfig } from "../auth/oidc";
+import { groupGoverned, oidcConfig } from "../auth/oidc";
 import { recentSignIn } from "../auth/session";
 import { finishAddPasskey, relyingParty, startAddPasskey } from "../auth/webauthn";
 import { type AppEnv, jsonError, readJson } from "../http";
@@ -11,7 +11,8 @@ import { type AppEnv, jsonError, readJson } from "../http";
  * session check of the organiser API and the CSRF guard of the app.
  *
  * Linking an account and adding a passkey need a recent sign-in (`recentSignIn`). The OIDC routes
- * answer 404 while OIDC is not set up and then never touch the OIDC tables.
+ * answer 404 while OIDC is not set up and then never touch the OIDC tables. A user whom the group
+ * gate governs (`groupGoverned`) adds no passkey: it would bypass the group check.
  */
 export const account = new Hono<AppEnv>();
 
@@ -23,8 +24,9 @@ const ACTIVE_IDENTITIES = `(SELECT COUNT(*) FROM oidc_identities
 
 /**
  * Removes a linked OIDC account. A user keeps at least one way to sign in that works now: a
- * passkey or a linked account of the configured issuer. One statement, so two parallel
- * removals cannot both pass the check.
+ * passkey or a linked account of the configured issuer. For a user whom the group gate governs,
+ * passkeys do not sign in, so they do not count: removing the last account would also free the
+ * user from the group check. One statement, so two parallel removals cannot both pass the check.
  */
 account.post("/oidc/unlink", async (c) => {
   const config = oidcConfig(c.env);
@@ -34,12 +36,13 @@ account.post("/oidc/unlink", async (c) => {
   if (!recentSignIn(user)) return jsonError(c, 403, "reauthRequired", "sign in again first");
   const body = idBody.safeParse(await readJson(c));
   if (!body.success) return jsonError(c, 400, "badRequest", z.prettifyError(body.error));
+  const passkeysWork = (await groupGoverned(c.env, user.userId)) ? 0 : 1;
   const removed = await c.env.DB.prepare(
     `DELETE FROM oidc_identities WHERE id = ?3 AND user_id = ?1
-       AND (SELECT COUNT(*) FROM passkey_credentials WHERE user_id = ?1)
+       AND ?4 * (SELECT COUNT(*) FROM passkey_credentials WHERE user_id = ?1)
          + ${ACTIVE_IDENTITIES} >= 1`,
   )
-    .bind(user.userId, config.issuer, body.data.id)
+    .bind(user.userId, config.issuer, body.data.id, passkeysWork)
     .run();
   if (removed.meta.changes === 1) return c.json({ ok: true });
   const exists = await c.env.DB.prepare(
@@ -84,11 +87,16 @@ account.post("/oidc/confirm", async (c) => {
   return c.json({ ok: true });
 });
 
+/** The refusal for a user whom the group gate governs. */
+const passkeysOff = (c: Context<AppEnv>): Response =>
+  jsonError(c, 403, "organisationSignInOnly", "this account signs in with the organisation only");
+
 account.post("/passkey/options", async (c) => {
   const user = c.get("user");
   if (!recentSignIn(user)) {
     return jsonError(c, 403, "reauthRequired", "sign in again to add a passkey");
   }
+  if (await groupGoverned(c.env, user.userId)) return passkeysOff(c);
   return c.json(await startAddPasskey(c.env, relyingParty(c.env, c.req.raw), user));
 });
 
@@ -104,6 +112,8 @@ account.post("/passkey/verify", async (c) => {
   }
   const body = passkeyVerifyBody.safeParse(await readJson(c));
   if (!body.success) return jsonError(c, 400, "badRequest", z.prettifyError(body.error));
+  // Again here: the user may have linked an account after the options were sent.
+  if (await groupGoverned(c.env, user.userId)) return passkeysOff(c);
   const credential = await finishAddPasskey(
     c.env,
     relyingParty(c.env, c.req.raw),

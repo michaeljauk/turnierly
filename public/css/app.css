@@ -2435,17 +2435,9 @@ body.embed {
     display: none;
   }
 
-  .topbar-inner .button {
-    margin-left: auto;
-  }
-
   /* The actions sit at the right end, also on a second line. */
   .topbar-actions {
     margin-left: auto;
-  }
-
-  .topbar-actions .button {
-    margin-left: 0;
   }
 
   .filters {

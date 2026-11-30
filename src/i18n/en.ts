@@ -114,6 +114,8 @@ export const en = {
       linked: "The organisation account is linked. You can now sign in with it.",
       passkeyAdded: "The passkey is added. You can now sign in with it.",
       addPasskey: "Add passkey",
+      passkeysOff:
+        "Your access runs through your organisation account and its group. Passkeys are off for your account.",
       inactiveAccount: "provider no longer set up",
       reauthHint: "To add a passkey or link an account, sign in again first.",
       reauthLink: "Sign in again",
@@ -145,6 +147,8 @@ export const en = {
       notInGroup: "No access: your account is not in the organisers group.",
       groupOverage:
         "No access: your account is in so many groups that your organisation does not send them (group overage). Ask the admin to remove the account from groups it does not need.",
+      groupConfig:
+        "Sign-in with the organisation is set up wrongly: the allowed groups are missing. Tell an admin.",
     },
     admin: {
       title: "Tournaments",
@@ -426,6 +430,8 @@ export const en = {
       identityLinked:
         "This organisation account is linked to a user already. Sign in with it instead.",
       reauthRequired: "Sign in again first. Then repeat this step.",
+      organisationSignInOnly:
+        "Your account signs in through your organisation only. Use the organisation sign-in.",
       lastSignInMethod:
         "You need at least one way to sign in, so the last one stays. Do not remove it.",
       network: "No connection. Check the network and try again.",

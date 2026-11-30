@@ -3,6 +3,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { Context } from "hono";
 import { z } from "zod";
 import { randomId, randomToken, sameSecret, sha256Hex } from "../auth/crypto";
+import { groupGoverned } from "../auth/oidc";
 import {
   createSession,
   readSession,
@@ -162,6 +163,10 @@ auth.post("/auth/login/verify", async (c) => {
     body.data.response as never,
   );
   if (!userId) return jsonError(c, 401, "loginFailed", "the passkey did not verify");
+  // While the group gate is on, the provider's group check decides an organiser's access.
+  if (await groupGoverned(c.env, userId)) {
+    return jsonError(c, 403, "organisationSignInOnly", "sign in with the organisation account");
+  }
   await signIn(c, userId, nowSeconds());
   return c.json({ ok: true, userId });
 });

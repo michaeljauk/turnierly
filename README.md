@@ -135,8 +135,9 @@ How accounts get access:
 - turnierwand recognises an account by issuer and subject (`iss` and `sub`), never by its email
   address. A user keeps at least one sign-in method that works now: a passkey or an account of
   the configured issuer.
-- On the account page, a signed-in organiser can also add a passkey (also a recent sign-in).
-  Organisers who joined with their organisation account should add one as a fallback.
+- On the account page, a signed-in organiser can also add a passkey (also a recent sign-in),
+  unless `OIDC_ALLOWED_GROUPS` governs the account (below). Without that setting, organisers who
+  joined with their organisation account should add one as a fallback.
 - Starting an invite or a link needs a browser that sends Fetch Metadata (Chrome or Edge 76,
   Firefox 90, Safari 16.4 or later). Older browsers are refused.
 - With `OIDC_ALLOWED_DOMAINS`, a sign-in also needs a verified `email` claim, or for Entra ID an
@@ -149,13 +150,25 @@ How accounts get access:
 - With `OIDC_ALLOWED_GROUPS`, every sign-in, invite and link needs a `groups` claim in the ID
   token that names one of the groups. Use it when the provider cannot restrict the app to a
   group itself (in Entra ID, "Assignment required" with a group needs Entra ID P1 or P2). A
-  missing `groups` claim is refused. The check runs at sign-in: removing a person from the group
-  ends their access at their next sign-in, not their running session (at most 12 hours).
+  missing `groups` claim is refused. A value that names no group id (for example `" , "`)
+  refuses every sign-in with the organisation and logs a warning.
+- While `OIDC_ALLOWED_GROUPS` is set, the group governs every organiser (not admin) with a
+  linked account of the configured issuer. Such an organiser signs in only through the provider:
+  a passkey does not sign in, no passkey can be added, and the last linked account cannot be
+  removed. Removing the person from the group ends their organiser access at their next
+  sign-in, and at the latest when their running sessions end: each session lasts 12 hours from
+  its sign-in.
+- The group does not govern admins and organisers without a linked account. Admins keep their
+  passkeys as the way in when the provider fails; removing an admin from the group ends only
+  their sign-in through the provider. The invite page offers both ways in: an organiser who
+  joins with a passkey has no linked account until they link one, and the group does not
+  govern them.
 
 Recovery: if an organiser cannot sign in any more (lost passkey, provider changed or switched
 off), an admin sends a new invite. The new user replaces the old one; tournaments belong to the
 club, not to a user. A linked account counts as a working method while its issuer is the
-configured one, even if a narrower `OIDC_ALLOWED_DOMAINS` now refuses it; keep a passkey.
+configured one, even if a narrower `OIDC_ALLOWED_DOMAINS` or `OIDC_ALLOWED_GROUPS` now refuses
+it; admins keep a passkey.
 
 Microsoft Entra ID: use the tenant-specific issuer
 `https://login.microsoftonline.com/<tenant id>/v2.0` (lowercase tenant id). `common`,
@@ -166,7 +179,7 @@ For `OIDC_ALLOWED_GROUPS`, set "Groups claim" to security groups in Token config
 manifest setting `groupMembershipClaims: SecurityGroup`); the token then carries group object
 ids. An account in more than 200 groups gets no `groups` claim (group overage, the token names
 `_claim_names.groups` instead); turnierwand refuses it with its own message. A small club stays
-far below that limit; otherwise emit only the groups assigned to the application.
+far below that limit; if an organiser hits it, remove the account from groups it does not need.
 The subject is different for each app registration: if you replace the registration, organisers
 link their accounts again. Client secrets expire; note the date and keep one admin with a passkey.
 

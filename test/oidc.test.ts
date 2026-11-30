@@ -1223,6 +1223,58 @@ describe("OIDC allowed groups", () => {
     ).toBe(0);
   });
 
+  it("refuses a groups claim that is not a flat list of ids", async () => {
+    await linkedUser(ISSUER, "subject-group-shape");
+    const text = await signInFlow("", { sub: "subject-group-shape", groups: GROUP_A });
+    expect(await failure(text.callback)).toEqual({
+      code: "notInGroup",
+      reason: "no groups claim",
+    });
+    expect(text.cookies[SESSION_COOKIE]).toBeUndefined();
+    const nested = await signInFlow("", { sub: "subject-group-shape", groups: [[GROUP_A]] });
+    expect(await failure(nested.callback)).toEqual({ code: "notInGroup", reason: "group" });
+    expect(nested.cookies[SESSION_COOKIE]).toBeUndefined();
+  });
+
+  it("checks the groups when a signed-in organiser signs in again", async () => {
+    await linkedUser(ISSUER, "subject-group-reauth");
+    const outside = await signInFlow("?reauth=1", {
+      sub: "subject-group-reauth",
+      groups: ["other"],
+    });
+    expect(await failure(outside.callback)).toEqual({ code: "notInGroup", reason: "group" });
+    expect(outside.cookies[SESSION_COOKIE]).toBeUndefined();
+    const inside = await signInFlow("?reauth=1", {
+      sub: "subject-group-reauth",
+      groups: [GROUP_A],
+    });
+    expect(inside.callback.status).toBe(302);
+    expect(inside.cookies[SESSION_COOKIE]).toBeTruthy();
+  });
+
+  it("refuses every sign-in while the setting names no group id", async () => {
+    vi.restoreAllMocks();
+    await useProvider(ISSUER, { OIDC_ALLOWED_GROUPS: " , " });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await linkedUser(ISSUER, "subject-group-blank");
+    const flow = await signInFlow("", { sub: "subject-group-blank", groups: [GROUP_A] });
+    expect(flow.callback.status).toBe(403);
+    expect(await failure(flow.callback)).toEqual({
+      code: "groupConfig",
+      reason: "OIDC_ALLOWED_GROUPS",
+    });
+    expect(flow.cookies[SESSION_COOKIE]).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(
+      "oidc config: OIDC_ALLOWED_GROUPS is set but names no group id",
+    );
+    // An empty value is the same as an unset one: no group check.
+    vi.restoreAllMocks();
+    await useProvider(ISSUER, { OIDC_ALLOWED_GROUPS: "" });
+    await linkedUser(ISSUER, "subject-group-empty");
+    const empty = await signInFlow("", { sub: "subject-group-empty" });
+    expect(empty.callback.status).toBe(302);
+  });
+
   it("checks nothing while OIDC_ALLOWED_GROUPS is unset", async () => {
     vi.restoreAllMocks();
     await useProvider();
@@ -1231,5 +1283,129 @@ describe("OIDC allowed groups", () => {
     expect(flow.callback.status).toBe(302);
     const overage = await signInFlow("", { sub: "subject-group-off", hasgroups: true });
     expect(overage.callback.status).toBe(302);
+  });
+});
+
+describe("OIDC allowed groups and passkeys", () => {
+  const GROUP = "0f0e0d0c-0b0a-4000-8000-0000000000b1";
+  /** The same provider without the group setting. */
+  let gateOff: TestEnv;
+  beforeEach(async () => {
+    await useProvider(ISSUER, { OIDC_ALLOWED_GROUPS: GROUP });
+    gateOff = withOidc(provider.env);
+  });
+
+  interface PasskeyStart {
+    challengeId: string;
+    options: { challenge: string; rp: { id: string }; user: { id: string } };
+  }
+
+  /** Asks for the options of a new passkey on the account page. */
+  const addOptions = (on: Env, cookie: string): Promise<Response> =>
+    post(on, "/api/v1/admin/account/passkey/options", cookie, {});
+
+  /** Adds a passkey through the account page; answers the verify response. */
+  async function addPasskey(
+    on: Env,
+    cookie: string,
+    authenticator: SoftAuthenticator,
+    start?: PasskeyStart,
+  ): Promise<Response> {
+    const begin = start ?? ((await (await addOptions(on, cookie)).json()) as PasskeyStart);
+    return post(on, "/api/v1/admin/account/passkey/verify", cookie, {
+      challengeId: begin.challengeId,
+      response: await authenticator.register(begin.options, ORIGIN),
+    });
+  }
+
+  /** Signs in with a passkey on the login page. */
+  async function passkeyLogin(on: Env, authenticator: SoftAuthenticator): Promise<Response> {
+    const started = (await (await post(on, "/api/v1/auth/login/options", "", {})).json()) as {
+      challengeId: string;
+      options: { challenge: string };
+    };
+    return post(on, "/api/v1/auth/login/verify", "", {
+      challengeId: started.challengeId,
+      response: await authenticator.login(started.options, ORIGIN),
+    });
+  }
+
+  const link = (userId: string, subject: string): Promise<D1Result> =>
+    env.DB.prepare("INSERT INTO oidc_identities (id, issuer, subject, user_id) VALUES (?, ?, ?, ?)")
+      .bind(randomId(), ISSUER, subject, userId)
+      .run();
+
+  it("lets a linked organiser use passkeys only while the gate is off", async () => {
+    const { cookie, userId } = await signInAs("organiser");
+    const authenticator = await SoftAuthenticator.create();
+    expect((await addPasskey(gateOff, cookie, authenticator)).status).toBe(200);
+    // Without a linked account the group does not govern the organiser.
+    expect((await passkeyLogin(testEnv, authenticator)).status).toBe(200);
+    const pending = (await (await addOptions(testEnv, cookie)).json()) as PasskeyStart;
+
+    await link(userId, "subject-passkey-organiser");
+    const login = await passkeyLogin(testEnv, authenticator);
+    expect(login.status).toBe(403);
+    expect(await codeOf(login)).toBe("organisationSignInOnly");
+    expect(setCookies(login)[SESSION_COOKIE]).toBeUndefined();
+
+    const options = await addOptions(testEnv, cookie);
+    expect(options.status).toBe(403);
+    expect(await codeOf(options)).toBe("organisationSignInOnly");
+    // Options sent before the link do not add a passkey after it.
+    const second = await SoftAuthenticator.create();
+    const late = await addPasskey(testEnv, cookie, second, pending);
+    expect(late.status).toBe(403);
+    expect(await codeOf(late)).toBe("organisationSignInOnly");
+    expect(
+      await count("SELECT COUNT(*) AS n FROM passkey_credentials WHERE user_id = ?", userId),
+    ).toBe(1);
+
+    // The same organiser with the gate off.
+    expect((await passkeyLogin(gateOff, authenticator)).status).toBe(200);
+    expect((await addPasskey(gateOff, cookie, second)).status).toBe(200);
+  });
+
+  it("keeps passkeys for a linked admin while the gate is on", async () => {
+    const { cookie, userId } = await signInAs("admin");
+    await link(userId, "subject-passkey-admin");
+    const options = await addOptions(testEnv, cookie);
+    expect(options.status).toBe(200);
+    const authenticator = await SoftAuthenticator.create();
+    const added = await addPasskey(testEnv, cookie, authenticator, await options.json());
+    expect(added.status).toBe(200);
+    const login = await passkeyLogin(testEnv, authenticator);
+    expect(login.status).toBe(200);
+    expect(setCookies(login)[SESSION_COOKIE]).toBeTruthy();
+  });
+
+  it("keeps the last linked account of a governed organiser and says why on the page", async () => {
+    const { cookie, userId } = await signInAs("organiser");
+    expect((await addPasskey(gateOff, cookie, await SoftAuthenticator.create())).status).toBe(200);
+    const identity = randomId();
+    await env.DB.prepare(
+      "INSERT INTO oidc_identities (id, issuer, subject, user_id) VALUES (?, ?, ?, ?)",
+    )
+      .bind(identity, ISSUER, "subject-passkey-last", userId)
+      .run();
+
+    const page = await (await get(testEnv, "/admin/account", sessionOf(cookie))).text();
+    expect(page).toContain('data-slot="passkeys-off"');
+    expect(page).not.toContain('data-action="add-passkey"');
+    expect(page).toMatch(/data-action="unlink"[^>]*disabled/);
+    const kept = await post(testEnv, "/api/v1/admin/account/oidc/unlink", cookie, {
+      id: identity,
+    });
+    expect(kept.status).toBe(409);
+    expect(await codeOf(kept)).toBe("lastSignInMethod");
+
+    // With the gate off the passkey counts, so the account can go.
+    const offPage = await (await get(gateOff, "/admin/account", sessionOf(cookie))).text();
+    expect(offPage).not.toContain('data-slot="passkeys-off"');
+    expect(offPage).toContain('data-action="add-passkey"');
+    const removed = await post(gateOff, "/api/v1/admin/account/oidc/unlink", cookie, {
+      id: identity,
+    });
+    expect(removed.status).toBe(200);
   });
 });
