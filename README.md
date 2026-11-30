@@ -96,6 +96,14 @@ pnpm dev
 pnpm check
 ```
 
+## Fonts
+
+The pages use self-hosted fonts in `public/fonts/`, under the SIL Open Font License 1.1:
+Atkinson Hyperlegible Next (`public/fonts/OFL-atkinson-hyperlegible-next.txt`), Barlow
+(`public/fonts/OFL-barlow.txt`), Barlow Condensed (`public/fonts/OFL-barlow-condensed.txt`) and
+Archivo (`public/fonts/OFL-archivo.txt`).
+The licence files are served with the fonts. A page loads only the fonts of its brand direction.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Security problems: [SECURITY.md](SECURITY.md).
