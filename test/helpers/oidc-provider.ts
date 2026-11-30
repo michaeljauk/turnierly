@@ -20,18 +20,41 @@ interface PendingCode {
 const encodeJson = (value: unknown): string =>
   base64url(new TextEncoder().encode(JSON.stringify(value)));
 
+const newKid = (): string => `key-${Math.random().toString(36).slice(2, 8)}`;
+
+/** IEEE P1363 r||s to an ASN.1 DER ECDSA signature (what JOSE forbids). */
+function derSignature(raw: Uint8Array): Uint8Array {
+  const int = (bytes: Uint8Array): number[] => {
+    let i = 0;
+    while (i < bytes.length - 1 && bytes[i] === 0) i++;
+    const trimmed = Array.from(bytes.slice(i));
+    if ((trimmed[0] ?? 0) & 0x80) trimmed.unshift(0);
+    return [0x02, trimmed.length, ...trimmed];
+  };
+  const body = [...int(raw.slice(0, 32)), ...int(raw.slice(32))];
+  return new Uint8Array([0x30, body.length, ...body]);
+}
+
 export class FakeProvider {
-  readonly kid = `key-${Math.random().toString(36).slice(2, 8)}`;
+  kid = newKid();
   private codes = new Map<string, PendingCode>();
   /** Token requests the provider saw, for assertions. */
   readonly tokenRequests: URLSearchParams[] = [];
+  /** How often the JWKS was fetched. */
+  jwksFetches = 0;
+  /** The `issuer` the discovery document names, if not the real one. */
+  discoveryIssuer: string | null = null;
+  /** Publishes the key without its key material, to fake a broken JWKS. */
+  brokenJwk = false;
+  /** More published keys of the same type, without a matching private key in use. */
+  private extraKeys: { kid: string; keys: CryptoKeyPair }[] = [];
 
   private constructor(
     readonly issuer: string,
     readonly clientId: string,
     readonly clientSecret: string,
     readonly alg: FakeAlg,
-    private readonly keys: CryptoKeyPair,
+    private keys: CryptoKeyPair,
     /** Signs with these keys instead, to fake a forged token. */
     private forgeWith: CryptoKeyPair | null = null,
   ) {}
@@ -77,6 +100,27 @@ export class FakeProvider {
     this.forgeWith = await FakeProvider.keyPair(this.alg);
   }
 
+  /** Key rotation: a new key with a new kid replaces the old one in the JWKS. */
+  async rotate(): Promise<void> {
+    this.keys = await FakeProvider.keyPair(this.alg);
+    this.kid = newKid();
+  }
+
+  /** Publishes one more key of the same type. */
+  async publishExtraKey(): Promise<void> {
+    this.extraKeys.push({ kid: newKid(), keys: await FakeProvider.keyPair(this.alg) });
+  }
+
+  private async publicJwk(keys: CryptoKeyPair, kid: string): Promise<Record<string, unknown>> {
+    const jwk = (await crypto.subtle.exportKey("jwk", keys.publicKey)) as JsonWebKey;
+    const { d: _d, p: _p, q: _q, dp: _dp, dq: _dq, qi: _qi, key_ops: _ops, ...publicJwk } = jwk;
+    if (this.brokenJwk) {
+      delete publicJwk.n;
+      delete publicJwk.x;
+    }
+    return { ...publicJwk, kid, use: "sig", alg: this.alg, x5c: ["ignored"] };
+  }
+
   get env(): Record<string, string> {
     return {
       OIDC_ISSUER: this.issuer,
@@ -92,7 +136,7 @@ export class FakeProvider {
     const base = this.issuer;
     if (request.method === "GET" && url.href === `${base}/.well-known/openid-configuration`) {
       return Response.json({
-        issuer: base,
+        issuer: this.discoveryIssuer ?? base,
         authorization_endpoint: `${base}/authorize`,
         token_endpoint: `${base}/token`,
         jwks_uri: `${base}/keys`,
@@ -103,20 +147,10 @@ export class FakeProvider {
       });
     }
     if (request.method === "GET" && url.href === `${base}/keys`) {
-      const jwk = await crypto.subtle.exportKey("jwk", this.keys.publicKey);
-      const {
-        d: _d,
-        p: _p,
-        q: _q,
-        dp: _dp,
-        dq: _dq,
-        qi: _qi,
-        key_ops: _ops,
-        ...publicJwk
-      } = jwk as JsonWebKey;
-      return Response.json({
-        keys: [{ ...publicJwk, kid: this.kid, use: "sig", alg: this.alg, x5c: ["ignored"] }],
-      });
+      this.jwksFetches++;
+      const keys = [await this.publicJwk(this.keys, this.kid)];
+      for (const extra of this.extraKeys) keys.push(await this.publicJwk(extra.keys, extra.kid));
+      return Response.json({ keys });
     }
     if (request.method === "POST" && url.href === `${base}/token`) return this.token(request);
     return new Response("unknown fake provider route", { status: 404 });
@@ -167,17 +201,30 @@ export class FakeProvider {
       if (value === undefined) delete claims[key];
       else claims[key] = value;
     }
-    const header = { alg: (pending.claims.__alg as string) ?? this.alg, kid: this.kid, typ: "JWT" };
-    delete claims.__alg;
-    const signingInput = `${encodeJson(header)}.${encodeJson(claims)}`;
+    // Test knobs: __alg (header alg), __kid (header kid, undefined drops it), __der (DER-encoded
+    // ES256 signature), __rawHeader (a raw JSON text as the header).
+    const header: Record<string, unknown> = {
+      alg: (pending.claims.__alg as string) ?? this.alg,
+      kid: "__kid" in pending.claims ? pending.claims.__kid : this.kid,
+      typ: "JWT",
+    };
+    if (header.kid === undefined) delete header.kid;
+    for (const knob of ["__alg", "__kid", "__der", "__rawHeader"]) delete claims[knob];
+    const headerPart =
+      typeof pending.claims.__rawHeader === "string"
+        ? base64url(new TextEncoder().encode(pending.claims.__rawHeader))
+        : encodeJson(header);
+    const signingInput = `${headerPart}.${encodeJson(claims)}`;
     if (header.alg === "none") return `${signingInput}.`;
     const key = (this.forgeWith ?? this.keys).privateKey;
     const data = new TextEncoder().encode(signingInput);
-    const signature =
+    let signature = new Uint8Array(
       this.alg === "ES256"
         ? await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, data)
-        : await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, data);
-    return `${signingInput}.${base64url(new Uint8Array(signature))}`;
+        : await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, data),
+    );
+    if (pending.claims.__der === true) signature = new Uint8Array(derSignature(signature));
+    return `${signingInput}.${base64url(signature)}`;
   }
 
   /**

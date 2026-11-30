@@ -18,6 +18,16 @@ export interface SessionUser {
   displayName: string;
   /** Unix seconds. Organiser sockets close at this time at the latest. */
   expiresAt: number;
+  /** Unix milliseconds of the sign-in that created the session. */
+  createdAt: number;
+}
+
+/** A sign-in counts as recent for this long: linking an account or adding a passkey needs one. */
+export const RECENT_SIGN_IN_MS = 10 * 60 * 1000;
+
+/** True if the session's sign-in is at most RECENT_SIGN_IN_MS old. */
+export function recentSignIn(user: SessionUser, now = Date.now()): boolean {
+  return Number.isFinite(user.createdAt) && now - user.createdAt <= RECENT_SIGN_IN_MS;
 }
 
 interface SessionPayload {
@@ -75,7 +85,8 @@ export async function readSession(
   const payload = await verifyPayload<SessionPayload>(cookie, sessionSecret(env), now);
   if (!payload || typeof payload.sid !== "string") return null;
   const row = await env.DB.prepare(
-    `SELECT s.id AS session_id, s.expires_at, u.id AS user_id, u.org_id, u.role, u.display_name
+    `SELECT s.id AS session_id, s.expires_at, s.created_at, u.id AS user_id, u.org_id, u.role,
+       u.display_name
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.id = ? AND s.revoked_at IS NULL AND s.expires_at > ?`,
   )
@@ -83,6 +94,7 @@ export async function readSession(
     .first<{
       session_id: string;
       expires_at: number;
+      created_at: string;
       user_id: string;
       org_id: string;
       role: Role;
@@ -96,6 +108,7 @@ export async function readSession(
     role: row.role,
     displayName: row.display_name,
     expiresAt: row.expires_at,
+    createdAt: Date.parse(row.created_at),
   };
 }
 

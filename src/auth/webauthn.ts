@@ -217,3 +217,87 @@ export async function finishLogin(
     .run();
   return credential.user_id;
 }
+
+/**
+ * A passkey that a signed-in user adds on the account page. The challenge lives in
+ * `account_challenges`, bound to the session: only the same session can finish it.
+ */
+export async function startAddPasskey(
+  env: Env,
+  rp: RelyingParty,
+  user: { userId: string; sessionId: string; displayName: string },
+): Promise<{ challengeId: string; options: PublicKeyCredentialCreationOptionsJSON }> {
+  const existing = await env.DB.prepare(
+    "SELECT id, transports FROM passkey_credentials WHERE user_id = ?",
+  )
+    .bind(user.userId)
+    .all<{ id: string; transports: string | null }>();
+  const options = await generateRegistrationOptions({
+    rpName: RP_NAME,
+    rpID: rp.id,
+    userName: user.displayName,
+    userDisplayName: user.displayName,
+    userID: new Uint8Array(new TextEncoder().encode(user.userId)),
+    attestationType: "none",
+    authenticatorSelection: { residentKey: "required", userVerification: "required" },
+    supportedAlgorithmIDs: ALGORITHMS,
+    // The authenticator refuses to make a second passkey for this user.
+    excludeCredentials: existing.results.map((c) => ({
+      id: c.id,
+      ...(c.transports ? { transports: JSON.parse(c.transports) as never } : {}),
+    })),
+  });
+  const id = randomId();
+  const now = Math.floor(Date.now() / 1000);
+  await env.DB.batch([
+    env.DB.prepare(
+      `DELETE FROM account_challenges WHERE id IN
+         (SELECT id FROM account_challenges WHERE expires_at <= ? LIMIT 100)`,
+    ).bind(now),
+    env.DB.prepare(
+      `INSERT INTO account_challenges (id, challenge, user_id, session_id, expires_at)
+       VALUES (?, ?, ?, ?, ?)`,
+    ).bind(id, options.challenge, user.userId, user.sessionId, now + CHALLENGE_TTL_SECONDS),
+  ]);
+  return { challengeId: id, options };
+}
+
+/** Verifies an added passkey. Null when the challenge or the response does not check out. */
+export async function finishAddPasskey(
+  env: Env,
+  rp: RelyingParty,
+  user: { userId: string; sessionId: string },
+  challengeId: string,
+  response: RegistrationResponseJSON,
+): Promise<Omit<NewCredential, "displayName"> | null> {
+  const row = await env.DB.prepare(
+    `DELETE FROM account_challenges
+     WHERE id = ? AND user_id = ? AND session_id = ? AND expires_at > ?
+     RETURNING challenge`,
+  )
+    .bind(challengeId, user.userId, user.sessionId, Math.floor(Date.now() / 1000))
+    .first<{ challenge: string }>();
+  if (!row) return null;
+  let verification;
+  try {
+    verification = await verifyRegistrationResponse({
+      response,
+      expectedChallenge: row.challenge,
+      expectedOrigin: rp.origin,
+      expectedRPID: rp.id,
+      requireUserVerification: true,
+      supportedAlgorithmIDs: ALGORITHMS,
+    });
+  } catch {
+    return null;
+  }
+  if (!verification.verified) return null;
+  const { credential } = verification.registrationInfo;
+  return {
+    userId: user.userId,
+    credentialId: credential.id,
+    publicKey: base64url(credential.publicKey),
+    counter: credential.counter,
+    transports: credential.transports ? JSON.stringify(credential.transports) : null,
+  };
+}

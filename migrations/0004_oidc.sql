@@ -25,11 +25,26 @@ CREATE TABLE oidc_states (
   purpose TEXT NOT NULL CHECK (purpose IN ('login', 'invite', 'link')),
   -- For 'invite': the SHA-256 hash of the invite token.
   invite_hash TEXT,
-  -- For 'link': the signed-in user who links the account.
+  -- For 'link': the signed-in user who links the account, and the session that started it.
   user_id TEXT,
+  session_id TEXT,
   next_path TEXT,
   locale TEXT NOT NULL DEFAULT 'de',
   expires_at INTEGER NOT NULL
 );
 
 CREATE INDEX oidc_states_expires_at ON oidc_states (expires_at);
+
+-- An account that a link flow verified, waiting for the user to confirm it on this site. Single
+-- use and bound to the session that started the link; the callback never links on its own.
+CREATE TABLE oidc_pending_links (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  issuer TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  email TEXT,
+  expires_at INTEGER NOT NULL
+);
+
+CREATE INDEX oidc_pending_links_expires_at ON oidc_pending_links (expires_at);

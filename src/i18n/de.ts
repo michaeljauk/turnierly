@@ -81,6 +81,7 @@ export const de: Messages = {
       signedInAs: "Angemeldet als {name}",
       oidcIntro: "Oder melde dich mit dem Konto deiner Organisation an.",
       oidcSubmit: "Mit Organisation anmelden",
+      reauthNotice: "Melde dich neu an, um fortzufahren.",
       oidcInviteIntro:
         "Oder tritt mit dem Konto deiner Organisation bei. Dein Name kommt aus diesem Konto.",
     },
@@ -96,6 +97,16 @@ export const de: Messages = {
       lastMethodHint: "Du brauchst mindestens eine Anmeldemethode, daher bleibt die letzte.",
       linkAccount: "Organisationskonto verknüpfen",
       linked: "Das Organisationskonto ist verknüpft. Du kannst dich jetzt damit anmelden.",
+      passkeyAdded: "Der Passkey ist angelegt. Du kannst dich jetzt damit anmelden.",
+      addPasskey: "Passkey hinzufügen",
+      inactiveAccount: "Anbieter nicht mehr eingerichtet",
+      reauthHint:
+        "Melde dich zuerst neu an, um einen Passkey hinzuzufügen oder ein Konto zu verknüpfen.",
+      reauthLink: "Neu anmelden",
+      confirmTitle: "Organisationskonto verknüpfen",
+      confirmText: "Das Konto {account} bei {host} mit deinem Benutzer {name} verknüpfen?",
+      confirmHint: "Danach meldet dieses Konto dich an. Bestätige nur dein eigenes Konto.",
+      confirm: "Konto verknüpfen",
     },
     oidc: {
       errorTitle: "Anmeldung nicht möglich",
@@ -116,6 +127,7 @@ export const de: Messages = {
       linkSignedOut:
         "Deine Sitzung ist abgelaufen. Melde dich neu an und verknüpfe das Konto dann.",
       crossSite: "Starte die Anmeldung auf dieser Seite.",
+      failed: "Die Anmeldung hat nicht geklappt. Versuche es noch einmal.",
     },
     admin: {
       title: "Turniere",
@@ -408,6 +420,11 @@ export const de: Messages = {
       inviteInvalid:
         "Die Einladung ist benutzt, abgelaufen oder unbekannt. Bitte um eine neue Einladung.",
       signedOut: "Bitte melde dich neu an.",
+      pendingLinkInvalid:
+        "Die Verknüpfung ist abgelaufen oder unbekannt. Starte sie auf deiner Kontoseite neu.",
+      identityLinked:
+        "Dieses Organisationskonto ist schon mit einem Benutzer verknüpft. Melde dich stattdessen mit ihm an.",
+      reauthRequired: "Melde dich zuerst neu an. Wiederhole dann diesen Schritt.",
       lastSignInMethod:
         "Du brauchst mindestens eine Anmeldemethode. Die letzte bleibt, also entferne sie nicht.",
       network: "Keine Verbindung. Prüfe das Netz und versuch es noch einmal.",

@@ -100,6 +100,7 @@ with that account. Without the settings below, turnierwand offers passkeys only.
 | `OIDC_LABEL`           | variable | Optional. Button text, default "Mit Organisation anmelden"         |
 | `OIDC_ALLOWED_DOMAINS` | variable | Optional. Comma-separated email domains, for example `example.org` |
 | `OIDC_EXTRA_SCOPES`    | variable | Optional. Scopes in addition to `openid profile email`             |
+| `OIDC_PROMPT`          | variable | Optional. `prompt` for invites and links, default `select_account` |
 
 The feature is on when the first three are set. Set them in the dashboard like `PUBLIC_URL`, and
 the secret with `pnpm exec wrangler secret put OIDC_CLIENT_SECRET -c wrangler.local.jsonc`.
@@ -114,13 +115,28 @@ How accounts get access:
 - The setup token stays the only way to create the first admin.
 - A new organiser needs an invite. On the invite page, "Mit Organisation anmelden" links the
   account to the new user; the invite decides the role.
-- An organiser who signed in with a passkey can link the account on the account page
-  (`/admin/account`).
+- A signed-in organiser can link the account on the account page (`/admin/account`). Linking
+  needs a sign-in from the last 10 minutes. After the provider, turnierwand shows which account
+  came back and links it only when the organiser confirms.
+- For invites and links, the provider gets `prompt=select_account` (change it with
+  `OIDC_PROMPT`: `login`, `consent` or `select_account`), so nobody binds the account that
+  happens to be signed in on a shared computer.
 - turnierwand recognises an account by issuer and subject (`iss` and `sub`), never by its email
-  address. A user keeps at least one sign-in method.
+  address. A user keeps at least one sign-in method that works now: a passkey or an account of
+  the configured issuer.
+- On the account page, a signed-in organiser can also add a passkey (also a recent sign-in).
+  Organisers who joined with their organisation account should add one as a fallback.
 - With `OIDC_ALLOWED_DOMAINS`, a sign-in also needs a verified `email` claim, or for Entra ID an
-  `upn` claim, in one of the domains. Restrict access at the provider too, for example with
-  "Assignment required" in Entra ID.
+  `upn` claim, in one of the domains. For Google, it also needs the `hd` claim (Google Workspace)
+  of one of the domains.
+- `OIDC_ALLOWED_DOMAINS` is a second check, not the boundary of your organisation. With a
+  consumer provider, anyone can create an account with a verified address of your domain.
+  Restrict access at the provider, for example with "Assignment required" in Entra ID, and keep
+  invites as the way in.
+
+Recovery: if an organiser cannot sign in any more (lost passkey, provider changed or switched
+off), an admin sends a new invite. The new user replaces the old one; tournaments belong to the
+club, not to a user.
 
 Microsoft Entra ID: use the tenant-specific issuer
 `https://login.microsoftonline.com/<tenant id>/v2.0` (lowercase tenant id). `common`,

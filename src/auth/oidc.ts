@@ -15,6 +15,11 @@ export const STATE_TTL_SECONDS = 10 * 60;
 export const CLOCK_SKEW_SECONDS = 60;
 /** How long a discovery document or key set stays cached in an isolate. */
 const CACHE_TTL_MS = 60 * 60 * 1000;
+/** Signing keys stay cached for a shorter time, so a key the provider withdrew stops working soon. */
+const JWKS_TTL_MS = 10 * 60 * 1000;
+/** `prompt` values a provider may get for invite and link flows (OIDC_PROMPT). */
+const PROMPTS = new Set(["login", "consent", "select_account"]);
+const DEFAULT_PROMPT = "select_account";
 /** A provider that does not answer in this time counts as unavailable. */
 const FETCH_TIMEOUT_MS = 5000;
 const BASE_SCOPES = ["openid", "profile", "email"];
@@ -41,7 +46,8 @@ export type OidcErrorCode =
   | "inviteInvalid"
   | "identityLinked"
   | "linkSignedOut"
-  | "crossSite";
+  | "crossSite"
+  | "failed";
 
 export class OidcError extends Error {
   constructor(
@@ -64,6 +70,17 @@ export interface OidcConfig {
   scopes: string[];
   /** Entra ID tenant from the issuer, or null for other providers. */
   tenantId: string | null;
+  /** True for Google: with allowed domains, the `hd` claim must name one of them. */
+  google: boolean;
+  /** `prompt` for invite and link flows, so the user picks the account on purpose. */
+  prompt: string;
+}
+
+/** OIDC_PROMPT as a space-separated list of known values, else the default. */
+function promptOf(value: string | undefined): string {
+  const values = list(value, /[\s,]+/);
+  if (values.length === 0 || !values.every((v) => PROMPTS.has(v))) return DEFAULT_PROMPT;
+  return [...new Set(values)].join(" ");
 }
 
 const stripSlash = (value: string): string => value.replace(/\/+$/, "");
@@ -113,6 +130,8 @@ export function oidcConfig(env: Env): OidcConfig | null {
     ),
     scopes: [...new Set([...BASE_SCOPES, ...extra])],
     tenantId: tenant,
+    google: url.hostname === "accounts.google.com",
+    prompt: promptOf(env.OIDC_PROMPT),
   };
 }
 
@@ -219,6 +238,7 @@ export interface FlowInput {
   purpose: "login" | "invite" | "link";
   inviteHash?: string;
   userId?: string;
+  sessionId?: string;
   nextPath?: string | null;
   locale: string;
   redirectUri: string;
@@ -243,8 +263,9 @@ export async function startFlow(
     ).bind(now),
     env.DB.prepare(
       `INSERT INTO oidc_states
-         (id, nonce, code_verifier, purpose, invite_hash, user_id, next_path, locale, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, nonce, code_verifier, purpose, invite_hash, user_id, session_id, next_path, locale,
+          expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
       state,
       nonce,
@@ -252,6 +273,7 @@ export async function startFlow(
       input.purpose,
       input.inviteHash ?? null,
       input.userId ?? null,
+      input.sessionId ?? null,
       input.nextPath ?? null,
       input.locale,
       now + STATE_TTL_SECONDS,
@@ -266,6 +288,9 @@ export async function startFlow(
   url.searchParams.set("nonce", nonce);
   url.searchParams.set("code_challenge", await codeChallenge(verifier));
   url.searchParams.set("code_challenge_method", "S256");
+  // An invite or a link binds an account for good: the provider asks which account to use
+  // instead of taking whichever session the browser holds.
+  if (input.purpose !== "login") url.searchParams.set("prompt", config.prompt);
   return { state, url: url.toString() };
 }
 
@@ -275,6 +300,7 @@ export interface StateRow {
   purpose: "login" | "invite" | "link";
   invite_hash: string | null;
   user_id: string | null;
+  session_id: string | null;
   next_path: string | null;
   locale: string;
 }
@@ -283,7 +309,7 @@ export interface StateRow {
 export async function consumeState(env: Env, state: string): Promise<StateRow | null> {
   return env.DB.prepare(
     `DELETE FROM oidc_states WHERE id = ? AND expires_at > ?
-     RETURNING nonce, code_verifier, purpose, invite_hash, user_id, next_path, locale`,
+     RETURNING nonce, code_verifier, purpose, invite_hash, user_id, session_id, next_path, locale`,
   )
     .bind(state, Math.floor(Date.now() / 1000))
     .first<StateRow>();
@@ -359,6 +385,8 @@ export interface IdTokenClaims {
   email?: string;
   email_verified?: boolean | string;
   upn?: string;
+  /** Google Workspace domain of the account. */
+  hd?: string;
   name?: string;
   given_name?: string;
   family_name?: string;
@@ -367,7 +395,7 @@ export interface IdTokenClaims {
 
 async function keySet(jwksUri: string, refresh: boolean, now: number): Promise<JsonWebKey[]> {
   const cached = jwksCache.get(jwksUri);
-  if (cached && !refresh && now - cached.at < CACHE_TTL_MS) return cached.keys;
+  if (cached && !refresh && now - cached.at < JWKS_TTL_MS) return cached.keys;
   const doc = (await fetchJson(jwksUri)) as { keys?: unknown };
   if (!Array.isArray(doc.keys)) throw new OidcError("unavailable", "jwks");
   const keys = doc.keys.filter((k): k is JsonWebKey => typeof k === "object" && k !== null);
@@ -429,7 +457,7 @@ export async function verifyIdToken(
   const parts = idToken.split(".");
   if (parts.length !== 3) throw new OidcError("tokenInvalid", "format");
   const [headerPart, payloadPart, signaturePart] = parts as [string, string, string];
-  let header: { alg?: unknown; kid?: unknown };
+  let header: { alg?: unknown; kid?: unknown } | null;
   let claims: IdTokenClaims;
   let signature: Uint8Array<ArrayBuffer>;
   try {
@@ -439,7 +467,12 @@ export async function verifyIdToken(
   } catch {
     throw new OidcError("tokenInvalid", "format");
   }
-  if (typeof claims !== "object" || claims === null) throw new OidcError("tokenInvalid", "format");
+  if (typeof header !== "object" || header === null || Array.isArray(header)) {
+    throw new OidcError("tokenInvalid", "format");
+  }
+  if (typeof claims !== "object" || claims === null || Array.isArray(claims)) {
+    throw new OidcError("tokenInvalid", "format");
+  }
   const alg = header.alg;
   if (typeof alg !== "string" || !(ALGORITHMS as readonly string[]).includes(alg)) {
     throw new OidcError("tokenInvalid", "algorithm");
@@ -453,7 +486,13 @@ export async function verifyIdToken(
   if (candidates.length === 0 || (kid === undefined && candidates.length > 1)) {
     throw new OidcError("tokenInvalid", "unknown key");
   }
-  const key = await importKey(doc.jwks_uri, candidates[0] as Jwk, alg as Algorithm);
+  let key: CryptoKey;
+  try {
+    key = await importKey(doc.jwks_uri, candidates[0] as Jwk, alg as Algorithm);
+  } catch {
+    // A key the provider published with missing or broken members.
+    throw new OidcError("tokenInvalid", "key");
+  }
   const data = new TextEncoder().encode(`${headerPart}.${payloadPart}`);
   const valid =
     alg === "RS256"
@@ -519,6 +558,13 @@ export function checkDomain(config: OidcConfig, claims: IdTokenClaims): void {
   if (domains.length === 0) throw new OidcError("domainNotAllowed", "no verified address");
   if (!domains.some((domain) => config.allowedDomains.includes(domain))) {
     throw new OidcError("domainNotAllowed", "domain");
+  }
+  // Google marks consumer accounts with a work address as verified too. Only `hd` shows that the
+  // account belongs to the organisation's Google Workspace.
+  if (config.google) {
+    const hd = typeof claims.hd === "string" ? claims.hd.toLowerCase() : "";
+    if (!config.allowedDomains.includes(hd))
+      throw new OidcError("domainNotAllowed", "hosted domain");
   }
 }
 

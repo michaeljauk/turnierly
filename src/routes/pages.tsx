@@ -2,7 +2,7 @@ import { type Context, Hono } from "hono";
 import { getCookie } from "hono/cookie";
 import { sha256Hex } from "../auth/crypto";
 import { oidcConfig } from "../auth/oidc";
-import { readSession, SESSION_COOKIE, type SessionUser } from "../auth/session";
+import { readSession, recentSignIn, SESSION_COOKIE, type SessionUser } from "../auth/session";
 import { type AppEnv, room } from "../http";
 import {
   Document,
@@ -159,6 +159,11 @@ pages.get("/login", (c) => {
         <div class="auth-panel">
           <Brand ctx={ctx} to="/" />
           <h1>{ctx.t.auth.loginTitle}</h1>
+          {c.req.query("reauth") === "1" ? (
+            <p class="notice" data-kind="ok" role="status">
+              {ctx.t.auth.reauthNotice}
+            </p>
+          ) : null}
           <form class="card form" data-auth="login">
             <p>{ctx.t.auth.loginIntro}</p>
             <button class="button" type="submit">
@@ -244,18 +249,31 @@ pages.get("/admin/account", async (c) => {
   const ctx = pageContext(c);
   const t = ctx.t.account;
   const oidc = oidcConfig(c.env);
-  const [passkeys, accounts] = await c.env.DB.batch([
-    c.env.DB.prepare("SELECT COUNT(*) AS n FROM passkey_credentials WHERE user_id = ?").bind(
-      user.userId,
-    ),
-    c.env.DB.prepare(
-      `SELECT id, issuer, email, created_at FROM oidc_identities
-       WHERE user_id = ? ORDER BY created_at`,
-    ).bind(user.userId),
-  ]);
-  const passkeyCount = (passkeys?.results[0] as { n: number } | undefined)?.n ?? 0;
-  const linked = (accounts?.results ?? []) as LinkedAccount[];
-  const lastMethod = passkeyCount + linked.length <= 1;
+  const passkeys = await c.env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM passkey_credentials WHERE user_id = ?",
+  )
+    .bind(user.userId)
+    .first<{ n: number }>();
+  const passkeyCount = passkeys?.n ?? 0;
+  // While OIDC is off the page does not touch the OIDC tables: it works without migration 0004.
+  const linked = oidc
+    ? (
+        await c.env.DB.prepare(
+          `SELECT id, issuer, email, created_at FROM oidc_identities
+           WHERE user_id = ? ORDER BY created_at`,
+        )
+          .bind(user.userId)
+          .all<LinkedAccount>()
+      ).results
+    : [];
+  // Only accounts of the configured issuer still sign in.
+  const active = (a: LinkedAccount): boolean =>
+    oidc !== null && a.issuer.replace(/\/+$/, "") === oidc.issuer;
+  const activeCount = linked.filter(active).length;
+  /** True if removing this account would leave no way to sign in that works now. */
+  const isLast = (a: LinkedAccount): boolean =>
+    passkeyCount + activeCount - (active(a) ? 1 : 0) < 1;
+  const recent = recentSignIn(user);
   return renderPage(
     c,
     <Document ctx={ctx} title={t.title} script="account.js" langSwitch path={pathOf(c)}>
@@ -270,42 +288,109 @@ pages.get("/admin/account", async (c) => {
             {t.linked}
           </p>
         ) : null}
+        {c.req.query("added") === "1" ? (
+          <p class="notice" data-kind="ok" role="status">
+            {t.passkeyAdded}
+          </p>
+        ) : null}
         <div class="notice" data-slot="notice" role="alert" hidden />
-        <section class="card" aria-labelledby="methods-title">
-          <h2 id="methods-title">{t.methods}</h2>
+        <section class="card" aria-labelledby="passkeys-title">
+          <h2 id="passkeys-title">{t.methods}</h2>
           <p data-slot="passkeys">{ctx.f(t.passkeys, { n: passkeyCount })}</p>
-          <h3>{t.organisationAccounts}</h3>
-          {linked.length === 0 ? (
-            <p class="muted">{t.noAccounts}</p>
-          ) : (
-            <ul class="account-list">
-              {linked.map((a) => (
-                <li data-account={a.id}>
-                  <span>
-                    <strong>{a.email ?? t.unnamedAccount}</strong>
-                    <span class="hint"> {issuerHost(a.issuer)}</span>
-                  </span>
-                  <button
-                    type="button"
-                    class="button ghost small"
-                    data-action="unlink"
-                    data-id={a.id}
-                    disabled={lastMethod}
-                  >
-                    {t.unlink}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {lastMethod && linked.length > 0 ? <p class="hint">{t.lastMethodHint}</p> : null}
-          {oidc ? (
+          {recent ? (
             <p>
-              <a class="button ghost" href={href(ctx, "/auth/oidc/start?link=1")}>
-                {t.linkAccount}
-              </a>
+              <button type="button" class="button ghost" data-action="add-passkey">
+                {t.addPasskey}
+              </button>
             </p>
           ) : null}
+          {oidc ? (
+            <>
+              <h3>{t.organisationAccounts}</h3>
+              {linked.length === 0 ? (
+                <p class="muted">{t.noAccounts}</p>
+              ) : (
+                <ul class="account-list">
+                  {linked.map((a) => (
+                    <li data-account={a.id} data-active={active(a) ? "true" : "false"}>
+                      <span>
+                        <strong>{a.email ?? t.unnamedAccount}</strong>
+                        <span class="hint"> {issuerHost(a.issuer)}</span>
+                        {active(a) ? null : <span class="hint"> ({t.inactiveAccount})</span>}
+                      </span>
+                      <button
+                        type="button"
+                        class="button ghost small"
+                        data-action="unlink"
+                        data-id={a.id}
+                        disabled={isLast(a)}
+                      >
+                        {t.unlink}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {linked.some(isLast) ? <p class="hint">{t.lastMethodHint}</p> : null}
+              {recent ? (
+                <p>
+                  <a class="button ghost" href={href(ctx, "/auth/oidc/start?link=1")}>
+                    {t.linkAccount}
+                  </a>
+                </p>
+              ) : null}
+            </>
+          ) : null}
+          {recent ? null : (
+            <p class="hint" data-slot="reauth">
+              {t.reauthHint}{" "}
+              <a href={href(ctx, "/login?next=%2Fadmin%2Faccount&reauth=1")}>{t.reauthLink}</a>
+            </p>
+          )}
+        </section>
+      </main>
+    </Document>,
+  );
+});
+
+/** Confirmation of a pending link: the user sees which account the provider sent back. */
+pages.get("/admin/account/link/:id", async (c) => {
+  const user = await organiser(c);
+  if (user instanceof Response) return user;
+  const ctx = pageContext(c);
+  if (!oidcConfig(c.env)) return notFound(c, ctx);
+  const pending = await c.env.DB.prepare(
+    `SELECT id, issuer, email FROM oidc_pending_links
+     WHERE id = ? AND session_id = ? AND user_id = ? AND expires_at > ?`,
+  )
+    .bind(c.req.param("id"), user.sessionId, user.userId, Math.floor(Date.now() / 1000))
+    .first<{ id: string; issuer: string; email: string | null }>();
+  if (!pending) return notFound(c, ctx);
+  const t = ctx.t.account;
+  return renderPage(
+    c,
+    <Document ctx={ctx} title={t.confirmTitle} script="account.js" langSwitch path={pathOf(c)}>
+      <OrganiserBar ctx={ctx} user={user} />
+      <main id="main" class="page narrow">
+        <h1>{t.confirmTitle}</h1>
+        <div class="notice" data-slot="notice" role="alert" hidden />
+        <section class="card form" data-pending={pending.id}>
+          <p>
+            {ctx.f(t.confirmText, {
+              account: pending.email ?? t.unnamedAccount,
+              host: issuerHost(pending.issuer),
+              name: user.displayName,
+            })}
+          </p>
+          <p class="hint">{t.confirmHint}</p>
+          <div class="form-actions">
+            <button type="button" class="button" data-action="confirm-link" data-id={pending.id}>
+              {t.confirm}
+            </button>
+            <a class="button ghost" href={href(ctx, "/admin/account")}>
+              {ctx.t.common.cancel}
+            </a>
+          </div>
         </section>
       </main>
     </Document>,

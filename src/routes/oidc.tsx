@@ -1,6 +1,6 @@
 import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import { randomId, sameSecret, sha256Hex } from "../auth/crypto";
+import { randomId, randomToken, sameSecret, sha256Hex } from "../auth/crypto";
 import {
   accountLabelOf,
   checkDomain,
@@ -11,12 +11,13 @@ import {
   oidcConfig,
   OidcError,
   startFlow,
+  type StateRow,
   STATE_TTL_SECONDS,
   verifyIdToken,
 } from "../auth/oidc";
-import { readSession, SESSION_COOKIE } from "../auth/session";
+import { readSession, recentSignIn, SESSION_COOKIE } from "../auth/session";
 import { relyingParty } from "../auth/webauthn";
-import { type AppEnv, sameOriginRequest } from "../http";
+import { type AppEnv, provenSameOrigin, sameOriginRequest } from "../http";
 import { format, isLocale, type Locale, messagesFor } from "../i18n";
 import { Document, notFound, pageContext, type PageContext, renderPage } from "../pages/layout";
 import { findInvite, signIn } from "./auth";
@@ -29,7 +30,8 @@ import { findInvite, signIn } from "./auth";
  * Three purposes:
  * - login: an account that is linked already signs in. Nobody is created.
  * - invite: an open invite creates the user and links the account. The invite decides the role.
- * - link: a signed-in user links an account from the account page.
+ * - link: a signed-in user with a recent sign-in links an account from the account page. The
+ *   callback only stores the verified account as pending; the user confirms it on this site.
  */
 export const oidc = new Hono<AppEnv>();
 
@@ -121,17 +123,24 @@ oidc.get("/start", async (c) => {
   if (!config) return notFound(c, ctx);
   c.header("Cache-Control", "no-store");
   const back = { path: "/login", label: ctx.t.oidc.backToLogin };
-  // Only this site's own pages start a sign-in. A link from another site could otherwise start
-  // an invite or a link flow in a signed-in browser.
-  if (!sameOriginRequest(c.req.raw, c.env.PUBLIC_URL)) {
-    return errorPage(c, ctx, new OidcError("crossSite", "sec-fetch-site"), back);
-  }
   const origin = relyingParty(c.env, c.req.raw).origin;
   const invite = c.req.query("invite");
   const link = c.req.query("link") === "1";
+  // Only this site's own pages start a sign-in. An invite or a link binds an account for good,
+  // so those need proof (Fetch Metadata or Origin); a plain sign-in may also come from a typed
+  // address or a bookmark.
+  const binding = invite !== undefined || link;
+  if (
+    binding
+      ? !provenSameOrigin(c.req.raw, c.env.PUBLIC_URL)
+      : !sameOriginRequest(c.req.raw, c.env.PUBLIC_URL)
+  ) {
+    return errorPage(c, ctx, new OidcError("crossSite", "sec-fetch-site"), back);
+  }
   let purpose: "login" | "invite" | "link" = "login";
   let inviteHash: string | undefined;
   let userId: string | undefined;
+  let sessionId: string | undefined;
   let nextPath: string | null = null;
   if (invite !== undefined) {
     if (!INVITE_TOKEN.test(invite) || !(await findInvite(c.env, invite))) {
@@ -141,9 +150,14 @@ oidc.get("/start", async (c) => {
     inviteHash = await sha256Hex(invite);
   } else if (link) {
     const user = await readSession(c.env, getCookie(c, SESSION_COOKIE));
-    if (!user) return c.redirect(withLocale("/login?next=%2Fadmin%2Faccount", ctx.locale), 302);
+    // Linking needs a recent sign-in: a session left open on a shared laptop must not be enough
+    // to add a permanent way in.
+    if (!user || !recentSignIn(user)) {
+      return c.redirect(withLocale("/login?next=%2Fadmin%2Faccount&reauth=1", ctx.locale), 302);
+    }
     purpose = "link";
     userId = user.userId;
+    sessionId = user.sessionId;
   } else {
     nextPath = safeNextPath(c.req.query("next"), origin);
   }
@@ -153,6 +167,7 @@ oidc.get("/start", async (c) => {
       purpose,
       ...(inviteHash ? { inviteHash } : {}),
       ...(userId ? { userId } : {}),
+      ...(sessionId ? { sessionId } : {}),
       nextPath,
       locale: ctx.locale,
       redirectUri: redirectUri(c),
@@ -199,7 +214,7 @@ oidc.get("/callback", async (c) => {
     checkDomain(config, claims);
     if (row.purpose === "login") return await finishLogin(c, claims, row.next_path, ctx.locale);
     if (row.purpose === "invite") return await finishInvite(c, claims, row.invite_hash, ctx.locale);
-    return await finishLink(c, claims, row.user_id, ctx.locale);
+    return await finishLink(c, claims, row, ctx.locale);
   } catch (error) {
     if (error instanceof OidcError) return errorPage(c, ctx, error, back);
     throw error;
@@ -276,9 +291,12 @@ async function finishInvite(
         )
         .bind(userId, inviteHash, now, userId),
     ]);
-  } catch {
-    // The unique (issuer, subject) refused the link: a parallel sign-in linked it first.
-    throw new OidcError("identityLinked", "linked");
+  } catch (error) {
+    // The unique (issuer, subject) refused the link: a parallel sign-in linked it first. Any
+    // other database error is not the user's doing.
+    if (String(error).includes("UNIQUE")) throw new OidcError("identityLinked", "linked");
+    console.error("oidc invite: database error");
+    throw new OidcError("failed", "database");
   }
   const used = (results[2]?.results as { org_id: string }[] | undefined)?.[0];
   if (!used || results[0]?.meta.changes !== 1) throw new OidcError("inviteInvalid", "invite");
@@ -286,29 +304,47 @@ async function finishInvite(
   return c.redirect(withLocale("/admin", locale), 302);
 }
 
+/** A pending link waits this long for the confirmation. */
+const PENDING_LINK_TTL_SECONDS = 5 * 60;
+
+/**
+ * Stores the verified account as a pending link of this session and sends the user to the
+ * confirmation page. Nothing is linked here: an account that reaches this callback through a
+ * leaked authorization request still needs the user's confirmation on this site.
+ */
 async function finishLink(
   c: Context<AppEnv>,
   claims: IdTokenClaims,
-  userId: string | null,
+  row: StateRow,
   locale: Locale,
 ): Promise<Response> {
   // The browser must still hold the session that started the link.
   const user = await readSession(c.env, getCookie(c, SESSION_COOKIE));
-  if (!user || !userId || user.userId !== userId) {
+  if (!user || user.userId !== row.user_id || user.sessionId !== row.session_id) {
     throw new OidcError("linkSignedOut", "session");
   }
   const existing = await findIdentity(c.env, claims);
   if (existing && existing.user_id !== user.userId) throw new OidcError("identityLinked", "linked");
-  if (!existing) {
-    try {
-      await c.env.DB.prepare(
-        `INSERT INTO oidc_identities (id, issuer, subject, user_id, email) VALUES (?, ?, ?, ?, ?)`,
-      )
-        .bind(randomId(), claims.iss, claims.sub, user.userId, accountLabelOf(claims))
-        .run();
-    } catch {
-      throw new OidcError("identityLinked", "linked");
-    }
-  }
-  return c.redirect(withLocale("/admin/account?linked=1", locale), 302);
+  if (existing) return c.redirect(withLocale("/admin/account?linked=1", locale), 302);
+  const id = randomToken();
+  const now = Math.floor(Date.now() / 1000);
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `DELETE FROM oidc_pending_links WHERE id IN
+         (SELECT id FROM oidc_pending_links WHERE expires_at <= ? LIMIT 100)`,
+    ).bind(now),
+    c.env.DB.prepare(
+      `INSERT INTO oidc_pending_links (id, session_id, user_id, issuer, subject, email, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(
+      id,
+      user.sessionId,
+      user.userId,
+      claims.iss,
+      claims.sub,
+      accountLabelOf(claims),
+      now + PENDING_LINK_TTL_SECONDS,
+    ),
+  ]);
+  return c.redirect(withLocale(`/admin/account/link/${id}`, locale), 302);
 }

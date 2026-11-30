@@ -2,11 +2,12 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomId } from "../src/auth/crypto";
 import { clearOidcCache } from "../src/auth/oidc";
-import { SESSION_COOKIE } from "../src/auth/session";
+import { readSession, SESSION_COOKIE } from "../src/auth/session";
 import app from "../src/index.tsx";
 import { OIDC_COOKIE } from "../src/routes/oidc";
 import { ORIGIN, signInAs } from "./helpers/api";
 import { FakeProvider } from "./helpers/oidc-provider";
+import { SoftAuthenticator } from "./helpers/passkey";
 
 const ISSUER = "https://idp.example.org/realms/fc-example";
 const ENTRA_TENANT = "0f0e0d0c-0b0a-4000-8000-000000000001";
@@ -14,9 +15,27 @@ const ENTRA_ISSUER = `https://login.microsoftonline.com/${ENTRA_TENANT}/v2.0`;
 
 type TestEnv = Env & Record<string, unknown>;
 
-/** The test bindings plus OIDC settings. */
-const withOidc = (extra: Record<string, string>): TestEnv =>
-  Object.assign(Object.create(env) as TestEnv, extra);
+/**
+ * The test bindings plus OIDC settings. `defineProperty`, not an assignment: the bindings object
+ * may pass an assignment through to the shared env, and later tests would see OIDC switched on.
+ */
+const withOidc = (extra: Record<string, string>): TestEnv => {
+  const out = Object.create(env) as TestEnv;
+  for (const [key, value] of Object.entries(extra)) {
+    Object.defineProperty(out, key, { value, enumerable: true });
+  }
+  return out;
+};
+
+/** The real database, kept before any test wraps it. */
+const realDb = env.DB;
+
+/**
+ * The env with another database binding. `defineProperty`, not an assignment: the bindings object
+ * may pass an assignment through to the shared env.
+ */
+const withDb = (base: TestEnv, db: Partial<D1Database>): TestEnv =>
+  Object.defineProperty(base, "DB", { value: db, enumerable: true });
 
 /** A browser request through the whole app with the given env and cookies. */
 function get(
@@ -48,6 +67,30 @@ function setCookies(res: Response): Record<string, string> {
   return out;
 }
 
+/** Fetch Metadata of a navigation from this site's own pages. */
+const SAME = { "sec-fetch-site": "same-origin" };
+
+/** A JSON POST to the API as a page of this site sends it. */
+function post(
+  testEnv: Env,
+  path: string,
+  cookie: string,
+  body: unknown,
+  headers: Record<string, string> = {},
+): Promise<Response> {
+  return Promise.resolve(
+    app.request(
+      `${ORIGIN}${path}`,
+      {
+        method: "POST",
+        headers: { cookie, "content-type": "application/json", ...headers },
+        body: JSON.stringify(body),
+      },
+      testEnv,
+    ),
+  );
+}
+
 let provider: FakeProvider;
 let testEnv: TestEnv;
 
@@ -76,7 +119,7 @@ async function signInFlow(
   claims: Record<string, unknown> = {},
   cookies: Record<string, string> = {},
 ): Promise<Flow> {
-  const start = await get(testEnv, `/auth/oidc/start${query}`, cookies);
+  const start = await get(testEnv, `/auth/oidc/start${query}`, cookies, SAME);
   expect(start.status).toBe(302);
   const state = setCookies(start)[OIDC_COOKIE];
   expect(state).toBeTruthy();
@@ -258,7 +301,7 @@ describe("OIDC sign-in", () => {
     expect(flow.cookies[SESSION_COOKIE]).toBeUndefined();
     expect(await count("SELECT COUNT(*) AS n FROM users")).toBe(users);
     // A made-up invite does not even start the flow.
-    const invite = await get(testEnv, "/auth/oidc/start?invite=notaninvite");
+    const invite = await get(testEnv, "/auth/oidc/start?invite=notaninvite", {}, SAME);
     expect(await failure(invite)).toEqual({ code: "inviteInvalid", reason: "invite" });
   });
 
@@ -293,7 +336,7 @@ describe("OIDC sign-in", () => {
       ),
     ).toBe(1);
     // The invite is used: a second account cannot take it.
-    const again = await get(testEnv, `/auth/oidc/start?invite=${token}`);
+    const again = await get(testEnv, `/auth/oidc/start?invite=${token}`, {}, SAME);
     expect(await failure(again)).toEqual({ code: "inviteInvalid", reason: "invite" });
     // The linked account now signs in directly.
     const login = await signInFlow("", { sub: "subject-invited" });
@@ -308,7 +351,23 @@ describe("OIDC sign-in", () => {
 
     const flow = await signInFlow("?link=1", { sub: "subject-link" }, session);
     expect(flow.callback.status).toBe(302);
-    expect(flow.callback.headers.get("location")).toBe("/admin/account?linked=1");
+    // The callback links nothing: it sends the user to the confirmation page.
+    const confirmPath = flow.callback.headers.get("location") ?? "";
+    expect(confirmPath).toMatch(/^\/admin\/account\/link\/[A-Za-z0-9_-]{22}$/);
+    expect(await count("SELECT COUNT(*) AS n FROM oidc_identities WHERE user_id = ?", userId)).toBe(
+      0,
+    );
+    const confirmPage = await (await get(testEnv, confirmPath, session)).text();
+    expect(confirmPage).toContain("erika@example.org");
+    expect(confirmPage).toContain("idp.example.org");
+    expect(confirmPage).toContain('data-action="confirm-link"');
+    const id = confirmPath.split("/").at(-1);
+    const confirmed = await post(testEnv, "/api/v1/admin/account/oidc/confirm", cookie, { id });
+    expect(confirmed.status).toBe(200);
+    // Single use.
+    const again = await post(testEnv, "/api/v1/admin/account/oidc/confirm", cookie, { id });
+    expect(again.status).toBe(404);
+    expect(((await again.json()) as { code: string }).code).toBe("pendingLinkInvalid");
     const row = await env.DB.prepare("SELECT id FROM oidc_identities WHERE user_id = ?")
       .bind(userId)
       .first<{ id: string }>();
@@ -348,7 +407,7 @@ describe("OIDC sign-in", () => {
     const taken = await signInFlow("?link=1", { sub: "subject-taken" }, session);
     expect(await failure(taken.callback)).toEqual({ code: "identityLinked", reason: "linked" });
 
-    const start = await get(testEnv, "/auth/oidc/start?link=1", session);
+    const start = await get(testEnv, "/auth/oidc/start?link=1", session, SAME);
     const path = provider.authorize(start.headers.get("location") ?? "", { sub: "subject-free" });
     const state = setCookies(start)[OIDC_COOKIE] as string;
     const lost = await get(testEnv, path, { [OIDC_COOKIE]: state });
@@ -396,5 +455,471 @@ describe("OIDC with an Entra ID tenant", () => {
       upn: "erika@example.org",
     });
     expect(await failure(flow.callback)).toEqual({ code: "tokenInvalid", reason: "tenant" });
+  });
+});
+
+/** The cookie value of a session cookie header, for `get`. */
+const sessionOf = (cookie: string): Record<string, string> => ({
+  [SESSION_COOKIE]: cookie.slice(SESSION_COOKIE.length + 1),
+});
+
+/** Makes a session's sign-in older than the recent sign-in window. */
+async function ageSession(cookie: string, minutes: number): Promise<void> {
+  const user = await readSession(env, cookie.slice(SESSION_COOKIE.length + 1));
+  await env.DB.prepare(
+    "UPDATE sessions SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?) WHERE id = ?",
+  )
+    .bind(`-${minutes} minutes`, user?.sessionId)
+    .run();
+}
+
+/** Starts a flow and plays the provider; returns the callback path and the state cookie. */
+async function startAndAuthorize(
+  query: string,
+  claims: Record<string, unknown>,
+  cookies: Record<string, string> = {},
+): Promise<{ path: string; state: string; start: Response }> {
+  const start = await get(testEnv, `/auth/oidc/start${query}`, cookies, SAME);
+  expect(start.status).toBe(302);
+  const path = provider.authorize(start.headers.get("location") ?? "", claims);
+  return { path, state: setCookies(start)[OIDC_COOKIE] as string, start };
+}
+
+async function createInviteToken(
+  role: "admin" | "organiser",
+): Promise<{ token: string; orgId: string }> {
+  const admin = await signInAs("admin");
+  const res = await post(testEnv, "/api/v1/admin/invites", admin.cookie, { role });
+  return { token: ((await res.json()) as { token: string }).token, orgId: admin.orgId };
+}
+
+const codeOf = async (res: Response): Promise<string> =>
+  ((await res.json()) as { code: string }).code;
+
+describe("OIDC token checks", () => {
+  beforeEach(() => useProvider());
+
+  it("refuses a token of another issuer and a discovery document of another issuer", async () => {
+    await linkedUser(ISSUER, "subject-iss");
+    const flow = await signInFlow("", { sub: "subject-iss", iss: "https://other.example.org" });
+    expect(await failure(flow.callback)).toEqual({ code: "tokenInvalid", reason: "issuer" });
+    clearOidcCache();
+    provider.discoveryIssuer = "https://other.example.org";
+    const start = await get(testEnv, "/auth/oidc/start", {}, SAME);
+    expect(start.status).toBe(502);
+    expect(await failure(start)).toEqual({ code: "unavailable", reason: "issuer mismatch" });
+  });
+
+  it("checks azp for a list audience and any azp", async () => {
+    await linkedUser(ISSUER, "subject-azp");
+    const list = await signInFlow("", { sub: "subject-azp", aud: ["client-1", "other"] });
+    expect(await failure(list.callback)).toEqual({
+      code: "tokenInvalid",
+      reason: "authorized party",
+    });
+    const foreign = await signInFlow("", { sub: "subject-azp", azp: "other" });
+    expect(await failure(foreign.callback)).toEqual({
+      code: "tokenInvalid",
+      reason: "authorized party",
+    });
+    const ok = await signInFlow("", {
+      sub: "subject-azp",
+      aud: ["client-1", "other"],
+      azp: "client-1",
+    });
+    expect(ok.callback.status).toBe(302);
+  });
+
+  it("refuses a token issued in the future or not yet valid", async () => {
+    await linkedUser(ISSUER, "subject-time");
+    const now = Math.floor(Date.now() / 1000);
+    const future = await signInFlow("", { sub: "subject-time", iat: now + 600, exp: now + 900 });
+    expect(await failure(future.callback)).toEqual({
+      code: "tokenInvalid",
+      reason: "issued in the future",
+    });
+    const early = await signInFlow("", { sub: "subject-time", nbf: now + 600 });
+    expect(await failure(early.callback)).toEqual({
+      code: "tokenInvalid",
+      reason: "not yet valid",
+    });
+  });
+
+  it("reloads the key set once for an unknown kid, so key rotation works", async () => {
+    await linkedUser(ISSUER, "subject-kid");
+    expect((await signInFlow("", { sub: "subject-kid" })).callback.status).toBe(302);
+    expect(provider.jwksFetches).toBe(1);
+    await provider.rotate();
+    expect((await signInFlow("", { sub: "subject-kid" })).callback.status).toBe(302);
+    expect(provider.jwksFetches).toBe(2);
+    const unknown = await signInFlow("", { sub: "subject-kid", __kid: "no-such-key" });
+    expect(await failure(unknown.callback)).toEqual({
+      code: "tokenInvalid",
+      reason: "unknown key",
+    });
+    expect(provider.jwksFetches).toBe(3);
+  });
+
+  it("refuses a token without kid when the key set has several keys", async () => {
+    await linkedUser(ISSUER, "subject-nokid");
+    expect((await signInFlow("", { sub: "subject-nokid", __kid: undefined })).callback.status).toBe(
+      302,
+    );
+    await provider.publishExtraKey();
+    clearOidcCache();
+    const several = await signInFlow("", { sub: "subject-nokid", __kid: undefined });
+    expect(await failure(several.callback)).toEqual({
+      code: "tokenInvalid",
+      reason: "unknown key",
+    });
+  });
+
+  it("refuses a DER-encoded ES256 signature", async () => {
+    vi.restoreAllMocks();
+    await useProvider(ISSUER, {}, "ES256");
+    await linkedUser(ISSUER, "subject-der");
+    const der = await signInFlow("", { sub: "subject-der", __der: true });
+    expect(await failure(der.callback)).toEqual({ code: "tokenInvalid", reason: "signature" });
+  });
+
+  it("shows the error page for a malformed header or a broken key", async () => {
+    await linkedUser(ISSUER, "subject-broken");
+    const header = await signInFlow("", { sub: "subject-broken", __rawHeader: "null" });
+    expect(header.callback.status).toBe(403);
+    expect(await failure(header.callback)).toEqual({ code: "tokenInvalid", reason: "format" });
+    provider.brokenJwk = true;
+    clearOidcCache();
+    const key = await signInFlow("", { sub: "subject-broken" });
+    expect(key.callback.status).toBe(403);
+    expect(await failure(key.callback)).toEqual({ code: "tokenInvalid", reason: "key" });
+  });
+});
+
+describe("OIDC races and invites", () => {
+  beforeEach(() => useProvider());
+
+  it("lets only one of two parallel replays of a callback through", async () => {
+    await linkedUser(ISSUER, "subject-race");
+    const { path, state } = await startAndAuthorize("", { sub: "subject-race" });
+    const results = await Promise.all([
+      get(testEnv, path, { [OIDC_COOKIE]: state }),
+      get(testEnv, path, { [OIDC_COOKIE]: state }),
+    ]);
+    expect(results.map((r) => r.status).sort((a, b) => a - b)).toEqual([302, 400]);
+    expect(results.filter((r) => setCookies(r)[SESSION_COOKIE])).toHaveLength(1);
+  });
+
+  it("lets only one of two parallel sign-ins use one invite", async () => {
+    const { token } = await createInviteToken("organiser");
+    const users = await count("SELECT COUNT(*) AS n FROM users");
+    const a = await startAndAuthorize(`?invite=${token}`, { sub: "subject-race-a" });
+    const b = await startAndAuthorize(`?invite=${token}`, { sub: "subject-race-b" });
+    const results = await Promise.all([
+      get(testEnv, a.path, { [OIDC_COOKIE]: a.state }),
+      get(testEnv, b.path, { [OIDC_COOKIE]: b.state }),
+    ]);
+    const statuses = results.map((r) => r.status).sort((a, b) => a - b);
+    expect(statuses).toEqual([302, 403]);
+    const loser = results.find((r) => r.status === 403) as Response;
+    expect(await failure(loser)).toEqual({ code: "inviteInvalid", reason: "invite" });
+    expect(await count("SELECT COUNT(*) AS n FROM users")).toBe(users + 1);
+  });
+
+  it("gives an admin invite the admin role", async () => {
+    const { token, orgId } = await createInviteToken("admin");
+    const flow = await signInFlow(`?invite=${token}`, { sub: "subject-admin-invite" });
+    expect(await meOf(flow.cookies[SESSION_COOKIE])).toMatchObject({ orgId, role: "admin" });
+  });
+
+  it("shows a generic error, not 'already linked', for a database error on an invite", async () => {
+    const { token } = await createInviteToken("organiser");
+    const { path, state } = await startAndAuthorize(`?invite=${token}`, { sub: "subject-db" });
+    const broken = withDb(withOidc(provider.env), {
+      prepare: (sql: string) => realDb.prepare(sql),
+      batch: () => Promise.reject(new Error("D1_ERROR: storage unavailable")),
+    });
+    const res = await get(broken, path, { [OIDC_COOKIE]: state });
+    expect(await failure(res)).toEqual({ code: "failed", reason: "database" });
+  });
+});
+
+describe("OIDC account flows", () => {
+  beforeEach(() => useProvider());
+
+  it("refuses a cross-site start of a link or an invite, also without Fetch Metadata", async () => {
+    const { cookie } = await signInAs("organiser");
+    const { token } = await createInviteToken("organiser");
+    for (const query of ["?link=1", `?invite=${token}`]) {
+      for (const headers of [{ "sec-fetch-site": "cross-site" }, {}] as Record<string, string>[]) {
+        const res = await get(testEnv, `/auth/oidc/start${query}`, sessionOf(cookie), headers);
+        expect(await failure(res)).toEqual({ code: "crossSite", reason: "sec-fetch-site" });
+      }
+    }
+    // A matching Origin is proof too.
+    const withOrigin = await get(testEnv, "/auth/oidc/start?link=1", sessionOf(cookie), {
+      origin: ORIGIN,
+    });
+    expect(withOrigin.status).toBe(302);
+  });
+
+  it("asks the provider to pick the account for invites and links only", async () => {
+    const { cookie } = await signInAs("organiser");
+    const { token } = await createInviteToken("organiser");
+    const prompt = async (query: string, e: Env = testEnv): Promise<string | null> => {
+      const res = await get(e, `/auth/oidc/start${query}`, sessionOf(cookie), SAME);
+      return new URL(res.headers.get("location") ?? "").searchParams.get("prompt");
+    };
+    expect(await prompt("?link=1")).toBe("select_account");
+    expect(await prompt(`?invite=${token}`)).toBe("select_account");
+    expect(await prompt("")).toBeNull();
+    expect(await prompt("?link=1", withOidc({ ...provider.env, OIDC_PROMPT: "login" }))).toBe(
+      "login",
+    );
+    expect(await prompt("?link=1", withOidc({ ...provider.env, OIDC_PROMPT: "none" }))).toBe(
+      "select_account",
+    );
+  });
+
+  it("needs a recent sign-in to link an account or add a passkey", async () => {
+    const { cookie } = await signInAs("organiser");
+    await ageSession(cookie, 20);
+    const start = await get(testEnv, "/auth/oidc/start?link=1", sessionOf(cookie), SAME);
+    expect(start.status).toBe(302);
+    expect(start.headers.get("location")).toBe("/login?next=%2Fadmin%2Faccount&reauth=1");
+    expect(setCookies(start)[OIDC_COOKIE]).toBeUndefined();
+    const page = await (await get(testEnv, "/admin/account", sessionOf(cookie))).text();
+    expect(page).toContain('data-slot="reauth"');
+    expect(page).not.toContain('data-action="add-passkey"');
+    expect(page).not.toContain("/auth/oidc/start?link=1");
+    const options = await post(testEnv, "/api/v1/admin/account/passkey/options", cookie, {});
+    expect(options.status).toBe(403);
+    expect(await codeOf(options)).toBe("reauthRequired");
+    // The check runs again when the passkey comes back.
+    const fresh = await signInAs("organiser");
+    const started = await post(testEnv, "/api/v1/admin/account/passkey/options", fresh.cookie, {});
+    expect(started.status).toBe(200);
+    const begun = (await started.json()) as {
+      challengeId: string;
+      options: { challenge: string; rp: { id: string }; user: { id: string } };
+    };
+    await ageSession(fresh.cookie, 20);
+    const late = await post(testEnv, "/api/v1/admin/account/passkey/verify", fresh.cookie, {
+      challengeId: begun.challengeId,
+      response: await (await SoftAuthenticator.create()).register(begun.options, ORIGIN),
+    });
+    expect(late.status).toBe(403);
+    expect(await codeOf(late)).toBe("reauthRequired");
+  });
+
+  it("confirms a pending link only in the session that started it, and not after it expired", async () => {
+    const { cookie, userId } = await signInAs("organiser");
+    const flow = await signInFlow("?link=1", { sub: "subject-pending" }, sessionOf(cookie));
+    const id = (flow.callback.headers.get("location") ?? "").split("/").at(-1);
+    // Another session of the same user and another user cannot confirm it or see it.
+    const { createSession } = await import("../src/auth/session");
+    const sameUser = `${SESSION_COOKIE}=${(await createSession(env, userId)).cookie}`;
+    const other = (await signInAs("organiser")).cookie;
+    for (const foreign of [sameUser, other]) {
+      const res = await post(testEnv, "/api/v1/admin/account/oidc/confirm", foreign, { id });
+      expect(res.status).toBe(404);
+      expect((await get(testEnv, `/admin/account/link/${id}`, sessionOf(foreign))).status).toBe(
+        404,
+      );
+    }
+    // The pending link is still there for its own session.
+    expect((await get(testEnv, `/admin/account/link/${id}`, sessionOf(cookie))).status).toBe(200);
+    await env.DB.prepare("UPDATE oidc_pending_links SET expires_at = 0 WHERE id = ?")
+      .bind(id)
+      .run();
+    const expired = await post(testEnv, "/api/v1/admin/account/oidc/confirm", cookie, { id });
+    expect(expired.status).toBe(404);
+    expect(await count("SELECT COUNT(*) AS n FROM oidc_identities WHERE user_id = ?", userId)).toBe(
+      0,
+    );
+  });
+
+  it("refuses a link callback after the session changed", async () => {
+    const { cookie, userId } = await signInAs("organiser");
+    const { path, state } = await startAndAuthorize(
+      "?link=1",
+      { sub: "subject-swap" },
+      sessionOf(cookie),
+    );
+    // A new sign-in of the same user in between ends the old session and starts another one.
+    const { createSession } = await import("../src/auth/session");
+    const fresh = await createSession(env, userId);
+    const res = await get(testEnv, path, { [OIDC_COOKIE]: state, [SESSION_COOKIE]: fresh.cookie });
+    expect(await failure(res)).toEqual({ code: "linkSignedOut", reason: "session" });
+  });
+
+  it("adds a passkey for a signed-in user, bound to the session", async () => {
+    const { cookie, userId } = await signInAs("organiser");
+    const authenticator = await SoftAuthenticator.create();
+    const start = await post(testEnv, "/api/v1/admin/account/passkey/options", cookie, {});
+    expect(start.status).toBe(200);
+    const { challengeId, options } = (await start.json()) as {
+      challengeId: string;
+      options: { challenge: string; rp: { id: string }; user: { id: string } };
+    };
+    const response = await authenticator.register(options, ORIGIN);
+    // The challenge belongs to this session: another session of the user cannot use it.
+    const { createSession } = await import("../src/auth/session");
+    const other = await createSession(env, userId);
+    const foreign = await post(
+      testEnv,
+      "/api/v1/admin/account/passkey/verify",
+      `${SESSION_COOKIE}=${other.cookie}`,
+      { challengeId, response },
+    );
+    expect(foreign.status).toBe(400);
+    expect(await codeOf(foreign)).toBe("passkeyRejected");
+
+    const again = await post(testEnv, "/api/v1/admin/account/passkey/options", cookie, {});
+    const second = (await again.json()) as {
+      challengeId: string;
+      options: { challenge: string; rp: { id: string }; user: { id: string } };
+    };
+    const verified = await post(testEnv, "/api/v1/admin/account/passkey/verify", cookie, {
+      challengeId: second.challengeId,
+      response: await authenticator.register(second.options, ORIGIN),
+    });
+    expect(verified.status).toBe(200);
+    expect(
+      await count("SELECT COUNT(*) AS n FROM passkey_credentials WHERE user_id = ?", userId),
+    ).toBe(1);
+
+    // The new passkey signs in.
+    const login = await post(testEnv, "/api/v1/auth/login/options", "", {});
+    const loginStart = (await login.json()) as {
+      challengeId: string;
+      options: { challenge: string };
+    };
+    const assertion = await authenticator.login(loginStart.options, ORIGIN);
+    const signedIn = await post(testEnv, "/api/v1/auth/login/verify", "", {
+      challengeId: loginStart.challengeId,
+      response: assertion,
+    });
+    expect(signedIn.status).toBe(200);
+    expect(((await signedIn.json()) as { userId: string }).userId).toBe(userId);
+  });
+
+  it("keeps a working method when the user has an account of an old issuer", async () => {
+    const { cookie, userId } = await signInAs("organiser");
+    const oldId = randomId();
+    const currentId = randomId();
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO oidc_identities (id, issuer, subject, user_id) VALUES (?, ?, ?, ?)",
+      ).bind(oldId, "https://old-idp.example.org", "subject-old", userId),
+      env.DB.prepare(
+        "INSERT INTO oidc_identities (id, issuer, subject, user_id) VALUES (?, ?, ?, ?)",
+      ).bind(currentId, ISSUER, "subject-current", userId),
+    ]);
+    const page = await (await get(testEnv, "/admin/account", sessionOf(cookie))).text();
+    expect(page).toContain(`data-account="${oldId}" data-active="false"`);
+    const refused = await post(testEnv, "/api/v1/admin/account/oidc/unlink", cookie, {
+      id: currentId,
+    });
+    expect(refused.status).toBe(409);
+    expect(await codeOf(refused)).toBe("lastSignInMethod");
+    const removed = await post(testEnv, "/api/v1/admin/account/oidc/unlink", cookie, { id: oldId });
+    expect(removed.status).toBe(200);
+  });
+
+  it("does not unlink another user's account and needs a same-site JSON request", async () => {
+    const otherUser = await linkedUser(ISSUER, "subject-foreign");
+    const foreign = await env.DB.prepare("SELECT id FROM oidc_identities WHERE user_id = ?")
+      .bind(otherUser)
+      .first<{ id: string }>();
+    const { cookie } = await signInAs("organiser");
+    const res = await post(testEnv, "/api/v1/admin/account/oidc/unlink", cookie, {
+      id: foreign?.id,
+    });
+    expect(res.status).toBe(404);
+    expect(await codeOf(res)).toBe("notFound");
+    const crossSite = await post(
+      testEnv,
+      "/api/v1/admin/account/oidc/unlink",
+      cookie,
+      { id: foreign?.id },
+      { "sec-fetch-site": "cross-site" },
+    );
+    expect(crossSite.status).toBe(403);
+    const form = await app.request(
+      `${ORIGIN}/api/v1/admin/account/oidc/unlink`,
+      {
+        method: "POST",
+        headers: { cookie, "content-type": "application/x-www-form-urlencoded" },
+        body: `id=${foreign?.id}`,
+      },
+      testEnv,
+    );
+    expect(form.status).toBe(415);
+    expect(await count("SELECT COUNT(*) AS n FROM oidc_identities WHERE id = ?", foreign?.id)).toBe(
+      1,
+    );
+  });
+});
+
+describe("OIDC with Google as issuer", () => {
+  beforeEach(() =>
+    useProvider("https://accounts.google.com", { OIDC_ALLOWED_DOMAINS: "example.org" }),
+  );
+
+  it("needs the hosted domain claim when domains are set", async () => {
+    await linkedUser("https://accounts.google.com", "subject-google");
+    const consumer = await signInFlow("", { sub: "subject-google" });
+    expect(await failure(consumer.callback)).toEqual({
+      code: "domainNotAllowed",
+      reason: "hosted domain",
+    });
+    const workspace = await signInFlow("", { sub: "subject-google", hd: "example.org" });
+    expect(workspace.callback.status).toBe(302);
+  });
+});
+
+describe("account page while OIDC is off", () => {
+  /** A database that fails every statement on an OIDC table, as before migration 0004. */
+  const withoutOidcTables = (extra: Record<string, string> = {}): TestEnv => {
+    return withDb(withOidc(extra), {
+      prepare: (sql: string) => {
+        if (sql.includes("oidc_")) throw new Error("D1_ERROR: no such table");
+        return realDb.prepare(sql);
+      },
+      batch: <T>(statements: D1PreparedStatement[]) => realDb.batch<T>(statements),
+    });
+  };
+
+  it("renders the account page and answers 404 for the OIDC account API without the OIDC tables", async () => {
+    // Earlier tests in this file must not have switched OIDC on in the shared env.
+    expect((env as Env).OIDC_ISSUER).toBeUndefined();
+    const { cookie } = await signInAs("organiser");
+    const off = withoutOidcTables();
+    const page = await get(off, "/admin/account", sessionOf(cookie));
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).not.toContain("/auth/oidc/start");
+    expect(html).not.toContain("data-account=");
+    for (const path of [
+      "/api/v1/admin/account/oidc/unlink",
+      "/api/v1/admin/account/oidc/confirm",
+    ]) {
+      const res = await post(off, path, cookie, { id: "x" });
+      expect(res.status).toBe(404);
+    }
+    for (const path of ["/login", "/invite/abc", "/admin"]) {
+      expect((await get(off, path, sessionOf(cookie))).status).toBe(200);
+    }
+  });
+
+  it("control: the same database refuses the account page while OIDC is on", async () => {
+    const { cookie } = await signInAs("organiser");
+    const on = withoutOidcTables({
+      OIDC_ISSUER: ISSUER,
+      OIDC_CLIENT_ID: "client-1",
+      OIDC_CLIENT_SECRET: "secret-1",
+    });
+    const page = await get(on, "/admin/account", sessionOf(cookie));
+    expect(page.status).toBe(500);
   });
 });

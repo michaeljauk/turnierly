@@ -29,6 +29,11 @@ interface TurnierwandSecrets {
   OIDC_ALLOWED_DOMAINS?: string;
   /** Scopes in addition to "openid profile email", separated by spaces or commas. */
   OIDC_EXTRA_SCOPES?: string;
+  /**
+   * `prompt` for invite and link flows: "select_account" (default), "login" or "consent", or a
+   * space-separated mix. Unknown values fall back to the default. Plain sign-ins send no prompt.
+   */
+  OIDC_PROMPT?: string;
 }
 
 interface Env extends TurnierwandSecrets {}

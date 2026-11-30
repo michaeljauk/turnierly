@@ -96,6 +96,7 @@ export const en = {
       signedInAs: "Signed in as {name}",
       oidcIntro: "Or sign in with the account of your organisation.",
       oidcSubmit: "Sign in with organisation",
+      reauthNotice: "Sign in again to continue.",
       oidcInviteIntro:
         "Or join with the account of your organisation. Your name comes from that account.",
     },
@@ -111,6 +112,15 @@ export const en = {
       lastMethodHint: "You need at least one way to sign in, so the last one stays.",
       linkAccount: "Link organisation account",
       linked: "The organisation account is linked. You can now sign in with it.",
+      passkeyAdded: "The passkey is added. You can now sign in with it.",
+      addPasskey: "Add passkey",
+      inactiveAccount: "provider no longer set up",
+      reauthHint: "To add a passkey or link an account, sign in again first.",
+      reauthLink: "Sign in again",
+      confirmTitle: "Link organisation account",
+      confirmText: "Link the account {account} at {host} to your user {name}?",
+      confirmHint: "After that, this account signs in as you. Only confirm your own account.",
+      confirm: "Link account",
     },
     oidc: {
       errorTitle: "Sign-in failed",
@@ -129,6 +139,7 @@ export const en = {
       identityLinked: "This organisation account is linked to another user already.",
       linkSignedOut: "Your session ended. Sign in again and link the account then.",
       crossSite: "Start the sign-in from this site.",
+      failed: "The sign-in did not work. Try again.",
     },
     admin: {
       title: "Tournaments",
@@ -406,6 +417,10 @@ export const en = {
       loginFailed: "The passkey did not verify. Try again.",
       inviteInvalid: "The invite is used, expired or unknown. Ask for a new invite.",
       signedOut: "Please sign in again.",
+      pendingLinkInvalid: "The link expired or is unknown. Start it again from your account page.",
+      identityLinked:
+        "This organisation account is linked to a user already. Sign in with it instead.",
+      reauthRequired: "Sign in again first. Then repeat this step.",
       lastSignInMethod:
         "You need at least one way to sign in, so the last one stays. Do not remove it.",
       network: "No connection. Check the network and try again.",

@@ -150,19 +150,18 @@ open places. The admin snapshot keeps everything.
 Organisers sign in with a passkey. The session cookie `__Host-turnierwand_session` is HttpOnly,
 Secure and SameSite=Lax and lasts 12 hours. Logout ends it on the server.
 
-| Method | Path                         | Body                                        |
-| ------ | ---------------------------- | ------------------------------------------- |
-| GET    | `/setup`                     | answers `{ open: boolean }`                 |
-| POST   | `/setup/options`             | `{ token, displayName }`                    |
-| POST   | `/setup/verify`              | `{ token, challengeId, orgName, response }` |
-| POST   | `/auth/login/options`        | `{}`                                        |
-| POST   | `/auth/login/verify`         | `{ challengeId, response }`                 |
-| POST   | `/auth/logout`               | `{}`                                        |
-| GET    | `/auth/me`                   |                                             |
-| POST   | `/admin/invites`             | `{ role: "admin" \| "organiser" }` (admins) |
-| POST   | `/invites/options`           | `{ token, displayName }`                    |
-| POST   | `/invites/verify`            | `{ token, challengeId, response }`          |
-| POST   | `/admin/account/oidc/unlink` | `{ id }` of a linked OIDC account           |
+| Method | Path                  | Body                                        |
+| ------ | --------------------- | ------------------------------------------- |
+| GET    | `/setup`              | answers `{ open: boolean }`                 |
+| POST   | `/setup/options`      | `{ token, displayName }`                    |
+| POST   | `/setup/verify`       | `{ token, challengeId, orgName, response }` |
+| POST   | `/auth/login/options` | `{}`                                        |
+| POST   | `/auth/login/verify`  | `{ challengeId, response }`                 |
+| POST   | `/auth/logout`        | `{}`                                        |
+| GET    | `/auth/me`            |                                             |
+| POST   | `/admin/invites`      | `{ role: "admin" \| "organiser" }` (admins) |
+| POST   | `/invites/options`    | `{ token, displayName }`                    |
+| POST   | `/invites/verify`     | `{ token, challengeId, response }`          |
 
 `*/options` answer `{ challengeId, options }`. Pass `options` to `navigator.credentials.create()`
 or `.get()` (for example with `@simplewebauthn/browser`) and send the JSON credential as
@@ -192,8 +191,22 @@ browser routes outside `/api/v1`; they answer 404 when the feature is off.
 browser: the cookie must match `state`. It exchanges the code, checks the ID token (RS256 or
 ES256, `iss`, `aud`, `exp`, `iat`, `nonce`, and `tid` for Entra ID) and ends in the same session
 as a passkey login. A failed sign-in shows a page with a short code for the administrator.
-`/admin/account/oidc/unlink` (API) removes a linked account; it answers `409 lastSignInMethod`
-when that account is the user's last sign-in method.
+For `link=1`, the session must come from a sign-in in the last 10 minutes; otherwise `start`
+redirects to `/login?reauth=1`. `start` with `invite` or `link` needs `Sec-Fetch-Site:
+same-origin` (or a matching `Origin`). The callback of a link stores the account as pending (5
+minutes, bound to the session) and redirects to `/admin/account/link/<id>`, where the user
+confirms it.
+
+Account API, under `/api/v1/admin/account` (signed in, JSON, same origin):
+
+| Method | Path               | Body                         | Notes                                          |
+| ------ | ------------------ | ---------------------------- | ---------------------------------------------- |
+| POST   | `/oidc/confirm`    | `{ id }` of a pending link   | `404 pendingLinkInvalid`, `409 identityLinked` |
+| POST   | `/oidc/unlink`     | `{ id }` of a linked account | `409 lastSignInMethod`                         |
+| POST   | `/passkey/options` | `{}`                         | `403 reauthRequired` without a recent sign-in  |
+| POST   | `/passkey/verify`  | `{ challengeId, response }`  | adds a passkey to the signed-in user           |
+
+The `oidc/*` routes answer 404 while OIDC is off.
 
 ### Tournaments
 
