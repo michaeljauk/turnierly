@@ -1,7 +1,5 @@
-import { DEFAULT_DIRECTION, type Direction } from "../pages/theme";
 import { de } from "./de";
 import { en, type Messages } from "./en";
-import { applyVoice, VOICES } from "./voice";
 
 export type { Messages };
 
@@ -19,26 +17,13 @@ export function messagesFor(locale: Locale): Messages {
   return CATALOGS[locale];
 }
 
-/** The page text of a locale in the voice of a brand direction (see `./voice.ts`). */
-const uiCache = new Map<string, Messages["ui"]>();
-export function uiFor(locale: Locale, direction: Direction = DEFAULT_DIRECTION): Messages["ui"] {
-  const key = `${locale}:${direction}`;
-  let value = uiCache.get(key);
+/** The page text of a locale as JSON for the browser. Built once per locale and isolate. */
+const uiJson = new Map<Locale, string>();
+export function uiCatalogJson(locale: Locale): string {
+  let value = uiJson.get(locale);
   if (value === undefined) {
-    value = applyVoice(CATALOGS[locale].ui, VOICES[direction][locale]);
-    uiCache.set(key, value);
-  }
-  return value;
-}
-
-/** The page text as JSON for the browser. Built once per locale, direction and isolate. */
-const uiJson = new Map<string, string>();
-export function uiCatalogJson(locale: Locale, direction: Direction = DEFAULT_DIRECTION): string {
-  const key = `${locale}:${direction}`;
-  let value = uiJson.get(key);
-  if (value === undefined) {
-    value = JSON.stringify(uiFor(locale, direction));
-    uiJson.set(key, value);
+    value = JSON.stringify(CATALOGS[locale].ui);
+    uiJson.set(locale, value);
   }
   return value;
 }

@@ -77,9 +77,9 @@ later, pnpm 10 and a Cloudflare account.
    `vars` in the config file: a deploy would then replace the value from the dashboard.
 
    Optional, in the same place: `THEME_PRIMARY` sets your club colour as hex (for example
-   `#4169E1`). `UI_DIRECTION` picks the brand direction of the pages: `a`, `b` (default) or `c`.
-   To preview a direction or a colour before you set it, add `?direction=a` or `?primary=4169E1`
-   to the address of any page.
+   `#4169E1`). Buttons, links and markers take it; text in it is darkened where needed so it
+   stays readable. To preview a colour before you set it, add `?primary=4169E1` to the address
+   of any page.
 
 7. Open `<PUBLIC_URL>/setup`, enter the `SETUP_TOKEN` and register the passkey of the first
    organiser. Setup closes after that; you can delete `SETUP_TOKEN` with
@@ -98,11 +98,9 @@ pnpm check
 
 ## Fonts
 
-The pages use self-hosted fonts in `public/fonts/`, under the SIL Open Font License 1.1:
-Atkinson Hyperlegible Next (`public/fonts/OFL-atkinson-hyperlegible-next.txt`), Barlow
-(`public/fonts/OFL-barlow.txt`), Barlow Condensed (`public/fonts/OFL-barlow-condensed.txt`) and
-Archivo (`public/fonts/OFL-archivo.txt`).
-The licence files are served with the fonts. A page loads only the fonts of its brand direction.
+The pages use self-hosted fonts in `public/fonts/`, under the SIL Open Font License 1.1: Barlow
+(`public/fonts/OFL-barlow.txt`) and Barlow Condensed (`public/fonts/OFL-barlow-condensed.txt`).
+The licence files are served with the fonts.
 
 ## Contributing
 

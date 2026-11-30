@@ -2,9 +2,9 @@ import type { Context } from "hono";
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 import { type AppEnv, contentSecurityPolicy } from "../http";
-import { format, isLocale, type Locale, type Messages, uiCatalogJson, uiFor } from "../i18n";
+import { format, isLocale, type Locale, messagesFor, type Messages, uiCatalogJson } from "../i18n";
 import { Lockup } from "./brand";
-import { type Direction, isDirection, parseHex, themeOf } from "./theme";
+import { parseHex, primaryOf } from "./theme";
 
 /**
  * The page layer. Pages are thin server-rendered shells: the Worker renders the frame and puts
@@ -19,34 +19,27 @@ export interface PageContext {
   t: Messages["ui"];
   /** Fills `{slot}`s in a page text. */
   f: (template: string, values?: Record<string, string | number>) => string;
-  /** Brand direction of the page (see theme.ts). */
-  direction: Direction;
-  /** Club colour as six hex digits, or null for the colour of the direction. */
+  /** Club colour as six hex digits, or null for the brand colour (see theme.ts). */
   primary: string | null;
   /**
-   * The valid preview parameters of this request (`direction=a&primary=4169e1`), or "". Links
-   * inside the site carry them, so a preview survives navigation.
+   * The valid colour preview of this request (`primary=4169e1`), or "". Links inside the site
+   * carry it, so a preview survives navigation.
    */
   preview: string;
 }
 
-/** Locale from `?lang=`, German by default. Direction and club colour from theme.ts. */
+/** Locale from `?lang=`, German by default. Club colour from theme.ts. */
 export function pageContext(c: Context<AppEnv>): PageContext {
   const lang = c.req.query("lang");
   const locale: Locale = isLocale(lang) ? lang : "de";
-  const { direction, primary } = themeOf(c.env, (name) => c.req.query(name));
-  const preview = new URLSearchParams();
-  const askedDirection = c.req.query("direction");
-  if (isDirection(askedDirection)) preview.set("direction", askedDirection);
-  const askedPrimary = parseHex(c.req.query("primary"));
-  if (askedPrimary) preview.set("primary", askedPrimary);
+  const primary = primaryOf(c.env, (name) => c.req.query(name));
+  const asked = parseHex(c.req.query("primary"));
   return {
     locale,
-    t: uiFor(locale, direction),
+    t: messagesFor(locale).ui,
     f: (template, values) => format(locale, template, values),
-    direction,
     primary,
-    preview: preview.toString(),
+    preview: asked ? `primary=${asked}` : "",
   };
 }
 
@@ -87,7 +80,7 @@ function otherLanguageHref(path: string, locale: Locale): string {
 export function Document(props: DocumentProps) {
   const { ctx } = props;
   return (
-    <html lang={ctx.locale} data-direction={ctx.direction}>
+    <html lang={ctx.locale}>
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -104,9 +97,7 @@ export function Document(props: DocumentProps) {
           type="application/json"
           id="turnierwand-ui"
           dangerouslySetInnerHTML={{
-            __html: scriptJson(
-              `{"locale":"${ctx.locale}","ui":${uiCatalogJson(ctx.locale, ctx.direction)}}`,
-            ),
+            __html: scriptJson(`{"locale":"${ctx.locale}","ui":${uiCatalogJson(ctx.locale)}}`),
           }}
         />
         {Object.entries(props.data ?? {}).map(([id, json]) => (
@@ -126,7 +117,7 @@ export function Document(props: DocumentProps) {
         {props.langSwitch && props.path ? (
           <footer class="page-footer">
             <span class="footer-brand">
-              <Lockup direction={ctx.direction} size={20} />
+              <Lockup size={20} />
             </span>
             <a
               href={otherLanguageHref(props.path, ctx.locale)}

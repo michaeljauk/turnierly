@@ -27,7 +27,7 @@ const pathOf = (c: Context<AppEnv>): string => {
   return `${url.pathname}${url.search}`;
 };
 
-/** A link inside the site that keeps the language and the preview parameters. */
+/** A link inside the site that keeps the language and the colour preview. */
 const href = (ctx: PageContext, path: string): string => {
   const extra = [ctx.locale === "de" ? "" : "lang=en", ctx.preview].filter(Boolean).join("&");
   return extra ? `${path}${path.includes("?") ? "&" : "?"}${extra}` : path;
@@ -36,7 +36,7 @@ const href = (ctx: PageContext, path: string): string => {
 function Brand(props: { ctx: PageContext; to: string }) {
   return (
     <a class="brand" href={href(props.ctx, props.to)}>
-      <Lockup direction={props.ctx.direction} />
+      <Lockup />
     </a>
   );
 }
@@ -74,7 +74,7 @@ pages.get("/", (c) => {
       <main id="main" class="page landing">
         <div class="home-copy">
           <p class="brand home-brand">
-            <Lockup direction={ctx.direction} size={40} />
+            <Lockup size={40} />
           </p>
           <h1>{ctx.t.home.headline}</h1>
           <p class="lead">{ctx.t.home.intro}</p>

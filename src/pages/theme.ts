@@ -2,23 +2,13 @@ import { Hono } from "hono";
 import type { AppEnv } from "../http";
 
 /**
- * Brand direction and club colour of the pages.
+ * Club colour of the pages.
  *
- * A direction is one complete brand of turnierwand: wordmark, colours, type and the voice of the
- * page texts. `UI_DIRECTION` picks it for a deployment; `?direction=` overrides it on one request
- * for a preview. A club sets only its primary colour (`THEME_PRIMARY`, or `?primary=` for a
- * preview). The colour reaches the page as a small style sheet, `/theme.css?p=<hex>`, because the
- * Content Security Policy allows no inline styles.
+ * A club sets only its primary colour: `THEME_PRIMARY`, or `?primary=` for a preview on one
+ * request. Everything else is the turnierwand brand. The colour reaches the page as a small style
+ * sheet, `/theme.css?p=<hex>`, because the Content Security Policy allows no inline styles.
  */
-export const DIRECTIONS = ["a", "b", "c"] as const;
-export type Direction = (typeof DIRECTIONS)[number];
-export const DEFAULT_DIRECTION: Direction = "b";
-
 const HEX = /^#?([0-9a-f]{6})$/i;
-
-export function isDirection(value: string | undefined): value is Direction {
-  return (DIRECTIONS as readonly string[]).includes(value ?? "");
-}
 
 /** "4169e1" from "#4169E1" or "4169e1"; null for anything else. */
 export function parseHex(value: string | undefined): string | null {
@@ -26,25 +16,12 @@ export function parseHex(value: string | undefined): string | null {
   return match?.[1] ? match[1].toLowerCase() : null;
 }
 
-interface ThemeSettings {
-  UI_DIRECTION?: string;
-  THEME_PRIMARY?: string;
-}
-
-/** Direction and primary colour of a request: preview parameter, then setting, then default. */
-export function themeOf(
-  env: ThemeSettings,
+/** Club colour of a request: preview parameter, then setting, else null (the brand colour). */
+export function primaryOf(
+  env: { THEME_PRIMARY?: string },
   query: (name: string) => string | undefined,
-): { direction: Direction; primary: string | null } {
-  const asked = query("direction");
-  const configured = env.UI_DIRECTION?.trim();
-  const direction = isDirection(asked)
-    ? asked
-    : isDirection(configured)
-      ? configured
-      : DEFAULT_DIRECTION;
-  const primary = parseHex(query("primary")) ?? parseHex(env.THEME_PRIMARY);
-  return { direction, primary };
+): string | null {
+  return parseHex(query("primary")) ?? parseHex(env.THEME_PRIMARY);
 }
 
 type Rgb = [number, number, number];
@@ -84,44 +61,57 @@ const BLACK: Rgb = [0, 0, 0];
 const rounded = (rgb: Rgb): Rgb => toRgb(toHex(rgb).slice(1));
 
 /** Text on a fill: white or near black, whichever reads better, and its contrast. */
-const INK: Rgb = [16, 20, 28];
+/** The ink of the brand (#121a2c in app.css). */
+const INK: Rgb = [18, 26, 44];
 function textOn(fill: Rgb): { text: Rgb; ratio: number } {
   const onWhite = contrast(fill, WHITE);
   const onInk = contrast(fill, INK);
   return onWhite >= onInk ? { text: WHITE, ratio: onWhite } : { text: INK, ratio: onInk };
 }
 
+/** The light grey of small fills (tags, disabled buttons) in app.css. Text must read on it too. */
+const SURFACE_2: Rgb = [246, 247, 249];
+
+/** `rgb` darkened in small steps until `ok` holds. Bounded, so it always ends. */
+function darkenUntil(rgb: Rgb, ok: (c: Rgb) => boolean): Rgb {
+  let out = rgb;
+  for (let step = 0; step < 40 && !ok(out); step++) out = rounded(mix(out, BLACK, 0.06));
+  return out;
+}
+
 /**
  * The colour tokens of a club colour.
  *
  * - `--primary` is the fill of buttons and markers. If neither white nor near black reaches
- *   4.5:1 on the club colour (mid greys and oranges), the fill is darkened until white does.
- * - `--primary-strong` is for links and small text. It is darkened until it reaches 4.5:1 on
- *   white and on `--primary-soft`, the tint behind outline buttons and chips.
- * - `--on-primary` is the text colour on `--primary`.
+ *   4.5:1 on the club colour (mid greys and oranges), the fill is darkened until one does.
+ * - `--on-primary` is the text on `--primary`.
+ * - `--primary-hover` and `--on-primary-hover` are the fill and text of a hovered button: a
+ *   darker fill with its own text colour, again at 4.5:1.
+ * - `--primary-strong` is for links and small text: at 4.5:1 on white, on `--primary-soft` (the
+ *   tint behind outline buttons and chips) and on the light grey of small fills.
+ * - `--primary-edge` is the border of a filled button. A very light club colour (white) gets a
+ *   darker edge, so the button does not vanish on the white page.
  */
 export function themeCss(hex: string): string {
   const base = toRgb(hex);
   const soft = rounded(mix(base, WHITE, 0.88));
-  let fill = base;
-  for (let step = 0; step < 30 && textOn(fill).ratio < 4.5; step++) {
-    fill = rounded(mix(fill, BLACK, 0.06));
-  }
-  let strong = base;
-  for (
-    let step = 0;
-    step < 30 && (contrast(strong, WHITE) < 4.5 || contrast(strong, soft) < 4.5);
-    step++
-  ) {
-    strong = rounded(mix(strong, BLACK, 0.06));
-  }
+  const fill = darkenUntil(base, (c) => textOn(c).ratio >= 4.5);
+  const hover = darkenUntil(rounded(mix(fill, BLACK, 0.12)), (c) => textOn(c).ratio >= 4.5);
+  const strong = darkenUntil(
+    base,
+    (c) => contrast(c, WHITE) >= 4.5 && contrast(c, soft) >= 4.5 && contrast(c, SURFACE_2) >= 4.5,
+  );
+  const edge = contrast(fill, WHITE) >= 1.5 ? fill : strong;
   return [
-    ":root[data-direction] {",
+    ":root {",
     `  --primary: ${toHex(fill)};`,
+    `  --on-primary: ${toHex(textOn(fill).text)};`,
+    `  --primary-hover: ${toHex(hover)};`,
+    `  --on-primary-hover: ${toHex(textOn(hover).text)};`,
     `  --primary-strong: ${toHex(strong)};`,
     `  --primary-soft: ${toHex(soft)};`,
     `  --primary-line: ${toHex(mix(base, WHITE, 0.6))};`,
-    `  --on-primary: ${toHex(textOn(fill).text)};`,
+    `  --primary-edge: ${toHex(edge)};`,
     "}",
     "",
   ].join("\n");

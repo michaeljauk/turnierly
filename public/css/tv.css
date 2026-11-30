@@ -1,7 +1,7 @@
 /*
  * TV view: fills a 16:9 screen, text sized from the viewport so it reads from 5 m. Every size
  * below is in em of the body, so a 4K screen gets the same layout as 1080p, only sharper. Light
- * surfaces in every direction: a hall is bright, and dark text on white carries furthest.
+ * surfaces: a hall is bright, and dark text on white carries furthest.
  */
 body.tv {
   margin: 0;
@@ -71,7 +71,6 @@ body.tv .page-footer {
   padding: 1.6vh 1.4vw;
   overflow: hidden;
   min-height: 0;
-  box-shadow: var(--shadow);
 }
 
 .tv-panel h2 {
@@ -83,25 +82,24 @@ body.tv .page-footer {
   margin-top: 0.9em;
 }
 
-/* Labels are in rem elsewhere; here they follow the screen. `:root[data-direction]` puts these
-   rules above the direction rules of app.css. */
-:root[data-direction] .tv thead th {
+/* Labels are in rem elsewhere; here they follow the screen. */
+.tv thead th {
   font-size: 0.62em;
 }
 
-:root[data-direction] .tv .badge,
-:root[data-direction] .tv .tag,
-:root[data-direction] .tv .live-badge {
+.tv .badge,
+.tv .tag,
+.tv .live-badge {
   font-size: 0.55em;
 }
 
-:root[data-direction] .tv .standings tbody td,
-:root[data-direction] .tv .standings tbody th,
-:root[data-direction] .tv .match-time {
+.tv .standings tbody td,
+.tv .standings tbody th,
+.tv .match-time {
   font-size: 1em;
 }
 
-:root[data-direction] .tv .standings td.pts {
+.tv .standings td.pts {
   font-size: 1.15em;
 }
 
@@ -160,12 +158,15 @@ body.tv .page-footer {
   display: none;
 }
 
-/* The live match on the TV: the score is the largest thing on the screen. */
+/* The live match on the TV: the score is the largest thing on the screen, on the
+   scoreboard yellow. */
 .tv-side [data-slot="live"] .match.live {
   display: grid;
   justify-items: center;
   text-align: center;
   padding: 0.7em 0.6em 0.8em;
+  background: var(--live);
+  border-color: var(--live);
 }
 
 .tv-side [data-slot="live"] .match.live .match-meta {
@@ -179,65 +180,21 @@ body.tv .page-footer {
   font-size: 1.45em;
   font-family: var(--font-display);
   font-weight: var(--display-weight);
-  font-stretch: var(--display-stretch);
   line-height: 1.1;
+}
+
+.tv-side [data-slot="live"] .match.live .match-meta,
+.tv-side [data-slot="live"] .match.live .match-time {
+  color: var(--ink);
 }
 
 .tv-side [data-slot="live"] .match.live .score {
   font-size: 2.1em;
   line-height: 1;
   min-width: 0;
-}
-
-:root[data-direction="a"] .tv-side [data-slot="live"] .match.live {
-  background: var(--live);
-  border-color: var(--live);
-}
-
-:root[data-direction="a"] .tv-side [data-slot="live"] .match.live .match-meta,
-:root[data-direction="a"] .tv-side [data-slot="live"] .match.live .match-time {
-  color: var(--ink);
-}
-
-:root[data-direction="a"] .tv-side [data-slot="live"] .match.live .score {
   background: #ffffff;
   border-radius: var(--radius);
   padding: 0.05em 0.2em 0;
-}
-
-:root[data-direction="c"] .tv-side [data-slot="live"] .match.live {
-  background: transparent;
-  border: 0;
-  padding: 0.4em 0;
-}
-
-:root[data-direction="c"] .tv-side [data-slot="live"] .match.live .match-teams {
-  gap: 0;
-  font-stretch: 100%;
-}
-
-:root[data-direction="c"] .tv-side [data-slot="live"] .match.live .team {
-  background: var(--ink);
-  color: #ffffff;
-  padding: 0.5em 0.8em;
-  align-self: stretch;
-  display: flex;
-  align-items: center;
-}
-
-:root[data-direction="c"] .tv-side [data-slot="live"] .match.live .team.home {
-  justify-content: flex-end;
-  clip-path: polygon(0.6em 0, 100% 0, 100% 100%, 0 100%);
-}
-
-:root[data-direction="c"] .tv-side [data-slot="live"] .match.live .team.away {
-  clip-path: polygon(0 0, 100% 0, calc(100% - 0.6em) 100%, 0 100%);
-}
-
-:root[data-direction="c"] .tv-side [data-slot="live"] .match.live .score {
-  background: var(--primary);
-  color: var(--on-primary);
-  padding: 0.08em 0.3em;
 }
 
 .tv .schedule th,
@@ -252,7 +209,6 @@ body.tv .page-footer {
 .tv-full .schedule td:last-child {
   font-family: var(--font-num);
   font-weight: var(--num-weight);
-  font-stretch: var(--num-stretch);
 }
 
 .tv-columns {

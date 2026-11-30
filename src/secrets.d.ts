@@ -7,9 +7,7 @@ interface TurnierwandSecrets {
   SETUP_TOKEN?: string;
   /** Public origin, e.g. "https://turniere.example.org". WebAuthn binds passkeys to its host. */
   PUBLIC_URL?: string;
-  /** Brand direction of the pages: "a", "b" or "c". Unset is "b". See src/pages/theme.ts. */
-  UI_DIRECTION?: string;
-  /** Club colour as hex, e.g. "#4169E1". Unset keeps the colour of the brand direction. */
+  /** Club colour as hex, e.g. "#4169E1". Unset keeps the brand colour. See src/pages/theme.ts. */
   THEME_PRIMARY?: string;
 }
 

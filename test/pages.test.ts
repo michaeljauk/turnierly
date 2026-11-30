@@ -142,13 +142,13 @@ describe("helper page", () => {
     const { token, linkId, version } = await setUpCup(cookie, "helper-page");
     const ok = await page(`/h/${token}`);
     expect(ok.res.status).toBe(200);
-    expect(ok.html).toContain("Ergebnisse eintragen");
+    expect(ok.html).toContain("Tore eintragen");
     expect(ok.html).toContain('src="/js/helper.js"');
     expect(embeddedSnapshot(ok.html).matches.length).toBeGreaterThan(0);
     expect(ok.res.headers.get("referrer-policy")).toBe("no-referrer");
     expect(ok.res.headers.get("cache-control")).toBe("no-store");
     const en = await page(`/h/${token}?lang=en`);
-    expect(en.html).toContain("Enter results");
+    expect(en.html).toContain("Enter goals");
 
     expect((await call("/h/not-a-token")).status).toBe(404);
     expect((await call("/h/AAAAAAAAAAAAAAAAAAAAAA")).status).toBe(404);
@@ -201,9 +201,9 @@ describe("public pages", () => {
     const de = await page("/t/plan-cup");
     expect(de.res.status).toBe(200);
     for (const label of [
-      "Jetzt spielt",
-      "Als Nächstes",
-      "Ergebnisse",
+      "Läuft gerade",
+      "Gleich dran",
+      "Abgepfiffen",
       "Tabellen",
       "Endstand",
       "Spielplan",
@@ -214,7 +214,7 @@ describe("public pages", () => {
     expect(de.html).toContain('href="/t/plan-cup/tv"');
     expect(embeddedSnapshot(de.html).tournament.slug).toBe("plan-cup");
     const en = await page("/t/plan-cup?lang=en&group=A");
-    expect(en.html).toContain("Playing now");
+    expect(en.html).toContain("On the pitch");
     expect(en.html).toContain("Final ranking");
     expect(en.html).toContain('href="/t/plan-cup?group=A"');
   });
