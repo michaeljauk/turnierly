@@ -1,12 +1,12 @@
 // The embed widget: /t/<slug>/embed?view=table|matches|next&group=<id>. Compact, live, and it
-// tells the parent page its height (message "turnierly:height"), see docs/embed.md.
+// tells the parent page its height (message "turnierwand:height"), see docs/embed.md.
 
 import { fill, h, readData, slot, t } from "./core.js";
 import { connectLive } from "./live.js";
 import { groupTables, matchList, pick, scheduleTable } from "./views.js";
 
-let snapshot = readData("turnierly-snapshot");
-const page = readData("turnierly-page") ?? { view: "matches", group: "" };
+let snapshot = readData("turnierwand-snapshot");
+const page = readData("turnierwand-page") ?? { view: "matches", group: "" };
 const slug = location.pathname.split("/")[2];
 const target = slot("embed");
 
@@ -41,7 +41,7 @@ function reportHeight() {
   const height = Math.ceil(document.documentElement.scrollHeight);
   if (height === lastHeight || window.parent === window) return;
   lastHeight = height;
-  window.parent.postMessage({ type: "turnierly:height", slug, height }, "*");
+  window.parent.postMessage({ type: "turnierwand:height", slug, height }, "*");
 }
 new ResizeObserver(reportHeight).observe(document.body);
 

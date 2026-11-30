@@ -67,7 +67,7 @@ describe("review m4: embed page", () => {
     const html = await res.text();
     const injected = /<meta http-equiv=refresh[^>]*>/.exec(html)?.[0] ?? null;
     expect(injected).toBeNull();
-    const block = /<script type="application\/json" id="turnierly-page">(.*?)<\/script>/s.exec(
+    const block = /<script type="application\/json" id="turnierwand-page">(.*?)<\/script>/s.exec(
       html,
     );
     expect(() => JSON.parse(block?.[1] ?? "")).not.toThrow();

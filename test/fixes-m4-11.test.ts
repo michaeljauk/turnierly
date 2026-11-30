@@ -364,7 +364,7 @@ describe("live status after a poll without an open socket (L1)", () => {
       removeEventListener: () => {},
     });
     vi.stubGlobal("window", { addEventListener: () => {}, removeEventListener: () => {} });
-    vi.stubGlobal("location", { href: "https://turnierly.example/t/x", protocol: "https:" });
+    vi.stubGlobal("location", { href: "https://turnierwand.example/t/x", protocol: "https:" });
     vi.stubGlobal("fetch", () => answer());
     FakeSocket.all = [];
   }
@@ -468,7 +468,7 @@ describe("live timers (round-10 review)", () => {
       addEventListener: (type: string, fn: () => void) => handlers.set(`win:${type}`, fn),
       removeEventListener: () => {},
     });
-    vi.stubGlobal("location", { href: "https://turnierly.example/t/x", protocol: "https:" });
+    vi.stubGlobal("location", { href: "https://turnierwand.example/t/x", protocol: "https:" });
     vi.stubGlobal("fetch", async () => new Response(null, { status: 304 }));
     FakeSocket.all = [];
   }

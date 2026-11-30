@@ -6,7 +6,7 @@ import { dateText, fill, h, readData, showConnection, slot, t } from "./core.js"
 import { connectLive } from "./live.js";
 import { groupTables, matchList, pick, renderHeader, scheduleTable } from "./views.js";
 
-let snapshot = readData("turnierly-snapshot");
+let snapshot = readData("turnierwand-snapshot");
 const slug = location.pathname.split("/")[2];
 const full = document.body.classList.contains("tv-full");
 /** Matches per column in the full view at 1080p. */

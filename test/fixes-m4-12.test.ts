@@ -308,7 +308,7 @@ describe("live state on a network that blocks the WebSocket upgrade (M2)", () =>
       removeEventListener: () => {},
     });
     vi.stubGlobal("window", { addEventListener: () => {}, removeEventListener: () => {} });
-    vi.stubGlobal("location", { href: "https://turnierly.example/h/x", protocol: "https:" });
+    vi.stubGlobal("location", { href: "https://turnierwand.example/h/x", protocol: "https:" });
     vi.stubGlobal("navigator", { onLine: online });
     vi.stubGlobal("fetch", fetchImpl);
     FailingSocket.all = [];

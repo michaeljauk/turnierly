@@ -38,7 +38,7 @@ function Brand(props: { ctx: PageContext; to: string }) {
         <rect x="2" y="2" width="28" height="28" rx="7" fill="currentColor" />
         <path d="M9 11h14M16 11v13" stroke="#fff" stroke-width="3" stroke-linecap="round" />
       </svg>
-      <span>turnierly</span>
+      <span>turnierwand</span>
     </a>
   );
 }
@@ -329,8 +329,8 @@ pages.get("/admin/t/:slug", async (c) => {
       title={row.name}
       script="admin.js"
       data={{
-        "turnierly-snapshot": snapshot.body,
-        "turnierly-page": JSON.stringify({ slug: c.req.param("slug"), role: user.role }),
+        "turnierwand-snapshot": snapshot.body,
+        "turnierwand-page": JSON.stringify({ slug: c.req.param("slug"), role: user.role }),
       }}
       langSwitch
       path={pathOf(c)}
@@ -393,7 +393,7 @@ pages.get("/h/:token", async (c) => {
       title={t.title}
       bodyClass="helper"
       script="helper.js"
-      data={{ "turnierly-snapshot": snapshot.body }}
+      data={{ "turnierwand-snapshot": snapshot.body }}
       langSwitch
       path={pathOf(c)}
     >
@@ -485,7 +485,7 @@ pages.get("/t/:slug", async (c) => {
       title={row.name}
       bodyClass="plan"
       script="public.js"
-      data={{ "turnierly-snapshot": snapshot.body }}
+      data={{ "turnierwand-snapshot": snapshot.body }}
       langSwitch
       path={pathOf(c)}
     >
@@ -576,7 +576,7 @@ pages.get("/t/:slug/tv", async (c) => {
       bodyClass={`tv ${full ? "tv-full" : "tv-split"}`}
       styles={["/css/tv.css"]}
       script="tv.js"
-      data={{ "turnierly-snapshot": snapshot.body }}
+      data={{ "turnierwand-snapshot": snapshot.body }}
     >
       <main id="main" class="tv-screen">
         <TournamentHeader ctx={ctx} row={row} />
@@ -623,7 +623,7 @@ pages.get("/t/:slug/print", async (c) => {
       bodyClass="print"
       styles={["/css/print.css"]}
       script="print.js"
-      data={{ "turnierly-snapshot": snapshot.body }}
+      data={{ "turnierwand-snapshot": snapshot.body }}
     >
       <main id="main" class="print-page">
         <p class="screen-only">
@@ -673,8 +673,8 @@ pages.get("/t/:slug/embed", async (c) => {
       bodyClass={`embed embed-${view}`}
       script="embed.js"
       data={{
-        "turnierly-snapshot": snapshot.body,
-        "turnierly-page": JSON.stringify({ view, group }),
+        "turnierwand-snapshot": snapshot.body,
+        "turnierwand-page": JSON.stringify({ view, group }),
       }}
     >
       <main id="main" class="embed-main">

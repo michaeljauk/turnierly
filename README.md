@@ -1,7 +1,9 @@
-# turnierly
+# turnierwand
+
+Formerly named turnierly.
 
 Plan football tournaments: groups, placement matches, live results, a public plan and a TV view.
-turnierly runs in your own [Cloudflare](https://www.cloudflare.com/) account, on the free plan.
+turnierwand runs in your own [Cloudflare](https://www.cloudflare.com/) account, on the free plan.
 
 [!["Buy Me A Coffee"](https://www.buymeacoffee.com/assets/img/custom_images/orange_img.png)](https://buymeacoffee.com/michaeljauk)
 
@@ -15,7 +17,7 @@ turnierly runs in your own [Cloudflare](https://www.cloudflare.com/) account, on
 ## Why
 
 Small clubs run tournaments with spreadsheets and paper. Parents ask for the next match, the
-organiser enters results by hand, and the group table is wrong again. turnierly keeps the plan, the
+organiser enters results by hand, and the group table is wrong again. turnierwand keeps the plan, the
 results and the tables in one place and shows them live. You host it yourself, so the data stays
 with you.
 
@@ -30,7 +32,7 @@ with you.
 
 ## Deploy
 
-turnierly runs in your own Cloudflare account on the Workers Free plan. You need Node.js 22 or
+turnierwand runs in your own Cloudflare account on the Workers Free plan. You need Node.js 22 or
 later, pnpm 10 and a Cloudflare account.
 
 1. Clone this repository, then install and sign in to Cloudflare in its folder:
@@ -43,7 +45,7 @@ later, pnpm 10 and a Cloudflare account.
 2. Create the database. The command prints a `database_id`:
 
    ```sh
-   pnpm exec wrangler d1 create turnierly
+   pnpm exec wrangler d1 create turnierwand
    ```
 
 3. Copy `wrangler.jsonc` to `wrangler.local.jsonc` and put the real `database_id` into the copy.
@@ -69,9 +71,9 @@ later, pnpm 10 and a Cloudflare account.
    ```
 
 6. Set the variable `PUBLIC_URL` to the address of your site, for example
-   `https://turnierly.<your-subdomain>.workers.dev` or your own domain. Passkeys are bound to this
+   `https://turnierwand.<your-subdomain>.workers.dev` or your own domain. Passkeys are bound to this
    host, so set it before the first login and do not change it later. Set it in the Cloudflare
-   dashboard (Workers & Pages > turnierly > Settings > Variables and Secrets). Do not add it to
+   dashboard (Workers & Pages > turnierwand > Settings > Variables and Secrets). Do not add it to
    `vars` in the config file: a deploy would then replace the value from the dashboard.
 
 7. Open `<PUBLIC_URL>/setup`, enter the `SETUP_TOKEN` and register the passkey of the first

@@ -4,7 +4,7 @@ import { randomToken, signPayload, verifyPayload } from "./crypto";
  * Organiser sessions. The cookie carries a signed session id; the row in D1 decides whether it
  * is still valid, so logging out or removing a user ends the session at once.
  */
-export const SESSION_COOKIE = "__Host-turnierly_session";
+export const SESSION_COOKIE = "__Host-turnierwand_session";
 /** Twelve hours: one tournament day. */
 export const SESSION_TTL_SECONDS = 60 * 60 * 12;
 

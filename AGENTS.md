@@ -5,7 +5,7 @@ repository. Humans: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## What this is
 
-turnierly plans football tournaments: group stage, placement and knockout matches, live result
+turnierwand plans football tournaments: group stage, placement and knockout matches, live result
 entry, a public plan and a TV view. It runs as one Cloudflare Worker on the Workers Free plan and is
 self-hosted. Live tournament state lives in one SQLite Durable Object per tournament
 (`TournamentRoom`); the registry (orgs, users, tournaments) lives in D1.

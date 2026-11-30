@@ -982,7 +982,7 @@ export class TournamentRoom extends DurableObject<Env> {
     }
     if (!this.doc) return new Response("not found", { status: 404 });
     const header = (name: string): string => request.headers.get(name) ?? "";
-    const roleHeader = header("x-turnierly-role");
+    const roleHeader = header("x-turnierwand-role");
     const role: SocketRole =
       roleHeader === "admin" ? "admin" : roleHeader === "helper" ? "helper" : "public";
     const tags: string[] = [role];
@@ -991,14 +991,14 @@ export class TournamentRoom extends DurableObject<Env> {
       return new Response("not found", { status: 404 });
     }
     if (role === "helper") {
-      const linkId = header("x-turnierly-link");
+      const linkId = header("x-turnierwand-link");
       const link = this.doc.meta.helperLinks.find((l) => l.id === linkId);
       if (!link || link.revokedAt !== null) return new Response("not found", { status: 404 });
       tags.push(`link:${linkId}`);
     }
     if (role === "admin") {
-      const sessionId = header("x-turnierly-session");
-      const expiresAt = Number(header("x-turnierly-expires"));
+      const sessionId = header("x-turnierwand-session");
+      const expiresAt = Number(header("x-turnierwand-expires"));
       if (!sessionId || !(expiresAt * 1000 > Date.now())) {
         return new Response("session ended", { status: 401 });
       }

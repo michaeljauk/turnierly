@@ -81,7 +81,7 @@ export function Document(props: DocumentProps) {
         ))}
         <script
           type="application/json"
-          id="turnierly-ui"
+          id="turnierwand-ui"
           dangerouslySetInnerHTML={{
             __html: scriptJson(`{"locale":"${ctx.locale}","ui":${uiCatalogJson(ctx.locale)}}`),
           }}

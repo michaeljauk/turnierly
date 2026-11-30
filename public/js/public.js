@@ -13,7 +13,7 @@ import {
   scheduleTable,
 } from "./views.js";
 
-let snapshot = readData("turnierly-snapshot");
+let snapshot = readData("turnierwand-snapshot");
 const slug = location.pathname.split("/")[2];
 const form = slot("filters");
 

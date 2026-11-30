@@ -19,7 +19,7 @@ import { base64url, fromBase64url, randomId } from "./crypto";
  */
 const CHALLENGE_TTL_SECONDS = 5 * 60;
 const ALGORITHMS = [-7, -257];
-const RP_NAME = "turnierly";
+const RP_NAME = "turnierwand";
 
 export type Purpose = "setup" | "invite" | "login";
 

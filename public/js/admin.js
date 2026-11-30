@@ -25,8 +25,8 @@ import {
 import { connectLive } from "./live.js";
 import { qrCode } from "./views.js";
 
-const page = readData("turnierly-page");
-let snap = readData("turnierly-snapshot");
+const page = readData("turnierwand-page");
+let snap = readData("turnierwand-snapshot");
 const base = `/api/v1/admin/tournaments/${page.slug}`;
 const STEPS = [
   "settings",
@@ -187,7 +187,7 @@ function moveButtons(list, i, rerender, name) {
  * Drag data types of this page. The type names the list (browsers show only the types, not the
  * data, during dragover), so an item of another list, dragged text or a file is no drop target.
  */
-const DRAG_PREFIX = "application/x-turnierly-";
+const DRAG_PREFIX = "application/x-turnierwand-";
 const listIds = new WeakMap();
 let nextListId = 1;
 function dragType(list) {

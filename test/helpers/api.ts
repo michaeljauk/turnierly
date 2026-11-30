@@ -3,7 +3,7 @@ import { randomId } from "../../src/auth/crypto";
 import { createSession, type Role, SESSION_COOKIE } from "../../src/auth/session";
 
 /** PUBLIC_URL in vitest.config.ts. Requests go to this origin. */
-export const ORIGIN = "https://turnierly.example";
+export const ORIGIN = "https://turnierwand.example";
 
 export interface CallInit {
   method?: string;

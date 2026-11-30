@@ -307,7 +307,7 @@ describe("helper commands and the live socket time out (L2)", () => {
         removeEventListener: () => {},
       });
       vi.stubGlobal("window", { addEventListener: () => {}, removeEventListener: () => {} });
-      vi.stubGlobal("location", { href: "https://turnierly.example/h/x", protocol: "https:" });
+      vi.stubGlobal("location", { href: "https://turnierwand.example/h/x", protocol: "https:" });
       vi.stubGlobal("fetch", async () => new Response(null, { status: 304 }));
       return connectLive({
         wsPath: "/ws",

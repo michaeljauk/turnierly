@@ -1,4 +1,4 @@
-# turnierly API, version 1
+# turnierwand API, version 1
 
 All routes answer JSON. Paths start with `/api/v1`. Field names in v1 are stable: new fields may
 appear, existing fields keep their name, type and meaning. Optional values are `null`, never
@@ -146,7 +146,7 @@ open places. The admin snapshot keeps everything.
 
 ## Organisers
 
-Organisers sign in with a passkey. The session cookie `__Host-turnierly_session` is HttpOnly,
+Organisers sign in with a passkey. The session cookie `__Host-turnierwand_session` is HttpOnly,
 Secure and SameSite=Lax and lasts 12 hours. Logout ends it on the server.
 
 | Method | Path                  | Body                                        |
