@@ -4,7 +4,7 @@ import type { Child } from "hono/jsx";
 import { type AppEnv, contentSecurityPolicy } from "../http";
 import { format, isLocale, type Locale, type Messages, uiCatalogJson, uiFor } from "../i18n";
 import { Lockup } from "./brand";
-import { type Direction, themeOf } from "./theme";
+import { type Direction, isDirection, parseHex, themeOf } from "./theme";
 
 /**
  * The page layer. Pages are thin server-rendered shells: the Worker renders the frame and puts
@@ -23,6 +23,11 @@ export interface PageContext {
   direction: Direction;
   /** Club colour as six hex digits, or null for the colour of the direction. */
   primary: string | null;
+  /**
+   * The valid preview parameters of this request (`direction=a&primary=4169e1`), or "". Links
+   * inside the site carry them, so a preview survives navigation.
+   */
+  preview: string;
 }
 
 /** Locale from `?lang=`, German by default. Direction and club colour from theme.ts. */
@@ -30,12 +35,18 @@ export function pageContext(c: Context<AppEnv>): PageContext {
   const lang = c.req.query("lang");
   const locale: Locale = isLocale(lang) ? lang : "de";
   const { direction, primary } = themeOf(c.env, (name) => c.req.query(name));
+  const preview = new URLSearchParams();
+  const askedDirection = c.req.query("direction");
+  if (isDirection(askedDirection)) preview.set("direction", askedDirection);
+  const askedPrimary = parseHex(c.req.query("primary"));
+  if (askedPrimary) preview.set("primary", askedPrimary);
   return {
     locale,
     t: uiFor(locale, direction),
     f: (template, values) => format(locale, template, values),
     direction,
     primary,
+    preview: preview.toString(),
   };
 }
 

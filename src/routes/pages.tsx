@@ -27,9 +27,11 @@ const pathOf = (c: Context<AppEnv>): string => {
   return `${url.pathname}${url.search}`;
 };
 
-/** A link inside the site that keeps the language. */
-const href = (ctx: PageContext, path: string): string =>
-  ctx.locale === "de" ? path : `${path}${path.includes("?") ? "&" : "?"}lang=en`;
+/** A link inside the site that keeps the language and the preview parameters. */
+const href = (ctx: PageContext, path: string): string => {
+  const extra = [ctx.locale === "de" ? "" : "lang=en", ctx.preview].filter(Boolean).join("&");
+  return extra ? `${path}${path.includes("?") ? "&" : "?"}${extra}` : path;
+};
 
 function Brand(props: { ctx: PageContext; to: string }) {
   return (

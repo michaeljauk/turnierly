@@ -40,6 +40,45 @@ describe("brand directions and club colour", () => {
     expect(themeCss("4169e1")).toContain("--on-primary: #ffffff;");
   });
 
+  it("keeps every text colour at 4.5:1 for colours that fail a white-only check", () => {
+    // Own WCAG 2 arithmetic, independent of theme.ts.
+    const rgb = (h: string) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const lum = (h: string) => {
+      const [r, g, b] = rgb(h).map((v) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      }) as [number, number, number];
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const ratio = (a: string, b: string) => {
+      const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m) as [number, number];
+      return (x + 0.05) / (y + 0.05);
+    };
+    const token = (css: string, name: string) => {
+      const value = new RegExp(`--${name}: #([0-9a-f]{6});`).exec(css)?.[1];
+      if (!value) throw new Error(`no --${name} in ${css}`);
+      return value;
+    };
+    const colours = ["e07b00", "f59e0b", "ff6600", "808080", "ef4444", "14b8a6", "22c55e"];
+    // 7a7a7a: neither white (4.29) nor near black (4.33) reaches 4.5 on it.
+    for (const colour of [...colours, "7a7a7a", "4169e1", "ffd400", "000000", "ffffff"]) {
+      const css = themeCss(colour);
+      const strong = token(css, "primary-strong");
+      const soft = token(css, "primary-soft");
+      const fill = token(css, "primary");
+      const text = token(css, "on-primary");
+      expect({ colour, onWhite: ratio(strong, "ffffff") >= 4.5 }).toEqual({
+        colour,
+        onWhite: true,
+      });
+      expect({ colour, onSoft: ratio(strong, soft) >= 4.5 }).toEqual({ colour, onSoft: true });
+      expect({ colour, onFill: ratio(text, fill) >= 4.5 }).toEqual({ colour, onFill: true });
+    }
+    // A colour that already reads keeps its fill unchanged.
+    expect(token(themeCss("4169e1"), "primary")).toBe("4169e1");
+    expect(token(themeCss("7a7a7a"), "primary")).not.toBe("7a7a7a");
+  });
+
   it("serves the colour sheet and refuses anything that is not a colour", async () => {
     const ok = await get("/theme.css?p=4169e1");
     expect(ok.status).toBe(200);
@@ -47,6 +86,15 @@ describe("brand directions and club colour", () => {
     expect(await ok.text()).toContain("--primary: #4169e1;");
     const bad = await get("/theme.css?p=4169e1%7D");
     expect(bad.status).toBe(404);
+  });
+
+  it("keeps valid preview parameters in links inside the site, and drops invalid ones", async () => {
+    const preview = await (await get("/login?direction=a&primary=%234169E1")).text();
+    expect(preview).toContain('class="brand" href="/?direction=a&amp;primary=4169e1"');
+    const english = await (await get("/login?lang=en&direction=c")).text();
+    expect(english).toContain('class="brand" href="/?lang=en&amp;direction=c"');
+    const invalid = await (await get("/login?direction=z&primary=4169e1x")).text();
+    expect(invalid).toContain('class="brand" href="/"');
   });
 
   it("marks the page with its direction and links the colour sheet only when a colour is set", async () => {

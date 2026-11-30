@@ -80,26 +80,48 @@ const mix = (a: Rgb, b: Rgb, t: number): Rgb =>
 const WHITE: Rgb = [255, 255, 255];
 const BLACK: Rgb = [0, 0, 0];
 
+/** A colour as the page gets it: rounded to whole channel values. */
+const rounded = (rgb: Rgb): Rgb => toRgb(toHex(rgb).slice(1));
+
+/** Text on a fill: white or near black, whichever reads better, and its contrast. */
+const INK: Rgb = [16, 20, 28];
+function textOn(fill: Rgb): { text: Rgb; ratio: number } {
+  const onWhite = contrast(fill, WHITE);
+  const onInk = contrast(fill, INK);
+  return onWhite >= onInk ? { text: WHITE, ratio: onWhite } : { text: INK, ratio: onInk };
+}
+
 /**
- * The colour tokens of a club colour. `--primary-strong` is the colour darkened until text in it
- * reaches 4.5:1 on white, for links and small text. `--on-primary` is white or near black,
- * whichever reads better on the colour.
+ * The colour tokens of a club colour.
+ *
+ * - `--primary` is the fill of buttons and markers. If neither white nor near black reaches
+ *   4.5:1 on the club colour (mid greys and oranges), the fill is darkened until white does.
+ * - `--primary-strong` is for links and small text. It is darkened until it reaches 4.5:1 on
+ *   white and on `--primary-soft`, the tint behind outline buttons and chips.
+ * - `--on-primary` is the text colour on `--primary`.
  */
 export function themeCss(hex: string): string {
   const base = toRgb(hex);
-  let strong = base;
-  for (let step = 0; step < 20 && contrast(strong, WHITE) < 4.5; step++) {
-    strong = mix(strong, BLACK, 0.08);
+  const soft = rounded(mix(base, WHITE, 0.88));
+  let fill = base;
+  for (let step = 0; step < 30 && textOn(fill).ratio < 4.5; step++) {
+    fill = rounded(mix(fill, BLACK, 0.06));
   }
-  const ink: Rgb = [16, 20, 28];
-  const onPrimary = contrast(base, WHITE) >= contrast(base, ink) ? "#ffffff" : toHex(ink);
+  let strong = base;
+  for (
+    let step = 0;
+    step < 30 && (contrast(strong, WHITE) < 4.5 || contrast(strong, soft) < 4.5);
+    step++
+  ) {
+    strong = rounded(mix(strong, BLACK, 0.06));
+  }
   return [
     ":root[data-direction] {",
-    `  --primary: ${toHex(base)};`,
+    `  --primary: ${toHex(fill)};`,
     `  --primary-strong: ${toHex(strong)};`,
-    `  --primary-soft: ${toHex(mix(base, WHITE, 0.88))};`,
+    `  --primary-soft: ${toHex(soft)};`,
     `  --primary-line: ${toHex(mix(base, WHITE, 0.6))};`,
-    `  --on-primary: ${onPrimary};`,
+    `  --on-primary: ${toHex(textOn(fill).text)};`,
     "}",
     "",
   ].join("\n");
