@@ -14,7 +14,7 @@
  * The scoreboard (.board, and the live match on plan, TV and helper) is a fixed dark component
  * on the light page, not a dark mode.
  *
- * Surfaces: a cool light page ground (--paper) with white surfaces on it, framed by one full
+ * Surfaces: a near-white page ground (--paper), white surfaces on it, each framed by one full
  * border. Spacing follows --s1 to --s8, type follows --t-xs to --t-2xl.
  */
 
@@ -99,7 +99,7 @@
   color-scheme: light;
 
   /* Surfaces and ink. Secondary text reaches 4.5:1 on --paper and --surface. */
-  --paper: #f3f4f7;
+  --paper: #fcfcfd;
   --surface: #ffffff;
   --surface-2: #f6f7f9;
   --ink: #121a2c;
@@ -1020,12 +1020,12 @@ tr.sortable {
   margin: 12px 0;
 }
 
-/* Group boards are trays on the white step card: a tinted ground, white team chips on it. */
+/* Group boards are trays on the white step card: a faint tint, white team chips on it. */
 .group-box {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: var(--s3);
-  background: var(--paper);
+  background: var(--surface-2);
   min-height: 120px;
 }
 
