@@ -892,6 +892,32 @@ thead th.visually-hidden-text {
   font-size: 0.92rem;
 }
 
+/* Account page: linked organisation accounts. */
+.account-list {
+  list-style: none;
+  margin: 8px 0 16px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.account-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+
+.topbar-inner .button.small {
+  flex: none;
+}
+
 .status-line {
   display: flex;
   flex-wrap: wrap;

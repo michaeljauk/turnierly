@@ -36,7 +36,7 @@ const credentialJson = z.looseObject({ id: z.string().min(1).max(1024), type: z.
  * Starts a session. A session the browser still holds ends first: one browser, one session,
  * and a fixated or shared older cookie stops working.
  */
-async function signIn(c: Context<AppEnv>, userId: string): Promise<void> {
+export async function signIn(c: Context<AppEnv>, userId: string): Promise<void> {
   const previous = await readSession(c.env, getCookie(c, SESSION_COOKIE));
   if (previous) await revokeSession(c.env, previous.sessionId);
   const session = await createSession(c.env, userId);
@@ -177,7 +177,7 @@ auth.get("/auth/me", async (c) => {
 });
 
 /** Valid invite by token: not used, not expired. */
-async function findInvite(
+export async function findInvite(
   env: Env,
   token: string,
 ): Promise<{ id: string; org_id: string; role: SessionUser["role"] } | null> {

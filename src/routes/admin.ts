@@ -28,6 +28,34 @@ admin.post("/invites", async (c) => {
   return c.json(await createInvite(c.env, user, body.data.role));
 });
 
+const unlinkBody = z.object({ id: z.string().min(1).max(64) });
+
+/**
+ * Removes a linked OIDC account of the signed-in user. A user keeps at least one way to sign in:
+ * the delete runs only while a passkey or another linked account remains. One statement, so two
+ * parallel removals cannot both pass the check.
+ */
+admin.post("/account/oidc/unlink", async (c) => {
+  const user = c.get("user");
+  const body = unlinkBody.safeParse(await readJson(c));
+  if (!body.success) return jsonError(c, 400, "badRequest", z.prettifyError(body.error));
+  const removed = await c.env.DB.prepare(
+    `DELETE FROM oidc_identities WHERE id = ? AND user_id = ?
+       AND (SELECT COUNT(*) FROM passkey_credentials WHERE user_id = ?)
+         + (SELECT COUNT(*) FROM oidc_identities WHERE user_id = ?) > 1`,
+  )
+    .bind(body.data.id, user.userId, user.userId, user.userId)
+    .run();
+  if (removed.meta.changes === 1) return c.json({ ok: true });
+  const exists = await c.env.DB.prepare(
+    "SELECT 1 AS found FROM oidc_identities WHERE id = ? AND user_id = ?",
+  )
+    .bind(body.data.id, user.userId)
+    .first();
+  if (exists) return jsonError(c, 409, "lastSignInMethod", "the last sign-in method stays");
+  return jsonError(c, 404, "notFound", "no such linked account");
+});
+
 admin.get("/tournaments", async (c) => {
   const rows = await c.env.DB.prepare(
     `SELECT slug, name, starts_on AS date, venue, visibility FROM tournaments

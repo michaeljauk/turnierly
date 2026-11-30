@@ -86,6 +86,49 @@ later, pnpm 10 and a Cloudflare account.
    organiser. Setup closes after that; you can delete `SETUP_TOKEN` with
    `pnpm exec wrangler secret delete SETUP_TOKEN -c wrangler.local.jsonc`.
 
+## Sign-in with your organisation (optional)
+
+Organisers sign in with passkeys. If your club already has an identity provider (Microsoft Entra
+ID, Google Workspace, Keycloak or another OpenID Connect provider), organisers can also sign in
+with that account. Without the settings below, turnierwand offers passkeys only.
+
+| Setting                | Kind     | Content                                                            |
+| ---------------------- | -------- | ------------------------------------------------------------------ |
+| `OIDC_ISSUER`          | variable | Issuer URL, https, without `/.well-known/openid-configuration`     |
+| `OIDC_CLIENT_ID`       | variable | Client id of the app registration                                  |
+| `OIDC_CLIENT_SECRET`   | secret   | Client secret of the app registration                              |
+| `OIDC_LABEL`           | variable | Optional. Button text, default "Mit Organisation anmelden"         |
+| `OIDC_ALLOWED_DOMAINS` | variable | Optional. Comma-separated email domains, for example `example.org` |
+| `OIDC_EXTRA_SCOPES`    | variable | Optional. Scopes in addition to `openid profile email`             |
+
+The feature is on when the first three are set. Set them in the dashboard like `PUBLIC_URL`, and
+the secret with `pnpm exec wrangler secret put OIDC_CLIENT_SECRET -c wrangler.local.jsonc`.
+
+At the provider, register a web application with the redirect URI
+`<PUBLIC_URL>/auth/oidc/callback` and the scopes `openid profile email`. turnierwand uses the
+authorization code flow with PKCE and sends the client secret with HTTP Basic authentication
+(`client_secret_post` if the provider offers only that).
+
+How accounts get access:
+
+- The setup token stays the only way to create the first admin.
+- A new organiser needs an invite. On the invite page, "Mit Organisation anmelden" links the
+  account to the new user; the invite decides the role.
+- An organiser who signed in with a passkey can link the account on the account page
+  (`/admin/account`).
+- turnierwand recognises an account by issuer and subject (`iss` and `sub`), never by its email
+  address. A user keeps at least one sign-in method.
+- With `OIDC_ALLOWED_DOMAINS`, a sign-in also needs a verified `email` claim, or for Entra ID an
+  `upn` claim, in one of the domains. Restrict access at the provider too, for example with
+  "Assignment required" in Entra ID.
+
+Microsoft Entra ID: use the tenant-specific issuer
+`https://login.microsoftonline.com/<tenant id>/v2.0` (lowercase tenant id). `common`,
+`organizations` and `consumers` are refused. turnierwand checks that the `tid` claim names your
+tenant. For `OIDC_ALLOWED_DOMAINS`, add the optional ID token claim `upn` in the app registration.
+The subject is different for each app registration: if you replace the registration, organisers
+link their accounts again. Client secrets expire; note the date and keep one admin with a passkey.
+
 ## Development
 
 Requirements: Node.js 22 or later, pnpm 10.

@@ -1,6 +1,7 @@
 import { type Context, Hono } from "hono";
 import { getCookie } from "hono/cookie";
 import { sha256Hex } from "../auth/crypto";
+import { oidcConfig } from "../auth/oidc";
 import { readSession, SESSION_COOKIE, type SessionUser } from "../auth/session";
 import { type AppEnv, room } from "../http";
 import {
@@ -49,6 +50,9 @@ function OrganiserBar(props: { ctx: PageContext; user: SessionUser }) {
       <div class="topbar-inner">
         <Brand ctx={ctx} to="/admin" />
         <span class="topbar-user">{ctx.f(ctx.t.auth.signedInAs, { name: user.displayName })}</span>
+        <a class="button ghost small" href={href(ctx, "/admin/account")}>
+          {ctx.t.account.link}
+        </a>
         <button type="button" class="button ghost" data-action="logout">
           {ctx.t.auth.logout}
         </button>
@@ -139,8 +143,15 @@ pages.get("/setup", async (c) => {
   );
 });
 
+/** The OIDC button text: OIDC_LABEL, or the default of the page language. */
+const oidcButton = (ctx: PageContext, label: string | null): string =>
+  label ?? ctx.t.auth.oidcSubmit;
+
 pages.get("/login", (c) => {
   const ctx = pageContext(c);
+  const oidc = oidcConfig(c.env);
+  const next = c.req.query("next");
+  const oidcStart = `/auth/oidc/start${next ? `?next=${encodeURIComponent(next)}` : ""}`;
   return renderPage(
     c,
     <Document ctx={ctx} title={ctx.t.auth.loginTitle} script="auth.js" langSwitch path={pathOf(c)}>
@@ -155,6 +166,14 @@ pages.get("/login", (c) => {
             </button>
             <p class="form-status" role="status" aria-live="polite" />
           </form>
+          {oidc ? (
+            <div class="card form" data-oidc="login">
+              <p>{ctx.t.auth.oidcIntro}</p>
+              <a class="button ghost" href={href(ctx, oidcStart)}>
+                {oidcButton(ctx, oidc.label)}
+              </a>
+            </div>
+          ) : null}
         </div>
         <HomeBoard ctx={ctx} sample />
       </main>
@@ -164,6 +183,8 @@ pages.get("/login", (c) => {
 
 pages.get("/invite/:token", (c) => {
   const ctx = pageContext(c);
+  const oidc = oidcConfig(c.env);
+  const token = c.req.param("token");
   return renderPage(
     c,
     <Document ctx={ctx} title={ctx.t.auth.inviteTitle} script="auth.js" langSwitch path={pathOf(c)}>
@@ -182,8 +203,110 @@ pages.get("/invite/:token", (c) => {
             </button>
             <p class="form-status" role="status" aria-live="polite" />
           </form>
+          {oidc ? (
+            <div class="card form" data-oidc="invite">
+              <p>{ctx.t.auth.oidcInviteIntro}</p>
+              <a
+                class="button ghost"
+                href={href(ctx, `/auth/oidc/start?invite=${encodeURIComponent(token)}`)}
+              >
+                {oidcButton(ctx, oidc.label)}
+              </a>
+            </div>
+          ) : null}
         </div>
         <HomeBoard ctx={ctx} sample />
+      </main>
+    </Document>,
+  );
+});
+
+interface LinkedAccount {
+  id: string;
+  issuer: string;
+  email: string | null;
+  created_at: string;
+}
+
+/** Host of an issuer URL, for the account list. */
+const issuerHost = (issuer: string): string => {
+  try {
+    return new URL(issuer).host;
+  } catch {
+    return issuer;
+  }
+};
+
+/** Sign-in methods of the signed-in user: passkeys and linked organisation accounts. */
+pages.get("/admin/account", async (c) => {
+  const user = await organiser(c);
+  if (user instanceof Response) return user;
+  const ctx = pageContext(c);
+  const t = ctx.t.account;
+  const oidc = oidcConfig(c.env);
+  const [passkeys, accounts] = await c.env.DB.batch([
+    c.env.DB.prepare("SELECT COUNT(*) AS n FROM passkey_credentials WHERE user_id = ?").bind(
+      user.userId,
+    ),
+    c.env.DB.prepare(
+      `SELECT id, issuer, email, created_at FROM oidc_identities
+       WHERE user_id = ? ORDER BY created_at`,
+    ).bind(user.userId),
+  ]);
+  const passkeyCount = (passkeys?.results[0] as { n: number } | undefined)?.n ?? 0;
+  const linked = (accounts?.results ?? []) as LinkedAccount[];
+  const lastMethod = passkeyCount + linked.length <= 1;
+  return renderPage(
+    c,
+    <Document ctx={ctx} title={t.title} script="account.js" langSwitch path={pathOf(c)}>
+      <OrganiserBar ctx={ctx} user={user} />
+      <main id="main" class="page narrow">
+        <p class="crumbs">
+          <a href={href(ctx, "/admin")}>{ctx.t.admin.allTournaments}</a>
+        </p>
+        <h1>{t.title}</h1>
+        {c.req.query("linked") === "1" ? (
+          <p class="notice" data-kind="ok" role="status">
+            {t.linked}
+          </p>
+        ) : null}
+        <div class="notice" data-slot="notice" role="alert" hidden />
+        <section class="card" aria-labelledby="methods-title">
+          <h2 id="methods-title">{t.methods}</h2>
+          <p data-slot="passkeys">{ctx.f(t.passkeys, { n: passkeyCount })}</p>
+          <h3>{t.organisationAccounts}</h3>
+          {linked.length === 0 ? (
+            <p class="muted">{t.noAccounts}</p>
+          ) : (
+            <ul class="account-list">
+              {linked.map((a) => (
+                <li data-account={a.id}>
+                  <span>
+                    <strong>{a.email ?? t.unnamedAccount}</strong>
+                    <span class="hint"> {issuerHost(a.issuer)}</span>
+                  </span>
+                  <button
+                    type="button"
+                    class="button ghost small"
+                    data-action="unlink"
+                    data-id={a.id}
+                    disabled={lastMethod}
+                  >
+                    {t.unlink}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {lastMethod && linked.length > 0 ? <p class="hint">{t.lastMethodHint}</p> : null}
+          {oidc ? (
+            <p>
+              <a class="button ghost" href={href(ctx, "/auth/oidc/start?link=1")}>
+                {t.linkAccount}
+              </a>
+            </p>
+          ) : null}
+        </section>
       </main>
     </Document>,
   );

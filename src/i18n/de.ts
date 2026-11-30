@@ -79,6 +79,43 @@ export const de: Messages = {
       working: "Warte auf den Passkey …",
       logout: "Abmelden",
       signedInAs: "Angemeldet als {name}",
+      oidcIntro: "Oder melde dich mit dem Konto deiner Organisation an.",
+      oidcSubmit: "Mit Organisation anmelden",
+      oidcInviteIntro:
+        "Oder tritt mit dem Konto deiner Organisation bei. Dein Name kommt aus diesem Konto.",
+    },
+    account: {
+      link: "Konto",
+      title: "Konto",
+      methods: "Anmeldemethoden",
+      passkeys: "Passkeys: {n}",
+      organisationAccounts: "Organisationskonten",
+      noAccounts: "Kein Organisationskonto verknüpft.",
+      unnamedAccount: "Organisationskonto",
+      unlink: "Entfernen",
+      lastMethodHint: "Du brauchst mindestens eine Anmeldemethode, daher bleibt die letzte.",
+      linkAccount: "Organisationskonto verknüpfen",
+      linked: "Das Organisationskonto ist verknüpft. Du kannst dich jetzt damit anmelden.",
+    },
+    oidc: {
+      errorTitle: "Anmeldung nicht möglich",
+      reason: "Code für den Admin:",
+      backToLogin: "Zurück zur Anmeldung",
+      backToAccount: "Zurück zum Konto",
+      unavailable:
+        "Der Anmeldedienst deiner Organisation antwortet nicht. Versuche es später noch einmal.",
+      stateInvalid: "Die Anmeldung ist abgelaufen oder wurde schon verwendet. Starte sie neu.",
+      providerDenied: "Deine Organisation hat die Anmeldung nicht erlaubt.",
+      tokenInvalid:
+        "Die Antwort deiner Organisation konnte nicht geprüft werden. Starte die Anmeldung neu.",
+      noAccount:
+        "Dieses Konto ist nicht mit turnierwand verknüpft. Bitte einen Admin um eine Einladung, oder verknüpfe das Konto nach einer Anmeldung mit Passkey auf deiner Kontoseite.",
+      domainNotAllowed: "Konten dieser Domain können sich hier nicht anmelden.",
+      inviteInvalid: "Die Einladung ist benutzt, abgelaufen oder unbekannt.",
+      identityLinked: "Dieses Organisationskonto ist schon mit einem anderen Benutzer verknüpft.",
+      linkSignedOut:
+        "Deine Sitzung ist abgelaufen. Melde dich neu an und verknüpfe das Konto dann.",
+      crossSite: "Starte die Anmeldung auf dieser Seite.",
     },
     admin: {
       title: "Turniere",
@@ -371,6 +408,8 @@ export const de: Messages = {
       inviteInvalid:
         "Die Einladung ist benutzt, abgelaufen oder unbekannt. Bitte um eine neue Einladung.",
       signedOut: "Bitte melde dich neu an.",
+      lastSignInMethod:
+        "Du brauchst mindestens eine Anmeldemethode. Die letzte bleibt, also entferne sie nicht.",
       network: "Keine Verbindung. Prüfe das Netz und versuch es noch einmal.",
       timeout: "Der Server hat nicht rechtzeitig geantwortet. Versuch es gleich noch einmal.",
       unknownTeam: "Dieses Team steht nicht mehr in der Liste. Lade die Seite neu.",

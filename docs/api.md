@@ -150,18 +150,19 @@ open places. The admin snapshot keeps everything.
 Organisers sign in with a passkey. The session cookie `__Host-turnierwand_session` is HttpOnly,
 Secure and SameSite=Lax and lasts 12 hours. Logout ends it on the server.
 
-| Method | Path                  | Body                                        |
-| ------ | --------------------- | ------------------------------------------- |
-| GET    | `/setup`              | answers `{ open: boolean }`                 |
-| POST   | `/setup/options`      | `{ token, displayName }`                    |
-| POST   | `/setup/verify`       | `{ token, challengeId, orgName, response }` |
-| POST   | `/auth/login/options` | `{}`                                        |
-| POST   | `/auth/login/verify`  | `{ challengeId, response }`                 |
-| POST   | `/auth/logout`        | `{}`                                        |
-| GET    | `/auth/me`            |                                             |
-| POST   | `/admin/invites`      | `{ role: "admin" \| "organiser" }` (admins) |
-| POST   | `/invites/options`    | `{ token, displayName }`                    |
-| POST   | `/invites/verify`     | `{ token, challengeId, response }`          |
+| Method | Path                         | Body                                        |
+| ------ | ---------------------------- | ------------------------------------------- |
+| GET    | `/setup`                     | answers `{ open: boolean }`                 |
+| POST   | `/setup/options`             | `{ token, displayName }`                    |
+| POST   | `/setup/verify`              | `{ token, challengeId, orgName, response }` |
+| POST   | `/auth/login/options`        | `{}`                                        |
+| POST   | `/auth/login/verify`         | `{ challengeId, response }`                 |
+| POST   | `/auth/logout`               | `{}`                                        |
+| GET    | `/auth/me`                   |                                             |
+| POST   | `/admin/invites`             | `{ role: "admin" \| "organiser" }` (admins) |
+| POST   | `/invites/options`           | `{ token, displayName }`                    |
+| POST   | `/invites/verify`            | `{ token, challengeId, response }`          |
+| POST   | `/admin/account/oidc/unlink` | `{ id }` of a linked OIDC account           |
 
 `*/options` answer `{ challengeId, options }`. Pass `options` to `navigator.credentials.create()`
 or `.get()` (for example with `@simplewebauthn/browser`) and send the JSON credential as
@@ -175,6 +176,24 @@ the invite open.
 
 Signing in ends a session the browser still holds. Logout ends the session and closes its
 organiser sockets in every room.
+
+### Sign-in with an OpenID Connect provider (optional)
+
+Only when `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` are set (see README). These are
+browser routes outside `/api/v1`; they answer 404 when the feature is off.
+
+| Method | Path                  | Query                                                    |
+| ------ | --------------------- | -------------------------------------------------------- |
+| GET    | `/auth/oidc/start`    | `next` (login), `invite=<token>` or `link=1` (signed in) |
+| GET    | `/auth/oidc/callback` | `code`, `state` from the provider                        |
+
+`start` stores a single-use `state`, `nonce` and PKCE verifier (10 minutes), sets the cookie
+`__Host-turnierwand_oidc` and redirects to the provider with a 302. `callback` needs the same
+browser: the cookie must match `state`. It exchanges the code, checks the ID token (RS256 or
+ES256, `iss`, `aud`, `exp`, `iat`, `nonce`, and `tid` for Entra ID) and ends in the same session
+as a passkey login. A failed sign-in shows a page with a short code for the administrator.
+`/admin/account/oidc/unlink` (API) removes a linked account; it answers `409 lastSignInMethod`
+when that account is the user's last sign-in method.
 
 ### Tournaments
 
