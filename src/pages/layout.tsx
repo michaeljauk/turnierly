@@ -154,7 +154,10 @@ export function notFound(c: Context<AppEnv>, ctx: PageContext): Response | Promi
   return renderPage(
     c,
     <Document ctx={ctx} title={ctx.t.common.notFoundTitle}>
-      <main id="main" class="page narrow">
+      <main id="main" class="page narrow auth">
+        <a class="brand" href={ctx.locale === "de" ? "/" : "/?lang=en"}>
+          <Lockup />
+        </a>
         <h1>{ctx.t.common.notFoundTitle}</h1>
         <p>{ctx.t.common.notFoundText}</p>
         <p>
