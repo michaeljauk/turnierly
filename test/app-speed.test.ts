@@ -97,6 +97,17 @@ describe("versioned assets", () => {
     const css = await call("/v/a1b2c3d4e5f6/css/app.css");
     expect(css.status).toBe(200);
     expect(css.headers.get("content-type")).toContain("text/css");
+    // The brand fonts load relative to app.css, so under the same version, also cached for a year.
+    const fonts = [...(await css.text()).matchAll(/url\("([^"]+\.woff2)"\)/g)].map((m) => m[1]);
+    expect(fonts.length).toBeGreaterThan(3);
+    for (const font of fonts) {
+      expect(font).toMatch(/^\.\.\/fonts\//);
+      const res = await call(
+        new URL(font as string, "https://x.invalid/v/a1b2c3d4e5f6/css/").pathname,
+      );
+      expect({ font, status: res.status }).toEqual({ font, status: 200 });
+      expect(res.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    }
 
     const old = await call("/v/0123abcd/js/core.js");
     expect(old.status).toBe(200);

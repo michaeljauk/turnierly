@@ -147,8 +147,13 @@ export async function serveVersionedAsset(c: Context<AppEnv>): Promise<Response>
   const match = /^\/v\/([0-9a-z]{1,40})(\/.+)$/.exec(url.pathname);
   if (!match) return c.notFound();
   const [, version, path] = match as unknown as [string, string, string];
-  // Only CSS, JavaScript and images: the asset folder holds nothing else that a page loads.
-  if (!/^\/(?:css|js)\/[a-z0-9-]+\.(?:css|js)$|^\/[a-z0-9-]+\.svg$/.test(path)) {
+  // Only CSS, JavaScript, the fonts that app.css names and images: the asset folder holds
+  // nothing else that a page loads.
+  if (
+    !/^\/(?:css|js)\/[a-z0-9-]+\.(?:css|js)$|^\/fonts\/[a-z0-9-]+\.woff2$|^\/[a-z0-9-]+\.svg$/.test(
+      path,
+    )
+  ) {
     return c.notFound();
   }
   // A config without the binding (an instance config from before this version): the plain path
