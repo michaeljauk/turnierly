@@ -296,6 +296,8 @@ export const en = {
       stageStarted: "Matches of this stage have started.",
       nothingToUndo: "Nothing to undo for this match.",
       undoStale: "The match changed since that entry.",
+      undoNotNewest:
+        "A later entry of this phone arrived after that one. Nothing was taken back; correct the score with +1 and -1.",
       notYourEntry:
         "The latest entry of this match did not come from this phone. It stays; ask the organisers.",
       stateInvalid: "The tournament cannot be loaded right now. The organisers see the issue.",
@@ -400,6 +402,11 @@ export const en = {
       undoOwnOnly: "Only your own entries can be undone.",
       queued: "{n} entries wait for the network.",
       queuedOne: "1 entry waits for the network.",
+      resending: "{n} entries are being sent again.",
+      resendingOne: "1 entry is being sent again.",
+      queuedRepair: "{n} entries wait until the organisers have repaired the tournament.",
+      queuedRepairOne: "1 entry waits until the organisers have repaired the tournament.",
+      cardNotSent: "Not sent, see the list",
       offlineBanner: "Offline. Entries are kept and sent when the network is back.",
       noMatches: "No open matches.",
       running: "Running",
@@ -414,6 +421,9 @@ export const en = {
       notSentHint:
         "These entries were not sent: the server answered with an error several times. Later entries of the same match wait behind them.",
       notSent: "{entry}: not sent",
+      notSentListHint:
+        "Not sent: these undo entries referred to an entry that was discarded or not accepted.",
+      closeList: "Close",
       waitsBehind: "{entry}: waits behind it",
       resend: "Send again",
       discard: "Discard",

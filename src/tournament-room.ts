@@ -521,15 +521,35 @@ export class TournamentRoom extends DurableObject<Env> {
               version: doc.version,
             });
           }
+          // A helper undo with `entryVersion` takes back only that version. The room takes back
+          // only the newest entry of a match, so a newer entry that `after` excused (an own
+          // entry the phone discarded and the room stored late) refuses the undo: taking back
+          // that newer entry instead would take back an entry the helper did not mean.
+          if (
+            target &&
+            actor.kind === "helper" &&
+            cmd.entryVersion !== undefined &&
+            target.version !== cmd.entryVersion
+          ) {
+            return failure(409, "undoNotNewest", "a later own entry of this match came after it", {
+              version: doc.version,
+            });
+          }
           // A helper takes back only an entry of its own phone: the target must be the entry
-          // that `entryVersion` names, or an entry whose client id the undo names in `after`.
-          // So an undo without a target, or one that names another entry, never takes back an
-          // organiser's correction, another link's entry or another phone's entry on this link.
+          // that `entryVersion` names. Without `entryVersion` (an undo narrowed to a discarded
+          // entry), `after` must name exactly one client id, the target's: another client id in
+          // `after` never makes the target. So an undo without a target, or one that names
+          // another entry, never takes back an organiser's correction, another link's entry,
+          // another phone's entry on this link or an own entry the undo did not name.
           if (target && actor.kind === "helper") {
             const sameLink = target.actor.kind === "helper" && target.actor.linkId === actor.linkId;
+            const narrowed = after ?? [];
             const named =
-              target.version === cmd.entryVersion ||
-              (target.clientId !== null && (after ?? []).includes(target.clientId));
+              cmd.entryVersion !== undefined
+                ? target.version === cmd.entryVersion
+                : narrowed.length === 1 &&
+                  target.clientId !== null &&
+                  narrowed[0] === target.clientId;
             if (!sameLink || !named) {
               return failure(409, "notYourEntry", "the latest entry of this match is not yours", {
                 version: doc.version,

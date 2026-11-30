@@ -52,14 +52,19 @@ describe("undo names its later entries", () => {
     expect((await helperCommand(token, requestBody(goal, goal.command))).status).toBe(200);
     // The real client resends a goal whose answer got lost and gets its version first. This
     // undo names the version before the goal, as after a discarded goal the room did store:
-    // `after` names the goal, so the undo still takes it back.
+    // `after` names the goal, so it does not make the undo stale. Since fix round 12 the room
+    // takes back only the named version, and the goal is newer: it refuses with `undoNotNewest`
+    // and takes back nothing (until round 11 it took back the goal the undo did not name).
     const res = await helperCommand(
       token,
       requestBody(undo, { ...undo.command, entryVersion: known.version }),
     );
-    expect(res.status).toBe(200);
+    expect({ status: res.status, code: (await json(res.clone())).code }).toEqual({
+      status: 409,
+      code: "undoNotNewest",
+    });
     const m = (await adminState(cookie, slug)).state.matches.find((x) => x.id === matchId);
-    expect(m?.score).toEqual({ home: 1, away: 0 });
+    expect(m?.score).toEqual({ home: 1, away: 1 });
   });
 
   it("does not excuse a later goal of the same link that the undo does not name", async () => {

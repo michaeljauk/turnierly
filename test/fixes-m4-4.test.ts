@@ -3,7 +3,15 @@
  * the phone's undo bookkeeping stays right after it discards an entry the queue gave up on.
  */
 import { describe, expect, it } from "vitest";
-import { canUndo, forgetEntry, outgoing, queueEntry, recordAnswer } from "../public/js/policy.js";
+import {
+  canUndo,
+  forgetEntry,
+  outgoing,
+  queueEntry,
+  recordAnswer,
+  sentCommand,
+  UNDONE_KEY,
+} from "../public/js/policy.js";
 import type { AdminSnapshot } from "../src/room/snapshot";
 import { call, command, json, setUpCup, signInAs } from "./helpers/api";
 import { HelperPhone } from "./helpers/helper-phone";
@@ -78,7 +86,11 @@ describe("helper undo names an entry of its own phone", () => {
 });
 
 describe("helper undo bookkeeping after a discarded entry", () => {
-  it("undoes a discarded goal the room did store, then the phone's goal before it", async () => {
+  // Fix round 12 changed this test. Until round 11 the undo took back the discarded goal (the
+  // newest entry, named in `after`) and a second undo the phone's goal before it. Now a helper
+  // undo with `entryVersion` takes back only that version: the undo names the phone's known goal,
+  // the discarded goal is newer, so the room refuses and the page stops undo for the match.
+  it("refuses an undo while a discarded goal the room did store is newer (undoNotNewest)", async () => {
     const { cookie } = await signInAs();
     const slug = "fix4-discard-stored";
     const { token } = await setUpCup(cookie, slug);
@@ -97,18 +109,19 @@ describe("helper undo bookkeeping after a discarded entry", () => {
     // Nothing is remembered for an entry without an answer.
     expect(phone.entries[matchId]).toEqual(known);
     expect(await score(cookie, slug, matchId)).toEqual({ home: 2, away: 0 });
-    // The next undo names the discarded goal in `after` and takes it back.
+    // The next undo names the discarded goal in `after` (not stale) and the known goal's version.
     const undo = phone.enqueue({ type: "undo", matchId });
     expect(undo.after).toEqual([discarded.clientId]);
-    expect(await outcome(await phone.sendFirst())).toEqual({ status: 200, code: undefined });
-    expect(await score(cookie, slug, matchId)).toEqual({ home: 1, away: 0 });
-    // The undo took back the discarded goal, not the remembered one: the list stays.
-    expect(phone.entries[matchId]).toEqual(known);
-    // So the undo after it takes back the phone's first goal.
-    phone.enqueue({ type: "undo", matchId });
-    expect(await outcome(await phone.sendFirst())).toEqual({ status: 200, code: undefined });
-    expect(await score(cookie, slug, matchId)).toEqual({ home: 0, away: 0 });
-    expect(phone.entries[matchId]).toEqual(known.slice(0, 1));
+    expect(sentCommand(phone.next(), phone.entries).entryVersion).toBe(known.at(-1));
+    expect(await outcome(await phone.sendFirst())).toEqual({
+      status: 409,
+      code: "undoNotNewest",
+    });
+    // Nothing was taken back: neither the discarded goal nor the known goal.
+    expect(await score(cookie, slug, matchId)).toEqual({ home: 2, away: 0 });
+    // A refused undo: the page forgets its own entries of the match, Undo stays off.
+    expect(phone.entries[matchId]).toEqual([]);
+    expect(phone.mayUndo(matchId)).toBe(false);
   });
 
   it("does not remember a discarded goal the room never stored", async () => {
@@ -147,7 +160,11 @@ describe("undo bookkeeping in policy.js", () => {
     const sent = { ...undo, entryVersion: 5 };
     // A resend of an undo that took back an older own entry (named in `after`).
     const body = { changed: false, version: 8, data: { duplicate: true, version: 7, undid: 3 } };
-    expect(recordAnswer({ [matchId]: [3, 5] }, sent, body)).toEqual({ [matchId]: [5] });
+    // Fix round 5: the taken-back version also goes under UNDONE_KEY.
+    expect(recordAnswer({ [matchId]: [3, 5] }, sent, body)).toEqual({
+      [matchId]: [5],
+      [UNDONE_KEY]: [3],
+    });
   });
 
   it("names discarded entries of the match in `after`", () => {

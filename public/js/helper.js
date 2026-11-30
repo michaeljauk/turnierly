@@ -1,8 +1,9 @@
 // The helper page (/h/<token>): result entry on a phone. Goals are deltas, so two helpers never
 // lose a goal. Without network, entries go into a queue in localStorage and leave in order when
-// the network is back. Every entry carries a client id: the room runs a resend once. Every entry
-// also carries `after`, the client ids of the entries of its match that wait before it: the room
-// does not count those as a conflict for an absolute correction or an undo.
+// the network is back. Every entry carries a client id: the room stores a resend of a stored
+// entry once (a refused entry keeps no client id, see docs/api.md). Every entry also carries
+// `after`, the client ids of the entries of its match that wait before it: the room does not
+// count those as a conflict for an absolute correction or an undo.
 
 import {
   api,
@@ -20,19 +21,25 @@ import {
   timeOf,
 } from "./core.js";
 import { connectLive } from "./live.js";
+import { COMMAND_TIMEOUT_MS } from "./net.js";
 import {
+  addEntry,
+  applyAnswer,
   canUndo,
-  countsAsServerError,
-  MAX_SERVER_TRIES,
+  closeNotSent,
+  connectionState,
+  discardEntry,
+  lastTryAfterChange,
   nextSendable,
-  noteDiscarded,
-  outgoing,
+  notSentMarks,
   pendingEntries,
-  queueEntry,
-  queueOutcome,
-  recordAnswer,
+  queuedKey,
   requestBody,
+  resendEntry,
   retryDelay,
+  saveChanged,
+  sentCommand,
+  sortedEntriesStore,
 } from "./policy.js";
 
 const token = location.pathname.split("/")[2];
@@ -45,6 +52,17 @@ let retryTimer = 0;
 let attempts = 0;
 const openPenalties = new Set();
 let live = null;
+/** The last state `connectLive` reported. */
+let liveStatus = "connecting";
+/**
+ * The queue's last failed try: its HTTP status (0 without network or after the deadline) and the
+ * `code` of the answer. Undefined after an answer the queue accepted and when nothing waits. The
+ * header and the queued count use it (`connectionState`, `queuedKey`).
+ * @type {{ status: number, code?: string } | undefined}
+ */
+let lastTry;
+/** Match cards with entries that are not sent (`notSentMarks`), set on each render. */
+let cardMarks = new Map();
 
 /** The queue survives a reload. Storage can be missing (private mode): then it lives in memory. */
 let memoryQueue = [];
@@ -69,6 +87,7 @@ function saveQueue(queue) {
 const newClientId = () =>
   crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
+/** One line in the notice; an empty text hides it. */
 function notice(text) {
   const node = slot("notice");
   if (!node) return;
@@ -77,13 +96,13 @@ function notice(text) {
 }
 
 /** A JSON value in localStorage. Without storage (private mode) it lives in memory. */
-function stored(key) {
-  let memory = {};
+function stored(key, empty = () => ({})) {
+  let memory = empty();
   return {
     load() {
       try {
         const raw = localStorage.getItem(key);
-        return raw ? JSON.parse(raw) : {};
+        return raw ? JSON.parse(raw) : empty();
       } catch {
         return memory;
       }
@@ -100,42 +119,87 @@ function stored(key) {
 }
 
 /**
- * Versions of this phone's own result entries per match, newest last. An undo names the newest
- * one (`outgoing` in policy.js), so it never takes back an organiser's correction or another
- * phone's entry: the room refuses a helper undo that names no entry of this phone.
+ * Versions of this phone's own result entries per match, sorted by version (newest last). An
+ * undo names the newest one (`outgoing` in policy.js), so it never takes back an organiser's
+ * correction or another phone's entry: the room refuses a helper undo that names no entry of this
+ * phone. Every read sorts the lists (`sortedEntriesStore`): an older page stored them in arrival
+ * order.
  */
-const ownEntries = stored(`turnierly-entries-${token.slice(0, 8)}`);
+const ownEntries = sortedEntriesStore(stored(`turnierly-entries-${token.slice(0, 8)}`));
 /** Client ids of discarded entries per match: later entries name them in `after`. */
 const discardedEntries = stored(`turnierly-discarded-${token.slice(0, 8)}`);
+/**
+ * The "not sent" list (`noteNotSent` in policy.js): entries that left the queue unsent because
+ * they rested on a discarded or refused entry. It stays until the helper closes it, and every
+ * tab of the phone shows it.
+ */
+const notSentEntries = stored(`turnierly-not-sent-${token.slice(0, 8)}`, () => []);
 
-function enqueue(command) {
-  const queue = loadQueue();
-  saveQueue([...queue, queueEntry(queue, newClientId(), command, discardedEntries.load())]);
-  render();
-  void flush();
+/**
+ * The queue state of policy.js (`QueueState`), as stored now. Every action loads it right before
+ * it runs and saves right after, with no wait in between.
+ */
+function loadState() {
+  return {
+    queue: loadQueue(),
+    entries: ownEntries.load(),
+    discarded: discardedEntries.load(),
+    notSent: notSentEntries.load(),
+  };
+}
+const stateParts = {
+  queue: { save: saveQueue },
+  entries: ownEntries,
+  discarded: discardedEntries,
+  notSent: notSentEntries,
+};
+/**
+ * Saves only the parts of the state that the action changed (`saveChanged`): a part this tab did
+ * not change may hold a fresh record of another tab.
+ */
+function saveState(before, after) {
+  saveChanged({ save: (key, value) => stateParts[key].save(value) }, before, after);
+}
+// An earlier version kept client ids by version here; nothing reads them any more.
+try {
+  localStorage.removeItem(`turnierly-entry-ids-${token.slice(0, 8)}`);
+} catch {
+  // No storage: nothing to remove.
 }
 
-/** Changes the fields of one queued entry, if it is still in the queue. */
-function updateEntry(clientId, fields) {
-  saveQueue(loadQueue().map((e) => (e.clientId === clientId ? { ...e, ...fields } : e)));
+/**
+ * Queues a command (`addEntry`). An undo that the page does not allow right now is not queued:
+ * the button may be stale after another tab changed the state.
+ */
+function enqueue(command) {
+  const before = loadState();
+  const after = addEntry(before, newClientId(), command);
+  if (after) saveState(before, after);
+  render();
+  if (after) void flush();
 }
 
 /** "Erneut senden" on an entry the queue gave up on: it goes back into the queue. */
 function resend(clientId) {
-  updateEntry(clientId, { stuck: false, tries: 0 });
+  const before = loadState();
+  saveState(before, resendEntry(before, clientId));
   attempts = 0;
   render();
   void flush();
 }
 
 /**
- * "Verwerfen": the entry leaves the queue unsent. Later entries of its match go on. The room may
- * have stored it despite the server errors: its client id is kept for `after` (`noteDiscarded`).
+ * "Verwerfen": the entry leaves the queue unsent (`discardEntry` in policy.js). Later entries of
+ * its match go on. The room may have stored it despite the server errors: its client id is kept
+ * for `after`. After a discarded undo, or a discarded entry that a queued undo rests on, the
+ * phone stops undo for the match until it has a new own entry there; undos that cannot be sent
+ * safely go to the "not sent" list. If another tab already sent or discarded the entry, nothing
+ * changes.
  */
 function discard(entry) {
   if (!confirm(fmt(t.helper.discardConfirm, { entry: describe(entry.command) }))) return;
-  discardedEntries.save(noteDiscarded(discardedEntries.load(), entry));
-  saveQueue(loadQueue().filter((e) => e.clientId !== entry.clientId));
+  const before = loadState();
+  saveState(before, discardEntry(before, entry).state);
   render();
   void flush();
 }
@@ -199,55 +263,83 @@ async function flush() {
   if (sending) return;
   sending = true;
   clearTimeout(retryTimer);
+  /** True from loading the queue until the answer is stored; false while the page shows it. */
+  let inRequest = false;
   try {
     for (;;) {
+      inRequest = true;
       const queue = loadQueue();
       const at = nextSendable(queue);
-      if (at < 0) break;
+      if (at < 0) {
+        // Nothing waits (another tab may have sent it): a failed try no longer says anything.
+        lastTry = lastTryAfterChange(queue, lastTry);
+        break;
+      }
       const entry = queue[at];
-      const command = outgoing(entry.command, ownEntries.load());
-      const res = await api(commandPath, requestBody(entry, command));
+      const command = sentCommand(entry, ownEntries.load());
+      // A request that hangs (network without uplink) counts as no network after the deadline.
+      const res = await api(commandPath, requestBody(entry, command), undefined, {
+        timeoutMs: COMMAND_TIMEOUT_MS,
+      });
       const code = res.body?.code;
-      const outcome = queueOutcome(res.status, code);
-      if (outcome === "retry") {
-        const offline = res.status === 0;
-        slot("offline").hidden = !offline;
-        if (offline) showConnection("offline", snapshot);
-        else if (code === "stateInvalid") notice(t.helper.waitingRepair);
-        else notice(fmt(t.helper.retrying, { message: errorText(res.body) }));
-        if (countsAsServerError(res.status, code)) {
-          const tries = (entry.tries ?? 0) + 1;
-          if (tries >= MAX_SERVER_TRIES) {
-            updateEntry(entry.clientId, { tries, stuck: true });
-            attempts = 0;
-            notice("");
-            render();
-            continue;
-          }
-          updateEntry(entry.clientId, { tries });
+      // The state as stored now: another tab may have changed it during the request.
+      const before = loadState();
+      const result = applyAnswer(before, entry, command, res.status, res.body);
+      saveState(before, result.state);
+      // The try's outcome is recorded below before anything renders: an error from here on is
+      // not a try without network.
+      inRequest = false;
+      if (result.outcome === "retry") {
+        lastTry = { status: res.status, code };
+        showLink();
+        // Without network the banner and the header say so; a server answer gets a notice.
+        if (res.status !== 0) {
+          notice(
+            code === "stateInvalid"
+              ? t.helper.waitingRepair
+              : fmt(t.helper.retrying, { message: errorText(res.body) }),
+          );
+        }
+        if (result.stuck) {
+          attempts = 0;
+          notice("");
+          render();
+          continue;
         }
         retryTimer = setTimeout(flush, retryDelay(attempts));
         attempts += 1;
         break;
       }
       attempts = 0;
-      slot("offline").hidden = true;
-      if (outcome === "linkGone") {
-        showDropped(loadQueue());
-        saveQueue([]);
+      lastTry = undefined;
+      showLink();
+      if (result.outcome === "linkGone") {
+        showDropped(result.gone);
         break;
       }
-      saveQueue(loadQueue().filter((e) => e.clientId !== entry.clientId));
-      if (outcome === "sent" && res.body?.snapshot) {
-        // A resend of a stored entry answers the version the entry got.
-        ownEntries.save(recordAnswer(ownEntries.load(), command, res.body));
-        if (res.body.snapshot.version >= (snapshot?.version ?? -1)) snapshot = res.body.snapshot;
+      if (result.outcome === "sent") {
+        if (res.body?.snapshot && res.body.snapshot.version >= (snapshot?.version ?? -1)) {
+          snapshot = res.body.snapshot;
+        }
         notice("");
       } else {
         notice(fmt(t.helper.dropped, { entry: describe(command), message: errorText(res.body) }));
       }
       render();
     }
+  } catch {
+    // An unexpected error must not stop the queue: the queue tries again later. Only an error on
+    // the request path (a browser API the request relies on is missing, storage fails) counts as
+    // a try without network. An error while the page shows a stored answer (render, notice)
+    // keeps the try status recorded for that answer.
+    if (inRequest) lastTry = { status: 0, code: "network" };
+    // Also an error while the page shows a stored answer waits `retryDelay` before the next
+    // entry, so the rest of the queue pauses although the network did not fail. Such an error is
+    // a bug of the page, and the pause only delays the queue; nothing is lost.
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(flush, retryDelay(attempts));
+    attempts += 1;
+    showLink();
   } finally {
     sending = false;
     render();
@@ -358,6 +450,23 @@ function penaltiesForm(match) {
   return form;
 }
 
+/** The queued count, worded by why the queue waits (`queuedKey`). */
+const queuedText = (n) => fmt(t.helper[queuedKey(n, lastTry?.status, lastTry?.code)], { n });
+
+/**
+ * A note on a match card whose entries are not sent, with a link to the list at the top of the
+ * page: the block with "send again" and "discard", or the "not sent" list.
+ */
+function notSentNote(match) {
+  const mark = cardMarks.get(match.id);
+  if (!mark) return null;
+  return h("a", {
+    class: "tag not-sent-tag",
+    href: mark === "stuck" ? "#stuck" : "#not-sent",
+    text: t.helper.cardNotSent,
+  });
+}
+
 function matchHead(match) {
   const pending = pendingFor(match.id);
   return h(
@@ -368,12 +477,8 @@ function matchHead(match) {
       text: `${timeOf(match.scheduledAt)} · ${fmt(t.common.field, { n: match.field })}`,
     }),
     h("span", { text: matchContext(snapshot, match) }),
-    pending > 0
-      ? h("span", {
-          class: "tag",
-          text: pending === 1 ? t.helper.queuedOne : fmt(t.helper.queued, { n: pending }),
-        })
-      : null,
+    pending > 0 ? h("span", { class: "tag", text: queuedText(pending) }) : null,
+    notSentNote(match),
   );
 }
 
@@ -524,18 +629,66 @@ function renderStuck(entries) {
   );
 }
 
+/**
+ * The "not sent" list (`notSentEntries`): one line per entry and a button that closes the list.
+ * It stays until the helper closes it, also across new entries and notices.
+ */
+function renderNotSent() {
+  const node = slot("not-sent");
+  if (!node) return;
+  const list = notSentEntries.load();
+  node.hidden = list.length === 0;
+  fill(
+    node,
+    list.length > 0
+      ? h(
+          "div",
+          { class: "not-sent-head" },
+          h("p", { text: t.helper.notSentListHint }),
+          h("button", {
+            type: "button",
+            class: "button ghost small",
+            text: t.helper.closeList,
+            onClick: () => {
+              // Only the entries this tab showed: another tab may have added one meanwhile.
+              notSentEntries.save(closeNotSent(notSentEntries.load(), list));
+              render();
+            },
+          }),
+        )
+      : null,
+    list.length > 0
+      ? h(
+          "ul",
+          {},
+          list.map((e) => h("li", { text: fmt(t.helper.notSent, { entry: describe(e.command) }) })),
+        )
+      : null,
+  );
+}
+
 function fieldFilter() {
   return new URLSearchParams(location.search).get("field") ?? "";
+}
+
+/**
+ * The connection state in the header and the offline banner (`connectionState`): an open socket
+ * does not show "Live" while the browser is offline or the last command got no answer.
+ */
+function showLink() {
+  const base = live?.connected ? "online" : liveStatus === "online" ? "connecting" : liveStatus;
+  const state = connectionState(base, navigator.onLine, lastTry?.status);
+  // The banner says that entries wait for the network: not when only the live socket is down.
+  const noNetwork = !navigator.onLine || lastTry?.status === 0;
+  slot("offline").hidden = !noNetwork || state !== "offline";
+  if (snapshot) showConnection(state, snapshot);
 }
 
 function render() {
   if (!snapshot) return;
   const name = slot("name");
   if (name) name.textContent = snapshot.tournament.name;
-  showConnection(
-    live?.connected ? "online" : navigator.onLine ? "connecting" : "offline",
-    snapshot,
-  );
+  showLink();
   const select = slot("field-filter");
   const fields = [...new Set(snapshot.matches.map((m) => m.field))].sort((a, b) => a - b);
   const current = fieldFilter();
@@ -563,11 +716,12 @@ function render() {
     .slice(0, 2);
   const queue = loadQueue();
   const waiting = pendingEntries(queue);
+  cardMarks = notSentMarks(queue, notSentEntries.load());
   const queued = slot("queue");
   queued.hidden = waiting.length === 0;
-  queued.textContent =
-    waiting.length === 1 ? t.helper.queuedOne : fmt(t.helper.queued, { n: waiting.length });
+  queued.textContent = queuedText(waiting.length);
   renderStuck(queue.filter((e) => !waiting.includes(e)));
+  renderNotSent();
   const sections = [];
   if (running.length) sections.push(h("h2", { text: t.helper.running }), running.map(liveCard));
   if (next.length) sections.push(h("h2", { text: t.helper.upcoming }), next.map(scheduledCard));
@@ -601,7 +755,19 @@ slot("field-filter").addEventListener("change", (event) => {
   history.replaceState(null, "", `${location.pathname}${query ? `?${query}` : ""}`);
   render();
 });
-window.addEventListener("online", () => void flush());
+window.addEventListener("online", () => {
+  render();
+  void flush();
+});
+window.addEventListener("offline", () => render());
+// Another tab of this phone changed the queue, the own entries or the "not sent" list: show the
+// stored state, so a button of this tab does not act on an entry that is gone. When the other tab
+// sent what waited, this tab's failed try no longer says anything (`lastTryAfterChange`): an idle
+// tab does not keep showing "Offline".
+window.addEventListener("storage", () => {
+  lastTry = lastTryAfterChange(loadQueue(), lastTry);
+  render();
+});
 
 live = connectLive({
   wsPath: `/api/v1/helper/${token}/ws`,
@@ -613,7 +779,8 @@ live = connectLive({
     render();
   },
   onStatus: (state) => {
-    if (snapshot) showConnection(state, snapshot);
+    liveStatus = state;
+    showLink();
     if (state === "online") void flush();
     // The room closed the socket for good: list what still waits, the next send says why.
     if (state === "linkRevoked") {

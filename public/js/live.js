@@ -2,8 +2,15 @@
 // every 60 seconds with an ETag while the socket is down. One socket and one timer per page, so
 // a TV can run for hours without growing memory.
 
+import { heartbeat } from "./net.js";
+
 const POLL_MS = 60_000;
 const PING_MS = 30_000;
+/**
+ * The room answers `ping` with `pong`. Without any message this long after a ping, the socket
+ * counts as lost: on a network without uplink an open socket sees no close for minutes.
+ */
+const PONG_MS = 10_000;
 const MAX_RETRY_MS = 30_000;
 
 /**
@@ -15,9 +22,14 @@ const FINAL_CLOSE = { 4403: "linkRevoked", 4404: "notPublic" };
 /**
  * States for `onStatus`: "connecting", "online", "offline", and the final "linkRevoked" and
  * "notPublic". `goneState`: the final state when polling answers 404 (the helper link or the
- * public tournament is gone); without it, a 404 counts as offline.
+ * public tournament is gone); without it, a 404 counts as offline. A socket that gives no answer
+ * to its keep-alive `ping` in time (`heartbeat`) counts as lost: the page reports "connecting",
+ * polls, and opens a new socket. A socket that closes without a final code reports "connecting",
+ * or "offline" when the last poll got no answer or the browser says it is offline: a network may
+ * block the WebSocket upgrade and still pass HTTP. `pingMs` and `pongMs` are for tests.
  * @param {{ wsPath: string, pollPath: string, version: number, goneState?: string,
- *   onSnapshot: (snapshot: object) => void, onStatus?: (state: string, version: number) => void }} options
+ *   onSnapshot: (snapshot: object) => void, onStatus?: (state: string, version: number) => void,
+ *   pingMs?: number, pongMs?: number }} options
  */
 export function connectLive(options) {
   let version = options.version ?? -1;
@@ -25,9 +37,15 @@ export function connectLive(options) {
   let retry = 0;
   let retryTimer = 0;
   let pollTimer = 0;
-  let pingTimer = 0;
+  /** Keep-alive of the open socket (`heartbeat`), or null. */
+  let beat = null;
   /** Set once the room ended the connection for good. */
   let ended = null;
+  /**
+   * False after a poll that got no answer, true after a poll that got one. Until the first poll
+   * nothing says that the network is down.
+   */
+  let pollAnswered = true;
 
   const status = (state) => options.onStatus?.(ended ?? state, version);
 
@@ -36,7 +54,7 @@ export function connectLive(options) {
     if (ended) return;
     ended = state;
     clearTimeout(retryTimer);
-    clearInterval(pingTimer);
+    stopBeat();
     stopPolling();
     document.removeEventListener("visibilitychange", wake);
     window.removeEventListener("online", wake);
@@ -53,6 +71,14 @@ export function connectLive(options) {
     options.onSnapshot(snapshot);
   };
 
+  /**
+   * The state after a poll that got an answer. The answer shows that the network works, so the
+   * state is never "offline": "online" with an open socket, "connecting" otherwise (a socket in
+   * CONNECTING, the wait before a reconnect, or a network that blocks WebSocket but passes HTTP).
+   * "offline" comes only from a poll without an answer.
+   */
+  const pollState = () => (socket?.readyState === WebSocket.OPEN ? "online" : "connecting");
+
   async function poll() {
     try {
       const res = await fetch(options.pollPath, {
@@ -60,14 +86,17 @@ export function connectLive(options) {
         credentials: "same-origin",
         cache: "no-store",
       });
+      pollAnswered = true;
       if (ended) return;
       if (res.status === 404 && options.goneState) {
         end(options.goneState);
         return;
       }
       if (res.status === 200) accept(await res.json());
-      if (res.status === 200 || res.status === 304) status(socket ? "online" : "offline");
+      // "online" only with an open socket: a new socket after a lost one may hang in CONNECTING.
+      if (res.status === 200 || res.status === 304) status(pollState());
     } catch {
+      pollAnswered = false;
       status("offline");
     }
   }
@@ -78,6 +107,10 @@ export function connectLive(options) {
   const stopPolling = () => {
     clearInterval(pollTimer);
     pollTimer = 0;
+  };
+  const stopBeat = () => {
+    beat?.stop();
+    beat = null;
   };
 
   function schedule() {
@@ -103,16 +136,38 @@ export function connectLive(options) {
       return;
     }
     socket = ws;
+    /** Set when the keep-alive gave up on this socket: its late close event changes nothing. */
+    let lost = false;
     ws.addEventListener("open", () => {
       retry = 0;
       stopPolling();
       status("online");
-      clearInterval(pingTimer);
-      pingTimer = setInterval(() => {
-        if (ws.readyState === WebSocket.OPEN) ws.send("ping");
-      }, PING_MS);
+      stopBeat();
+      beat = heartbeat({
+        send: () => {
+          if (ws.readyState === WebSocket.OPEN) ws.send("ping");
+        },
+        onTimeout: () => {
+          if (socket !== ws || ended) return;
+          lost = true;
+          beat = null;
+          socket = null;
+          try {
+            ws.close(1000, "no pong");
+          } catch {
+            // The socket is gone already.
+          }
+          status("connecting");
+          startPolling();
+          schedule();
+        },
+        pingMs: options.pingMs ?? PING_MS,
+        pongMs: options.pongMs ?? PONG_MS,
+      });
     });
     ws.addEventListener("message", (event) => {
+      // Any message shows that the connection works.
+      if (socket === ws) beat?.alive();
       if (event.data === "pong") return;
       try {
         const message = JSON.parse(event.data);
@@ -122,15 +177,21 @@ export function connectLive(options) {
       }
     });
     ws.addEventListener("close", (event) => {
-      clearInterval(pingTimer);
-      if (socket === ws) socket = null;
+      if (lost) return;
+      if (socket === ws) {
+        socket = null;
+        stopBeat();
+      }
       const final = FINAL_CLOSE[event.code];
       if (final) {
         end(final);
         return;
       }
       if (ended) return;
-      status("offline");
+      // A network that passes HTTP but blocks the WebSocket upgrade closes every socket (error,
+      // then 1006) while commands and polls get answers. So a close alone does not say offline:
+      // only a poll without an answer, or a browser that says it is offline, does.
+      status(pollAnswered && globalThis.navigator?.onLine !== false ? "connecting" : "offline");
       // A link or tournament that is gone fails the upgrade without a close code: ask once.
       if (retry === 0) void poll();
       startPolling();
@@ -162,5 +223,7 @@ export function connectLive(options) {
     get connected() {
       return socket?.readyState === WebSocket.OPEN;
     },
+    /** Ends the connection: no socket, no polls, no reconnects. For tests. */
+    close: () => end("closed"),
   };
 }

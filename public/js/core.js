@@ -1,6 +1,8 @@
 // Shared helpers of the pages: page text, DOM building, team names and API calls. Every visible
 // string comes from the catalog that the server puts into the page (src/i18n).
 
+import { requestJson } from "./net.js";
+
 const uiData = JSON.parse(document.getElementById("turnierly-ui")?.textContent ?? "{}");
 
 /** "de" or "en". */
@@ -171,28 +173,17 @@ export function errorText(body) {
 }
 
 /**
- * JSON request to this site. Answers `{ status, body }`; a network failure answers status 0 with
- * the code "network".
+ * JSON request to this site (`requestJson` in net.js). Answers `{ status, body }`; a network
+ * failure answers status 0 with the code "network". With `options.timeoutMs`, a request without
+ * an answer in time answers status 0 with the code "timeout"; without it the request waits as long
+ * as the browser does, as the organiser pages want.
+ * @param {string} path
+ * @param {unknown} [body]
+ * @param {string} [method]
+ * @param {{ timeoutMs?: number }} [options]
  */
-export async function api(path, body, method) {
-  try {
-    const res = await fetch(path, {
-      method: method ?? (body === undefined ? "GET" : "POST"),
-      headers: body === undefined ? {} : { "content-type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      credentials: "same-origin",
-      cache: "no-store",
-    });
-    let parsed = null;
-    try {
-      parsed = await res.json();
-    } catch {
-      parsed = null;
-    }
-    return { status: res.status, body: parsed };
-  } catch {
-    return { status: 0, body: { ok: false, code: "network", message: "network" } };
-  }
+export function api(path, body, method, options) {
+  return requestJson(path, body, method, options);
 }
 
 /** "14:05": the time of an ISO instant in the tournament's timezone. */

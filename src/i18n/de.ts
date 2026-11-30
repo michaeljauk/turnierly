@@ -286,6 +286,8 @@ export const de: Messages = {
       stageStarted: "Spiele dieser Phase haben begonnen.",
       nothingToUndo: "Für dieses Spiel gibt es nichts rückgängig zu machen.",
       undoStale: "Das Spiel hat sich seit diesem Eintrag geändert.",
+      undoNotNewest:
+        "Nach diesem Eintrag kam noch eine Eingabe dieses Geräts an. Nichts wurde zurückgenommen; korrigiere den Stand mit +1 und -1.",
       notYourEntry:
         "Die letzte Eingabe zu diesem Spiel kam nicht von diesem Gerät. Sie bleibt; frag die Turnierleitung.",
       stateInvalid: "Das Turnier lässt sich gerade nicht laden. Die Turnierleitung ist informiert.",
@@ -391,6 +393,11 @@ export const de: Messages = {
       undoOwnOnly: "Nur eigene Einträge können zurückgenommen werden.",
       queued: "{n} Eingaben warten auf das Netz.",
       queuedOne: "1 Eingabe wartet auf das Netz.",
+      resending: "{n} Eingaben werden erneut gesendet.",
+      resendingOne: "1 Eingabe wird erneut gesendet.",
+      queuedRepair: "{n} Eingaben warten, bis die Turnierleitung das Turnier repariert hat.",
+      queuedRepairOne: "1 Eingabe wartet, bis die Turnierleitung das Turnier repariert hat.",
+      cardNotSent: "Nicht gesendet, siehe Liste",
       offlineBanner:
         "Offline. Eingaben werden gespeichert und gesendet, sobald das Netz zurück ist.",
       noMatches: "Keine offenen Spiele.",
@@ -406,6 +413,9 @@ export const de: Messages = {
       notSentHint:
         "Diese Eingaben wurden nicht gesendet, der Server hat mehrmals mit einem Fehler geantwortet. Spätere Eingaben desselben Spiels warten dahinter.",
       notSent: "{entry}: nicht gesendet",
+      notSentListHint:
+        "Nicht gesendet: Diese Rückgängig-Eingaben bezogen sich auf eine Eingabe, die verworfen oder nicht angenommen wurde.",
+      closeList: "Schließen",
       waitsBehind: "{entry}: wartet dahinter",
       resend: "Erneut senden",
       discard: "Verwerfen",

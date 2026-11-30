@@ -417,7 +417,8 @@ pages.get("/h/:token", async (c) => {
         </label>
         <div class="notice" data-slot="notice" role="alert" hidden />
         <p class="queue" data-slot="queue" role="status" aria-live="polite" hidden />
-        <div class="stuck" data-slot="stuck" role="alert" hidden />
+        <div class="stuck" id="stuck" data-slot="stuck" role="alert" hidden />
+        <div class="stuck not-sent" id="not-sent" data-slot="not-sent" role="status" hidden />
         <div data-slot="matches">
           <p class="muted">{ctx.t.common.loading}</p>
         </div>
