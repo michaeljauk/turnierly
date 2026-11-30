@@ -76,6 +76,11 @@ later, pnpm 10 and a Cloudflare account.
    dashboard (Workers & Pages > turnierwand > Settings > Variables and Secrets). Do not add it to
    `vars` in the config file: a deploy would then replace the value from the dashboard.
 
+   Optional, in the same place: `THEME_PRIMARY` sets your club colour as hex (for example
+   `#4169E1`). `UI_DIRECTION` picks the brand direction of the pages: `a`, `b` (default) or `c`.
+   To preview a direction or a colour before you set it, add `?direction=a` or `?primary=4169E1`
+   to the address of any page.
+
 7. Open `<PUBLIC_URL>/setup`, enter the `SETUP_TOKEN` and register the passkey of the first
    organiser. Setup closes after that; you can delete `SETUP_TOKEN` with
    `pnpm exec wrangler secret delete SETUP_TOKEN -c wrangler.local.jsonc`.

@@ -66,6 +66,7 @@ export const en = {
       unknownTeam: "Unknown team",
     },
     home: {
+      headline: "The tournament plan for the hall, the phone and the TV.",
       intro: "Plan the tournament, enter results live and show the plan on phones and the TV.",
       organiserLogin: "Organiser login",
       setupLink: "First setup",

@@ -13,14 +13,15 @@ describe("app", () => {
     const res = await app.request("/", {}, env);
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain("<h1>turnierwand</h1>");
+    expect(html).toContain('<span class="wordmark">turnierwand</span>');
+    expect(html).toContain("<h1>Der Turnierplan für Halle, Handy und Fernseher.</h1>");
     expect(html).toContain('lang="de"');
     expect(html).not.toContain("prefers-color-scheme");
   });
 
   it("renders English with ?lang=en", async () => {
     const res = await app.request("/?lang=en", {}, env);
-    expect(await res.text()).toContain("Plan football tournaments.");
+    expect(await res.text()).toContain("The tournament plan for the hall, the phone and the TV.");
   });
 
   it("has the registry tables from the migration", async () => {

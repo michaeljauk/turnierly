@@ -53,6 +53,7 @@ export const de: Messages = {
       unknownTeam: "Unbekanntes Team",
     },
     home: {
+      headline: "Der Turnierplan für Halle, Handy und Fernseher.",
       intro:
         "Turnier planen, Ergebnisse live eintragen und den Plan am Handy und am Fernseher zeigen.",
       organiserLogin: "Anmeldung für Veranstalter",

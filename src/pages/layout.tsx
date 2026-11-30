@@ -2,7 +2,9 @@ import type { Context } from "hono";
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 import { type AppEnv, contentSecurityPolicy } from "../http";
-import { format, isLocale, type Locale, messagesFor, type Messages, uiCatalogJson } from "../i18n";
+import { format, isLocale, type Locale, type Messages, uiCatalogJson, uiFor } from "../i18n";
+import { Lockup } from "./brand";
+import { type Direction, themeOf } from "./theme";
 
 /**
  * The page layer. Pages are thin server-rendered shells: the Worker renders the frame and puts
@@ -17,16 +19,23 @@ export interface PageContext {
   t: Messages["ui"];
   /** Fills `{slot}`s in a page text. */
   f: (template: string, values?: Record<string, string | number>) => string;
+  /** Brand direction of the page (see theme.ts). */
+  direction: Direction;
+  /** Club colour as six hex digits, or null for the colour of the direction. */
+  primary: string | null;
 }
 
-/** Locale from `?lang=`, German by default. */
+/** Locale from `?lang=`, German by default. Direction and club colour from theme.ts. */
 export function pageContext(c: Context<AppEnv>): PageContext {
   const lang = c.req.query("lang");
   const locale: Locale = isLocale(lang) ? lang : "de";
+  const { direction, primary } = themeOf(c.env, (name) => c.req.query(name));
   return {
     locale,
-    t: messagesFor(locale).ui,
+    t: uiFor(locale, direction),
     f: (template, values) => format(locale, template, values),
+    direction,
+    primary,
   };
 }
 
@@ -67,7 +76,7 @@ function otherLanguageHref(path: string, locale: Locale): string {
 export function Document(props: DocumentProps) {
   const { ctx } = props;
   return (
-    <html lang={ctx.locale}>
+    <html lang={ctx.locale} data-direction={ctx.direction}>
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -76,6 +85,7 @@ export function Document(props: DocumentProps) {
         <title>{props.title}</title>
         <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="/css/app.css" />
+        {ctx.primary ? <link rel="stylesheet" href={`/theme.css?p=${ctx.primary}`} /> : null}
         {(props.styles ?? []).map((href) => (
           <link rel="stylesheet" href={href} />
         ))}
@@ -83,7 +93,9 @@ export function Document(props: DocumentProps) {
           type="application/json"
           id="turnierwand-ui"
           dangerouslySetInnerHTML={{
-            __html: scriptJson(`{"locale":"${ctx.locale}","ui":${uiCatalogJson(ctx.locale)}}`),
+            __html: scriptJson(
+              `{"locale":"${ctx.locale}","ui":${uiCatalogJson(ctx.locale, ctx.direction)}}`,
+            ),
           }}
         />
         {Object.entries(props.data ?? {}).map(([id, json]) => (
@@ -102,6 +114,9 @@ export function Document(props: DocumentProps) {
         {props.children}
         {props.langSwitch && props.path ? (
           <footer class="page-footer">
+            <span class="footer-brand">
+              <Lockup direction={ctx.direction} size={20} />
+            </span>
             <a
               href={otherLanguageHref(props.path, ctx.locale)}
               hreflang={ctx.locale === "de" ? "en" : "de"}
