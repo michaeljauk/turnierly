@@ -1,9 +1,10 @@
 import { type Context, Hono } from "hono";
 import { getCookie } from "hono/cookie";
 import { sha256Hex } from "../auth/crypto";
-import { groupGoverned, oidcConfig } from "../auth/oidc";
+import { groupGoverned, inviteNeedsOidc, oidcConfig } from "../auth/oidc";
 import { readSession, recentSignIn, SESSION_COOKIE, type SessionUser } from "../auth/session";
 import { type AppEnv, room } from "../http";
+import { findInvite } from "./auth";
 import {
   Document,
   formatDate,
@@ -192,10 +193,15 @@ pages.get("/login", (c) => {
   );
 });
 
-pages.get("/invite/:token", (c) => {
+pages.get("/invite/:token", async (c) => {
   const ctx = pageContext(c);
   const oidc = oidcConfig(c.env);
   const token = c.req.param("token");
+  // With the group gate on, an organiser invite is accepted through the provider only. The page
+  // looks the invite up only then; an unknown invite keeps the page as it was.
+  const gated = oidc !== null && oidc.allowedGroups !== null;
+  const invite = gated ? await findInvite(c.env, token) : null;
+  const oidcOnly = invite !== null && inviteNeedsOidc(c.env, invite.role);
   return renderPage(
     c,
     <Document ctx={ctx} title={ctx.t.auth.inviteTitle} script="auth.js" langSwitch path={pathOf(c)}>
@@ -203,22 +209,24 @@ pages.get("/invite/:token", (c) => {
         <div class="auth-panel">
           <Brand ctx={ctx} to="/" />
           <h1>{ctx.t.auth.inviteTitle}</h1>
-          <form class="card form" data-auth="invite">
-            <p>{ctx.t.auth.inviteIntro}</p>
-            <label>
-              {ctx.t.auth.displayName}
-              <input name="displayName" required maxlength={80} autocomplete="name" />
-            </label>
-            <button class="button" type="submit">
-              {ctx.t.auth.inviteSubmit}
-            </button>
-            <p class="form-status" role="status" aria-live="polite" />
-          </form>
+          {oidcOnly ? null : (
+            <form class="card form" data-auth="invite">
+              <p>{ctx.t.auth.inviteIntro}</p>
+              <label>
+                {ctx.t.auth.displayName}
+                <input name="displayName" required maxlength={80} autocomplete="name" />
+              </label>
+              <button class="button" type="submit">
+                {ctx.t.auth.inviteSubmit}
+              </button>
+              <p class="form-status" role="status" aria-live="polite" />
+            </form>
+          )}
           {oidc ? (
             <div class="card form" data-oidc="invite">
-              <p>{ctx.t.auth.oidcInviteIntro}</p>
+              <p>{oidcOnly ? ctx.t.auth.oidcInviteOnlyIntro : ctx.t.auth.oidcInviteIntro}</p>
               <a
-                class="button ghost"
+                class={oidcOnly ? "button" : "button ghost"}
                 href={href(ctx, `/auth/oidc/start?invite=${encodeURIComponent(token)}`)}
               >
                 {oidcButton(ctx, oidc.label)}

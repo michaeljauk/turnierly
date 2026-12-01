@@ -1409,3 +1409,77 @@ describe("OIDC allowed groups and passkeys", () => {
     expect(removed.status).toBe(200);
   });
 });
+
+describe("OIDC allowed groups and invites", () => {
+  const GROUP = "0f0e0d0c-0b0a-4000-8000-0000000000c1";
+  /** The same provider without the group setting. */
+  let gateOff: TestEnv;
+  beforeEach(async () => {
+    await useProvider(ISSUER, { OIDC_ALLOWED_GROUPS: GROUP });
+    gateOff = withOidc(provider.env);
+  });
+
+  interface InviteStart {
+    challengeId: string;
+    options: { challenge: string; rp: { id: string }; user: { id: string } };
+  }
+
+  const inviteOptions = (on: Env, token: string): Promise<Response> =>
+    post(on, "/api/v1/invites/options", "", { token, displayName: "Erika Muster" });
+
+  async function inviteVerify(on: Env, token: string, start: InviteStart): Promise<Response> {
+    return post(on, "/api/v1/invites/verify", "", {
+      token,
+      challengeId: start.challengeId,
+      response: await (await SoftAuthenticator.create()).register(start.options, ORIGIN),
+    });
+  }
+
+  const invitePage = async (on: Env, token: string): Promise<string> =>
+    (await get(on, `/invite/${token}`)).text();
+
+  it("accepts an organiser invite only through the organisation sign-in", async () => {
+    const { token } = await createInviteToken("organiser");
+    const page = await invitePage(testEnv, token);
+    expect(page).not.toContain('data-auth="invite"');
+    expect(page).toContain('data-oidc="invite"');
+    expect(await invitePage(gateOff, token)).toContain('data-auth="invite"');
+
+    const refused = await inviteOptions(testEnv, token);
+    expect(refused.status).toBe(403);
+    expect(await codeOf(refused)).toBe("inviteNeedsOrganisation");
+    // Options from before the gate do not accept the invite with a passkey after it.
+    const before = await inviteOptions(gateOff, token);
+    expect(before.status).toBe(200);
+    const start = (await before.json()) as InviteStart;
+    const users = await count("SELECT COUNT(*) AS n FROM users");
+    const late = await inviteVerify(testEnv, token, start);
+    expect(late.status).toBe(403);
+    expect(await codeOf(late)).toBe("inviteNeedsOrganisation");
+    expect(await count("SELECT COUNT(*) AS n FROM users")).toBe(users);
+
+    // With the gate off the passkey accepts the same invite.
+    expect((await inviteVerify(gateOff, token, start)).status).toBe(200);
+  });
+
+  it("accepts an organiser invite through the organisation sign-in in the group", async () => {
+    const { token } = await createInviteToken("organiser");
+    const flow = await signInFlow(`?invite=${token}`, {
+      sub: "subject-invite-gate",
+      groups: [GROUP],
+    });
+    expect(flow.callback.status).toBe(302);
+    expect(await meOf(flow.cookies[SESSION_COOKIE])).toMatchObject({ role: "organiser" });
+  });
+
+  it("keeps both ways in for an admin invite", async () => {
+    const { token } = await createInviteToken("admin");
+    const page = await invitePage(testEnv, token);
+    expect(page).toContain('data-auth="invite"');
+    expect(page).toContain('data-oidc="invite"');
+    const options = await inviteOptions(testEnv, token);
+    expect(options.status).toBe(200);
+    const verified = await inviteVerify(testEnv, token, (await options.json()) as InviteStart);
+    expect(verified.status).toBe(200);
+  });
+});

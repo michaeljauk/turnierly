@@ -158,11 +158,14 @@ How accounts get access:
   removed. Removing the person from the group ends their organiser access at their next
   sign-in, and at the latest when their running sessions end: each session lasts 12 hours from
   its sign-in.
-- The group does not govern admins and organisers without a linked account. Admins keep their
-  passkeys as the way in when the provider fails; removing an admin from the group ends only
-  their sign-in through the provider. The invite page offers both ways in: an organiser who
-  joins with a passkey has no linked account until they link one, and the group does not
-  govern them.
+- While `OIDC_ALLOWED_GROUPS` is set, an invite for any role other than admin is accepted only
+  through the provider: the invite page shows only the organisation sign-in, and accepting it
+  with a passkey is refused. Admin invites keep both ways in.
+- The group does not govern admins. Admins keep their passkeys as the way in when the provider
+  fails; removing an admin from the group ends only their sign-in through the provider.
+  turnierwand has no way to remove a user or change a role yet, so offboarding an admin needs a
+  change in the database. Organisers who joined with a passkey before the group setting was set
+  have no linked account, and the group does not govern them.
 
 Recovery: if an organiser cannot sign in any more (lost passkey, provider changed or switched
 off), an admin sends a new invite. The new user replaces the old one; tournaments belong to the

@@ -84,6 +84,8 @@ export const de: Messages = {
       reauthNotice: "Melde dich neu an, um fortzufahren.",
       oidcInviteIntro:
         "Oder tritt mit dem Konto deiner Organisation bei. Dein Name kommt aus diesem Konto.",
+      oidcInviteOnlyIntro:
+        "Tritt mit dem Konto deiner Organisation bei. Dein Name kommt aus diesem Konto.",
     },
     account: {
       link: "Konto",
@@ -434,6 +436,8 @@ export const de: Messages = {
       identityLinked:
         "Dieses Organisationskonto ist schon mit einem Benutzer verknüpft. Melde dich stattdessen mit ihm an.",
       reauthRequired: "Melde dich zuerst neu an. Wiederhole dann diesen Schritt.",
+      inviteNeedsOrganisation:
+        "Diese Einladung nimmst du nur mit der Anmeldung über deine Organisation an, nicht mit einem Passkey.",
       organisationSignInOnly:
         "Dein Konto meldet sich nur über deine Organisation an. Nutze die Anmeldung mit der Organisation.",
       lastSignInMethod:

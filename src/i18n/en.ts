@@ -99,6 +99,8 @@ export const en = {
       reauthNotice: "Sign in again to continue.",
       oidcInviteIntro:
         "Or join with the account of your organisation. Your name comes from that account.",
+      oidcInviteOnlyIntro:
+        "Join with the account of your organisation. Your name comes from that account.",
     },
     account: {
       link: "Account",
@@ -430,6 +432,8 @@ export const en = {
       identityLinked:
         "This organisation account is linked to a user already. Sign in with it instead.",
       reauthRequired: "Sign in again first. Then repeat this step.",
+      inviteNeedsOrganisation:
+        "Accept this invite with the sign-in of your organisation, not with a passkey.",
       organisationSignInOnly:
         "Your account signs in through your organisation only. Use the organisation sign-in.",
       lastSignInMethod:

@@ -3,7 +3,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { Context } from "hono";
 import { z } from "zod";
 import { randomId, randomToken, sameSecret, sha256Hex } from "../auth/crypto";
-import { groupGoverned } from "../auth/oidc";
+import { groupGoverned, inviteNeedsOidc } from "../auth/oidc";
 import {
   createSession,
   readSession,
@@ -204,12 +204,18 @@ export async function findInvite(
 
 const inviteOptionsBody = z.object({ token: z.string().min(1).max(64), displayName });
 
+/** The refusal of a passkey for an invite that only the organisation sign-in accepts. */
+const inviteNeedsOrganisation = (c: Context<AppEnv>): Response =>
+  jsonError(c, 403, "inviteNeedsOrganisation", "accept this invite with the organisation sign-in");
+
 auth.post("/invites/options", async (c) => {
   const body = inviteOptionsBody.safeParse(await readJson(c));
   if (!body.success) return jsonError(c, 400, "badRequest", z.prettifyError(body.error));
-  if (!(await findInvite(c.env, body.data.token))) {
+  const invite = await findInvite(c.env, body.data.token);
+  if (!invite) {
     return jsonError(c, 404, "inviteInvalid", "the invite is used, expired or unknown");
   }
+  if (inviteNeedsOidc(c.env, invite.role)) return inviteNeedsOrganisation(c);
   const user = { id: randomId(), displayName: body.data.displayName };
   return c.json(await startRegistration(c.env, relyingParty(c.env, c.req.raw), "invite", user));
 });
@@ -223,9 +229,12 @@ const inviteVerifyBody = z.object({
 auth.post("/invites/verify", async (c) => {
   const body = inviteVerifyBody.safeParse(await readJson(c));
   if (!body.success) return jsonError(c, 400, "badRequest", z.prettifyError(body.error));
-  if (!(await findInvite(c.env, body.data.token))) {
+  const open = await findInvite(c.env, body.data.token);
+  if (!open) {
     return jsonError(c, 404, "inviteInvalid", "the invite is used, expired or unknown");
   }
+  // Again here: the group setting may have changed after the options were sent.
+  if (inviteNeedsOidc(c.env, open.role)) return inviteNeedsOrganisation(c);
   const credential = await finishRegistration(
     c.env,
     relyingParty(c.env, c.req.raw),

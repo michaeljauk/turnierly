@@ -653,6 +653,16 @@ export async function groupGoverned(env: Env, userId: string): Promise<boolean> 
   return row !== null;
 }
 
+/**
+ * True if an invite for this role must be accepted through the provider: OIDC is configured,
+ * OIDC_ALLOWED_GROUPS is set, and the role is not admin. A passkey would create an organiser
+ * whom the group check never sees. Admin invites keep both ways in.
+ */
+export function inviteNeedsOidc(env: Env, role: string): boolean {
+  const config = oidcConfig(env);
+  return config !== null && config.allowedGroups !== null && role !== "admin";
+}
+
 /** A display name from the token, at most 80 characters. */
 export function displayNameOf(claims: IdTokenClaims): string {
   const joined = [claims.given_name, claims.family_name]
