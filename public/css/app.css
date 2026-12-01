@@ -2741,6 +2741,11 @@ details.advanced {
   details.advanced {
     padding-inline: 10px;
   }
+
+  /* A criterion row keeps its buttons inside the box: they wrap under the name when it is tight. */
+  li.sortable {
+    flex-wrap: wrap;
+  }
 }
 
 details.advanced > summary {
