@@ -12,6 +12,8 @@
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true,
     "isolatedModules": true,
+    "allowJs": true,
+    "checkJs": true,
     "resolveJsonModule": true,
     "skipLibCheck": true,
     "noEmit": true

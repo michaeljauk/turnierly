@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 import { randomId, randomToken, sha256Hex } from "./auth/crypto";
 import type { Issue } from "./core/issues";
+import type { ErrorCode } from "./errors";
 import { normalizeState } from "./core/normalize";
 import { tournamentStateSchema, tournamentStateShape } from "./core/schema";
 import type { TournamentState } from "./core/types";
@@ -159,12 +160,23 @@ const json = (status: number, value: unknown, version?: number): RoomResponse =>
   ...(version === undefined ? {} : { version }),
 });
 
+/**
+ * A refused request. The page shows only the text of `code`; the detail with internal ids goes
+ * to the Worker log, where the operator finds it. A client error such as a version conflict or
+ * a bad input is routine and is not logged: it would drown the real failures at a live event.
+ * A stored tournament that does not load is no client error, so it is logged.
+ */
 const failure = (
   status: number,
-  code: string,
+  code: ErrorCode,
   message: string,
   extra: Record<string, unknown> = {},
-): RoomResponse => json(status, { ok: false, code, message, ...extra });
+): RoomResponse => {
+  if (status >= 500 || code === "stateInvalid") {
+    console.warn(JSON.stringify({ refused: code, status, message, ...extra }));
+  }
+  return json(status, { ok: false, code, message, ...extra });
+};
 
 /** The lot seed never leaves the room, also not into the audit log. */
 const redact = (value: unknown): string | null =>
@@ -414,15 +426,49 @@ export class TournamentRoom extends DurableObject<Env> {
   ): RoomResponse | undefined {
     const doc = this.doc as Doc;
     if (!("expectedVersion" in cmd)) return undefined;
-    const stale =
-      cmd.expectedVersion > doc.version ||
-      (cmd.type === "setScore" || cmd.type === "setPenalties"
-        ? this.matchChangedSince(cmd.matchId, cmd.expectedVersion, { actor, clientIds: after })
-        : cmd.expectedVersion !== doc.version);
+    const stale = cmd.expectedVersion > doc.version || this.changedSince(cmd, actor, after);
     if (!stale) return undefined;
     return failure(409, "versionConflict", "the tournament changed in the meantime", {
       version: doc.version,
     });
+  }
+
+  /**
+   * True when an entry after the command's `expectedVersion` touched what the command changes.
+   * A result correction looks at its match only and a rename at its team only, so neither is
+   * refused while helpers enter goals elsewhere. Every other command needs the newest version.
+   */
+  private changedSince(
+    cmd: Command & { expectedVersion: number },
+    actor: Actor,
+    after: readonly string[],
+  ): boolean {
+    const doc = this.doc as Doc;
+    switch (cmd.type) {
+      case "setScore":
+      case "setPenalties":
+        return this.matchChangedSince(cmd.matchId, cmd.expectedVersion, {
+          actor,
+          clientIds: after,
+        });
+      case "renameTeam":
+        return this.teamChangedSince(cmd.teamId, cmd.expectedVersion);
+      default:
+        return cmd.expectedVersion !== doc.version;
+    }
+  }
+
+  /** True when an entry after `version` renamed the team or replaced the team list. */
+  private teamChangedSince(teamId: string, version: number): boolean {
+    const row = this.sql
+      .exec(
+        `SELECT 1 FROM events WHERE version > ?
+         AND (type = 'setTeams' OR (type = 'renameTeam' AND subject = ?)) LIMIT 1`,
+        version,
+        teamId,
+      )
+      .toArray();
+    return row.length > 0;
   }
 
   /**

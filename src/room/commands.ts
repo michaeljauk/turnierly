@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ErrorCode } from "../errors";
 import {
   followUpGroups,
   placementMatches,
@@ -10,6 +11,8 @@ import { evaluateTournament } from "../core/resolve";
 import type { Conflict, MatchSpec } from "../core/schedule";
 import { retime, scheduleGroupStage, scheduleSpecs } from "../core/schedule";
 import { groupSchema, scoreSchema, settingsSchema, stageSchema, teamSchema } from "../core/schema";
+import { cleanTeamName } from "../../public/js/team-name.js";
+import { renameTeam } from "../core/teams";
 import { addMinutes, isLocalDateTime } from "../core/time";
 import type { Group, Match, ParticipantRef, Score, Stage, TournamentState } from "../core/types";
 
@@ -103,6 +106,15 @@ const finalRoundSchema = z.discriminatedUnion("kind", [
 export const adminCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("updateSettings"), expectedVersion, settings: settingsInputSchema }),
   z.object({ type: z.literal("setTeams"), expectedVersion, teams: z.array(teamSchema).max(128) }),
+  z.object({
+    /** New names for one team. Its id stays, so its matches, results and ranks stay too. */
+    type: z.literal("renameTeam"),
+    expectedVersion,
+    teamId: id,
+    name: z.string().transform(cleanTeamName).pipe(teamSchema.shape.name),
+    /** Null removes the short name. */
+    shortName: z.string().transform(cleanTeamName).pipe(z.string().max(12)).nullable(),
+  }),
   z.object({ type: z.literal("setStages"), expectedVersion, stages: z.array(stageSchema).max(16) }),
   z.object({
     type: z.literal("setGroups"),
@@ -243,8 +255,9 @@ export const RESULT_COMMANDS: ReadonlySet<string> = new Set(
   resultCommandSchema.options.map((o) => o.shape.type.value),
 );
 
-/** Organiser commands that change only times, details, visibility or helper links. */
+/** Organiser commands that change only names, times, details, visibility or helper links. */
 const PARTICIPANT_NEUTRAL: ReadonlySet<string> = new Set([
+  "renameTeam",
   "reorderMatches",
   "updateDetails",
   "setVisibility",
@@ -274,7 +287,7 @@ export const UNDOABLE: ReadonlySet<string> = new Set([
 
 export class CommandError extends Error {
   constructor(
-    readonly code: string,
+    readonly code: ErrorCode,
     message: string,
     readonly status: 400 | 403 | 404 | 409 | 422 = 422,
   ) {
@@ -532,6 +545,22 @@ export function applyAdminCommand(
         before: state.teams,
         after: cmd.teams,
       };
+    case "renameTeam": {
+      const renamed = renameTeam(state.teams, {
+        teamId: cmd.teamId,
+        names: { name: cmd.name, shortName: cmd.shortName || null },
+      });
+      if (!renamed.ok) {
+        throw new CommandError(renamed.reason, `cannot rename team ${cmd.teamId}`);
+      }
+      return {
+        state: { ...state, teams: renamed.teams },
+        changed: renamed.changed,
+        subject: cmd.teamId,
+        before: renamed.before,
+        after: renamed.after,
+      };
+    }
     case "setStages":
       return {
         state: { ...state, stages: cmd.stages },

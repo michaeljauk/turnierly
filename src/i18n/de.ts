@@ -39,7 +39,7 @@ export const de: Messages = {
       sample: "Beispiel",
       backHome: "Zur Startseite",
       noScript: "Diese Seite braucht JavaScript.",
-      errorGeneric: "Das hat nicht geklappt: {message}",
+      errorGeneric: "Das hat nicht geklappt. Lade die Seite neu und versuch es noch einmal.",
       field: "Feld {n}",
       matchNumber: "Spiel {n}",
       groupStage: "Gruppenphase",
@@ -146,12 +146,26 @@ export const de: Messages = {
       override: "von Hand gesetzt",
     },
     teams: {
-      paste: "Teams, eines pro Zeile",
-      pasteHint: "Optional ein Kurzname nach einem Strich: FC Example | FCE",
-      save: "Teams speichern",
       count: "{n} Teams",
-      locked:
-        "Teams einer Gruppe lassen sich nicht entfernen, solange die Gruppe einen Spielplan hat.",
+      empty: "Noch keine Teams.",
+      editHint: "Tippe auf einen Namen, um ihn zu ändern. Spiele und Ergebnisse bleiben erhalten.",
+      name: "Name von {team}",
+      shortName: "Kurzname von {team}",
+      shortPlaceholder: "Kurzname",
+      remove: "{team} entfernen",
+      inGroup:
+        "Ein Team in einer Gruppe lässt sich umbenennen. Zum Entfernen nimm es zuerst aus der Gruppe.",
+      add: "Teams hinzufügen",
+      addHint: "Ein Team pro Zeile. Du kannst auch eine Liste einfügen.",
+      addButton: "Hinzufügen",
+      nameRequired: "Ein Team braucht einen Namen. Gib einen Namen ein.",
+      duplicate:
+        "Diesen Namen gibt es schon. Wähle einen anderen Namen, zum Beispiel mit Ort oder Jahrgang.",
+      duplicates:
+        "Diese Namen gibt es schon: {names}. Nimm sie aus der Liste oder wähle andere Namen.",
+      renamed: "Team umbenannt: {from} → {to}.",
+      undo: "Rückgängig",
+      undone: "Umbenennung zurückgenommen.",
     },
     groups: {
       stage: "Gruppenphase",
@@ -273,57 +287,120 @@ export const de: Messages = {
       warning: "Hinweis",
       none: "Keine Probleme gefunden.",
     },
+    issueTexts: {
+      duplicateId:
+        "Zwei Einträge haben dieselbe Kennung. Lade die Seite neu und speichere noch einmal.",
+      duplicateMatchNumber: "Zwei Spiele haben dieselbe Nummer. Erstelle den Spielplan neu.",
+      emptyTiebreakOrder:
+        "Die Reihenfolge bei Gleichstand ist leer. Wähle mindestens ein Kriterium.",
+      duplicateCriterion: "Ein Kriterium steht zweimal in der Reihenfolge. Entferne eines.",
+      unknownStage: "Eine Phase fehlt. Speichere die Phase neu.",
+      unknownGroup: "Eine Gruppe fehlt. Verteile die Teams neu auf die Gruppen.",
+      unknownMatch:
+        "Ein Spiel verweist auf ein Spiel, das es nicht mehr gibt. Erstelle die Finalrunde neu.",
+      unknownTeam:
+        "Der Spielplan nennt ein Team, das nicht in der Teamliste steht. Teams mit Spielen lassen sich umbenennen, aber nicht entfernen.",
+      unknownRef: "Ein Platzhalter im Spielplan zeigt ins Leere. Erstelle die Finalrunde neu.",
+      invalidTime: "Eine Anstoßzeit stimmt nicht. Prüfe Datum und Beginn in den Einstellungen.",
+      extraMatch: "Ein Spiel passt nicht zu den Gruppen. Erstelle den Spielplan neu.",
+      missingMatch: "Eine Gruppe hat noch keine Spiele. Erstelle den Spielplan.",
+      overlappingSources:
+        "Ein Team könnte in einem Spiel zweimal stehen. Wähle eine andere Finalrunde.",
+      undecidedKnockout: "Ein K.-o.-Spiel braucht einen Sieger. Trage das Neunmeterschießen ein.",
+      groupStageMismatch: "Eine Gruppe gehört zu einer anderen Phase. Verteile die Teams neu.",
+      duplicateEntrant: "Ein Team steht zweimal in derselben Gruppe. Entferne es einmal.",
+      teamInTwoGroups: "Ein Team steht in zwei Gruppen. Lass es nur in einer.",
+      rankOutOfRange: "Ein Platz liegt außerhalb der Gruppe. Wähle einen Platz, den es gibt.",
+      selfMatch: "Ein Team spielt gegen sich selbst. Erstelle den Spielplan neu.",
+      matchTeamNotInGroup:
+        "Ein Spiel nennt ein Team, das nicht in seiner Gruppe ist. Erstelle den Spielplan neu.",
+      finalWithoutScore: "Ein beendetes Spiel hat keinen Spielstand. Trage das Ergebnis ein.",
+      fieldOutOfRange:
+        "Ein Spiel liegt auf einem Feld, das es nicht gibt. Lege mehr Felder an oder erstelle den Spielplan neu.",
+      duplicatePlace: "Ein Endplatz wird zweimal vergeben. Prüfe die Platzierungsspiele.",
+      cycle: "Spiele hängen im Kreis voneinander ab. Erstelle die Finalrunde neu.",
+      overrideRejected: "Ein Platz von Hand passt nicht mehr. Setze ihn neu oder entferne ihn.",
+      invalidShootout:
+        "Ein Entscheidungsschießen passt nicht zu den punktgleichen Teams. Trage es neu ein.",
+      scheduleConflict:
+        "Zwei Spiele überschneiden sich auf einem Feld oder für ein Team. Verschiebe eines davon.",
+      storedStateInvalid:
+        "Das gespeicherte Turnier lädt nicht vollständig. Speichere den betroffenen Schritt neu.",
+    },
     errors: {
-      versionConflict: "Jemand hat das Turnier inzwischen geändert. Die Ansicht ist jetzt aktuell.",
-      invalidState: "Die Änderung würde das Turnier widersprüchlich machen.",
+      versionConflict:
+        "Jemand hat das Turnier inzwischen geändert. Die Ansicht ist jetzt aktuell. Prüfe deine Änderung und speichere sie noch einmal.",
+      invalidState:
+        "Nicht gespeichert: Die Änderung passt nicht zum Spielplan. Prüfe deine Eingabe.",
       needsPenalties: "Das Spiel steht unentschieden. Trage zuerst das Neunmeterschießen ein.",
-      matchNotLive: "Das Spiel läuft nicht.",
-      matchFinal: "Das Spiel ist schon beendet.",
-      participantsUnknown: "Die Teams dieses Spiels stehen noch nicht fest.",
-      dependentStarted: "Ein Spiel, das von diesem Ergebnis abhängt, hat begonnen.",
-      linkInvalid: "Dieser Helferlink gilt nicht mehr.",
-      linkRevoked: "Dieser Helferlink gilt nicht mehr.",
-      forbidden: "Nicht erlaubt.",
-      slugTaken: "Dieser Name in der Adresse ist vergeben.",
-      stageStarted: "Spiele dieser Phase haben begonnen.",
-      nothingToUndo: "Für dieses Spiel gibt es nichts rückgängig zu machen.",
-      undoStale: "Das Spiel hat sich seit diesem Eintrag geändert.",
+      matchNotLive: "Das Spiel läuft nicht. Starte es zuerst.",
+      matchFinal: "Das Spiel ist schon beendet. Korrigiere den Spielstand, wenn er nicht stimmt.",
+      participantsUnknown:
+        "Die Teams dieses Spiels stehen noch nicht fest. Warte auf die Spiele davor oder frag die Turnierleitung.",
+      dependentStarted:
+        "Ein Spiel, das von diesem Ergebnis abhängt, hat schon begonnen. Frag die Turnierleitung.",
+      linkInvalid:
+        "Dieser Helferlink gilt nicht mehr. Frag die Turnierleitung nach einem neuen Link.",
+      linkRevoked:
+        "Dieser Helferlink gilt nicht mehr. Frag die Turnierleitung nach einem neuen Link.",
+      forbidden: "Das darfst du hier nicht. Frag die Turnierleitung.",
+      slugTaken: "Dieser Name in der Adresse ist vergeben. Wähle einen anderen.",
+      stageStarted:
+        "Diese Phase hat schon begonnen. Gruppen und Spielplan lassen sich nicht mehr ändern; ändere die Spiele direkt unter Ergebnisse.",
+      nothingToUndo: "Für dieses Spiel gibt es nichts rückgängig zu machen. Prüfe den Spielstand.",
+      undoStale:
+        "Das Spiel hat sich seit diesem Eintrag geändert. Nichts wurde zurückgenommen; korrigiere den Stand mit +1 und -1.",
       undoNotNewest:
         "Nach diesem Eintrag kam noch eine Eingabe dieses Geräts an. Nichts wurde zurückgenommen; korrigiere den Stand mit +1 und -1.",
       notYourEntry:
         "Die letzte Eingabe zu diesem Spiel kam nicht von diesem Gerät. Sie bleibt; frag die Turnierleitung.",
-      stateInvalid: "Das Turnier lässt sich gerade nicht laden. Die Turnierleitung ist informiert.",
-      passkeyExists: "Dieser Passkey ist schon registriert.",
-      scoreOutOfRange: "Ein Spielstand liegt zwischen 0 und 99.",
-      notLevel: "Ein Neunmeterschießen braucht einen Gleichstand.",
-      alreadyDrawn: "Das Los wird nur einmal gezogen.",
-      reasonRequired: "Ein Platz von Hand braucht einen Grund.",
-      cannotSchedule: "Der Spielplan geht sich nicht aus.",
-      setupClosed: "Die Einrichtung ist geschlossen oder der Token stimmt nicht.",
-      passkeyRejected: "Der Passkey wurde nicht bestätigt.",
-      loginFailed: "Der Passkey wurde nicht bestätigt.",
-      inviteInvalid: "Die Einladung ist benutzt, abgelaufen oder unbekannt.",
+      stateInvalid: "Das Turnier lässt sich gerade nicht laden. Frag die Turnierleitung.",
+      passkeyExists: "Dieser Passkey ist schon registriert. Melde dich mit ihm an.",
+      scoreOutOfRange:
+        "Ein Spielstand muss zwischen 0 und 99 liegen. Gib eine Zahl in diesem Bereich ein.",
+      notLevel: "Ein Neunmeterschießen braucht einen Gleichstand. Prüfe den Spielstand.",
+      alreadyDrawn:
+        "Das Los ist schon gezogen und gilt. Frag die Turnierleitung, wenn es nicht stimmt.",
+      reasonRequired: "Ein Platz von Hand braucht einen Grund. Trage einen Grund ein.",
+      cannotSchedule:
+        "Der Spielplan geht sich nicht aus. Ändere Felder, Spieldauer oder Pause und versuch es noch einmal.",
+      setupClosed:
+        "Die Einrichtung ist geschlossen oder der Token stimmt nicht. Prüfe den Token und versuch es noch einmal.",
+      passkeyRejected: "Der Passkey wurde nicht bestätigt. Versuch es noch einmal.",
+      loginFailed: "Der Passkey wurde nicht bestätigt. Versuch es noch einmal.",
+      inviteInvalid:
+        "Die Einladung ist benutzt, abgelaufen oder unbekannt. Bitte um eine neue Einladung.",
       signedOut: "Bitte melde dich neu an.",
-      network: "Keine Verbindung.",
-      badRequest: "Die Eingabe ist nicht gültig.",
-      unknownMatch: "Dieses Spiel gibt es im Spielplan nicht mehr.",
-      matchNotStarted: "Das Spiel hat noch nicht begonnen.",
-      wrongStageKind: "Diese Phase passt nicht zu dieser Änderung.",
-      badOrder: "Die Reihenfolge muss jedes Spiel der Phase genau einmal enthalten.",
-      unknownStage: "Diese Phase gibt es nicht mehr.",
-      unknownGroup: "Diese Gruppe gibt es nicht mehr.",
-      groupStageMismatch: "Die Gruppe gehört nicht zu dieser Phase.",
-      sameStage: "Eine Phase kann sich nicht selbst befüllen.",
-      noGroups: "Diese Phase hat noch keine Gruppen.",
-      crossSite: "Anfragen von einer anderen Seite sind nicht erlaubt.",
-      notFound: "Dieses Turnier gibt es nicht.",
-      exists: "Dieses Turnier gibt es schon.",
-      unknownLink: "Diesen Helferlink gibt es nicht.",
-      bodyTooLarge: "Die Eingabe ist zu groß.",
-      jsonOnly: "Die Eingabe hat das falsche Format.",
-      expectedWebSocket: "Die Live-Verbindung ließ sich nicht aufbauen.",
-      config: "Der Server ist nicht fertig eingerichtet.",
-      internal: "Auf dem Server ist ein Fehler aufgetreten.",
+      network: "Keine Verbindung. Prüfe das Netz und versuch es noch einmal.",
+      timeout: "Der Server hat nicht rechtzeitig geantwortet. Versuch es gleich noch einmal.",
+      unknownTeam: "Dieses Team steht nicht mehr in der Liste. Lade die Seite neu.",
+      duplicateTeamName: "Diesen Namen gibt es schon. Wähle einen anderen.",
+      badRequest: "Die Eingabe ist nicht gültig. Prüfe die Felder und versuch es noch einmal.",
+      unknownMatch: "Dieses Spiel gibt es im Spielplan nicht mehr. Lade die Seite neu.",
+      matchNotStarted: "Das Spiel hat noch nicht begonnen. Starte es zuerst.",
+      wrongStageKind:
+        "Diese Phase passt nicht zu dieser Änderung. Lade die Seite neu und wähle die Phase noch einmal.",
+      badOrder:
+        "Die Reihenfolge muss jedes Spiel der Phase genau einmal enthalten. Ordne die Spiele neu.",
+      unknownStage: "Diese Phase gibt es nicht mehr. Lade die Seite neu.",
+      unknownGroup: "Diese Gruppe gibt es nicht mehr. Lade die Seite neu.",
+      groupStageMismatch:
+        "Die Gruppe gehört nicht zu dieser Phase. Lade die Seite neu und versuch es noch einmal.",
+      sameStage: "Eine Phase kann sich nicht selbst befüllen. Wähle eine andere Phase.",
+      noGroups: "Diese Phase hat noch keine Gruppen. Lege zuerst Gruppen an.",
+      crossSite:
+        "Anfragen von einer anderen Seite sind nicht erlaubt. Öffne die Seite direkt im Browser.",
+      notFound: "Dieses Turnier gibt es nicht. Prüfe die Adresse.",
+      exists: "Dieses Turnier gibt es schon. Wähle einen anderen Namen in der Adresse.",
+      unknownLink:
+        "Diesen Helferlink gibt es nicht. Frag die Turnierleitung nach einem neuen Link.",
+      bodyTooLarge: "Die Eingabe ist zu groß. Kürze sie und versuch es noch einmal.",
+      jsonOnly:
+        "Die Eingabe hat das falsche Format. Lade die Seite neu und versuch es noch einmal.",
+      expectedWebSocket: "Die Live-Verbindung ließ sich nicht aufbauen. Lade die Seite neu.",
+      config: "Der Server ist nicht fertig eingerichtet. Frag die Person, die ihn betreibt.",
+      internal:
+        "Auf dem Server ist ein Fehler aufgetreten. Lade die Seite neu und versuch es noch einmal.",
     },
     plan: {
       schedule: "Spielplan",

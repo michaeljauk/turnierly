@@ -74,13 +74,25 @@ export async function command(
   return call(`/api/v1/admin/tournaments/${slug}/commands`, { cookie, body });
 }
 
+export interface CupTeam {
+  id: string;
+  name: string;
+}
+
+const CUP_TEAMS: CupTeam[] = ["a1", "a2", "a3", "b1", "b2", "b3"].map((id) => ({
+  id,
+  name: `FC ${id}`,
+}));
+
 /**
- * A small cup: two groups of three, a semifinal bracket with third place. Returns the version
- * after the last command and the helper token.
+ * A small cup: two groups of three, a semifinal bracket with third place. `teams` are six
+ * teams, the first three play group A. Returns the version after the last command and the
+ * helper token.
  */
 export async function setUpCup(
   cookie: string,
   slug: string,
+  { teams = CUP_TEAMS }: { teams?: CupTeam[] } = {},
 ): Promise<{ version: number; token: string; linkId: string }> {
   let version = await createTournament(cookie, slug);
   const send = async (cmd: Record<string, unknown>): Promise<Record<string, unknown>> => {
@@ -90,10 +102,7 @@ export async function setUpCup(
     version = body.version;
     return body.data ?? {};
   };
-  await send({
-    type: "setTeams",
-    teams: ["a1", "a2", "a3", "b1", "b2", "b3"].map((id) => ({ id, name: `FC ${id}` })),
-  });
+  await send({ type: "setTeams", teams });
   await send({
     type: "setStages",
     stages: [
@@ -109,13 +118,13 @@ export async function setUpCup(
         id: "A",
         stageId: "groups",
         name: "Gruppe A",
-        entrants: ["a1", "a2", "a3"].map((teamId) => ({ kind: "team", teamId })),
+        entrants: teams.slice(0, 3).map((t) => ({ kind: "team", teamId: t.id })),
       },
       {
         id: "B",
         stageId: "groups",
         name: "Gruppe B",
-        entrants: ["b1", "b2", "b3"].map((teamId) => ({ kind: "team", teamId })),
+        entrants: teams.slice(3, 6).map((t) => ({ kind: "team", teamId: t.id })),
       },
     ],
   });

@@ -1,6 +1,7 @@
 // Shared helpers of the pages: page text, DOM building, team names and API calls. Every visible
 // string comes from the catalog that the server puts into the page (src/i18n).
 
+import { errorMessage } from "./error-text.js";
 import { requestJson } from "./net.js";
 import { scoreParts } from "./score.js";
 
@@ -167,11 +168,12 @@ export function matchContext(snapshot, match) {
   return t.common.bracketStage;
 }
 
-/** Text of an API error code in the page language. */
-export function errorText(body) {
-  const code = body?.code;
-  if (code && t.errors[code]) return t.errors[code];
-  return fmt(t.common.errorGeneric, { message: body?.message ?? code ?? "?" });
+/**
+ * Text of a refused request in the page language (`errorMessage` in error-text.js). `label`
+ * names an issue subject, e.g. a team, for the organiser pages.
+ */
+export function errorText(body, label) {
+  return errorMessage(body, t, label);
 }
 
 /**
