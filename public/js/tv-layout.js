@@ -13,12 +13,18 @@ export const MAX_ROW = 0.12;
  * Otherwise `perColumn` is how many rows fit per column at the smallest row height, and
  * `rowHeight` lets `rows` rows (header included) fill the card.
  *
- * @param {{ room: number, screen: number, matchCount: number, portrait: boolean }} input
+ * `limit` caps the rows per column below what the smallest row height allows: the caller lowers it
+ * when taller rows (names on two lines) do not fit.
+ *
+ * @param {{ room: number, screen: number, matchCount: number, portrait: boolean, limit?: number }} input
  * @returns {{ perColumn: number | "all", rows: number, rowHeight: number | null }}
  */
-export function fullLayout({ room, screen, matchCount, portrait }) {
+export function fullLayout({ room, screen, matchCount, portrait, limit = Infinity }) {
   if (portrait) return { perColumn: "all", rows: Math.max(1, matchCount), rowHeight: null };
-  const perColumn = Math.max(1, Math.floor(room / (MIN_ROW * screen)) - 1);
+  const perColumn = Math.max(1, Math.min(limit, Math.floor(room / (MIN_ROW * screen)) - 1));
   const rows = Math.max(1, Math.min(perColumn, Math.ceil(matchCount / 2)));
   return { perColumn, rows, rowHeight: Math.min(MAX_ROW * screen, room / (rows + 1)) };
 }
+
+/** True when every match is on the same field: the field column carries no information then. */
+export const usesOneField = (matches) => new Set(matches.map((m) => m.field)).size <= 1;

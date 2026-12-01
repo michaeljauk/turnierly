@@ -9,11 +9,13 @@ import {
   matchContext,
   participantName,
   scoreText,
+  penaltyText,
   t,
   teamName,
   timeOf,
 } from "./core.js";
 import { qrPath } from "./qr.js";
+import { scoreParts } from "./score.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -218,6 +220,18 @@ export function rankingTable(snapshot) {
   );
 }
 
+/** Text that wraps to two lines at most in the TV view; the cell title keeps the full text. */
+const clamped = (text) => h("span", { class: "clamp", text });
+
+function nameCell(snapshot, participant, options) {
+  const name = participantName(snapshot, participant, options.short);
+  return h(
+    "td",
+    { title: options.short ? participantName(snapshot, participant) : undefined },
+    clamped(name),
+  );
+}
+
 /** The whole schedule as a table, filtered. */
 export function scheduleTable(snapshot, filter = {}, options = {}) {
   const matches = pick(
@@ -231,7 +245,7 @@ export function scheduleTable(snapshot, filter = {}, options = {}) {
     { class: "table-wrap" },
     h(
       "table",
-      { class: "schedule" },
+      { class: `schedule${options.hideField ? " no-field" : ""}` },
       h(
         "thead",
         {},
@@ -261,31 +275,33 @@ export function scheduleTable(snapshot, filter = {}, options = {}) {
             h("td", {
               text: options.fieldShort ? fmt(t.plan.fieldShort, { n: m.field }) : m.field,
             }),
-            h("td", { text: matchContext(snapshot, m) }),
-            h("td", {
-              text: participantName(snapshot, m.home, options.short),
-              title: options.short ? participantName(snapshot, m.home) : undefined,
-            }),
-            h("td", {
-              text: participantName(snapshot, m.away, options.short),
-              title: options.short ? participantName(snapshot, m.away) : undefined,
-            }),
+            h("td", { title: matchContext(snapshot, m) }, clamped(matchContext(snapshot, m))),
+            nameCell(snapshot, m.home, options),
+            nameCell(snapshot, m.away, options),
             h(
               "td",
               { class: "num score-cell" },
-              m.score
-                ? scoreText(m)
-                : options.boxes
-                  ? h(
-                      "span",
-                      { class: "score-boxes" },
-                      h("span", { class: "box" }),
-                      ":",
-                      h("span", { class: "box" }),
-                    )
-                  : "",
+              m.score ? scoreParts(m, penaltyText).main : null,
+              !m.score && options.boxes
+                ? h(
+                    "span",
+                    { class: "score-boxes" },
+                    h("span", { class: "box" }),
+                    ":",
+                    h("span", { class: "box" }),
+                  )
+                : null,
               m.status === "live"
                 ? h("span", { class: "live-badge", text: t.plan.statusLive })
+                : null,
+              m.score && m.penalties
+                ? [
+                    " ",
+                    h("span", {
+                      class: "score-pen",
+                      text: `(${scoreParts(m, penaltyText).penalty})`,
+                    }),
+                  ]
                 : null,
             ),
           ),

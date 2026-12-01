@@ -230,6 +230,33 @@ body.tv .page-footer {
   vertical-align: middle;
 }
 
+/* One field for the whole plan: the field column says nothing. */
+.tv-full .schedule.no-field th:nth-child(3),
+.tv-full .schedule.no-field td:nth-child(3) {
+  display: none;
+}
+
+/* Group and team names wrap to two lines and end in an ellipsis only after that. */
+.tv-full .schedule .clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.15;
+}
+
+/* A shoot-out result: the score on the first line, the penalties small on the second. */
+.tv-full .schedule .score-pen {
+  display: block;
+  font-size: 0.6em;
+  font-weight: normal;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
 /* Landscape: the plan is height-bound. The rows share the card height (--tv-row, set by tv.js) and
    the type grows a little when there are few rows. The width cap keeps the columns inside the card
    on wide-and-short screens. The columns have fixed widths: Gruppe, Heim and Gast take what is
@@ -248,7 +275,7 @@ body.tv .page-footer {
   .tv-full .schedule td,
   .tv-full .schedule th {
     box-sizing: border-box;
-    padding: 0.3em 0.35em;
+    padding: 0.2em 0.35em;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -267,7 +294,7 @@ body.tv .page-footer {
   }
 
   .tv-full .schedule th:nth-child(4) {
-    width: 22%;
+    width: 16%;
   }
 
   .tv-full .schedule th:nth-child(7) {

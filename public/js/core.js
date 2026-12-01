@@ -2,6 +2,7 @@
 // string comes from the catalog that the server puts into the page (src/i18n).
 
 import { requestJson } from "./net.js";
+import { scoreParts } from "./score.js";
 
 const uiData = JSON.parse(document.getElementById("turnierwand-ui")?.textContent ?? "{}");
 
@@ -148,11 +149,12 @@ export function participantName(snapshot, p, short = false) {
 
 /** "3:1", "2:2 (4:3 n. N.)" or "" for a match without a score. */
 export function scoreText(match) {
-  if (!match.score) return "";
-  const base = `${match.score.home}:${match.score.away}`;
-  if (!match.penalties) return base;
-  return `${base} (${fmt(t.plan.afterPenalties, match.penalties)})`;
+  const { main, penalty } = scoreParts(match, penaltyText);
+  return penalty ? `${main} (${penalty})` : main;
 }
+
+/** "4:3 n. N." for a shoot-out result. */
+export const penaltyText = (penalties) => fmt(t.plan.afterPenalties, penalties);
 
 /** Group name, "Finale", "Spiel um Platz 5" or the stage name of a match. */
 export function matchContext(snapshot, match) {

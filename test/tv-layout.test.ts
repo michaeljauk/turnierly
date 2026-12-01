@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fullLayout, MAX_ROW, MIN_ROW } from "../public/js/tv-layout.js";
+import { scoreParts } from "../public/js/score.js";
+import { fullLayout, MAX_ROW, MIN_ROW, usesOneField } from "../public/js/tv-layout.js";
 
 const css = (glob: Record<string, string>) => Object.values(glob)[0] ?? "";
 const appCss = css(
@@ -69,5 +70,42 @@ describe("tv full view: style sheet", () => {
 
   it("keeps the page gutter on the zoomed sign-in page", () => {
     expect(appCss).toMatch(/calc\(\(100vw - 2 \* var\(--gutter\)\) \/ var\(--zoom\)\)/);
+  });
+});
+
+describe("tv full view: tall rows and result cell", () => {
+  it("caps the rows per column below what the smallest row height allows", () => {
+    const base = { room: 930, screen: 1080, matchCount: 36, portrait: false };
+    const free = fullLayout(base);
+    const capped = fullLayout({ ...base, limit: 11 });
+    expect(free.perColumn).toBeGreaterThan(11);
+    expect(capped.perColumn).toBe(11);
+    expect(capped.rows).toBe(11);
+    expect(capped.rowHeight! * (capped.rows + 1)).toBeLessThanOrEqual(base.room);
+  });
+
+  it("hides the field column only when all matches share one field", () => {
+    expect(usesOneField([{ field: 1 }, { field: 1 }])).toBe(true);
+    expect(usesOneField([{ field: 1 }, { field: 2 }])).toBe(false);
+  });
+
+  it("splits a shoot-out result into the main score and the penalty text", () => {
+    const format = (p: { home: number; away: number }) => `${p.home}:${p.away} n. N.`;
+    const penalties = { home: 4, away: 3 };
+    expect(scoreParts({ score: { home: 2, away: 2 }, penalties }, format)).toEqual({
+      main: "2:2",
+      penalty: "4:3 n. N.",
+    });
+    expect(scoreParts({ score: { home: 1, away: 0 }, penalties: null }, format)).toEqual({
+      main: "1:0",
+      penalty: null,
+    });
+    expect(scoreParts({ score: null, penalties: null }, format).main).toBe("");
+  });
+
+  it("wraps names to two lines and puts the penalty text on its own line", () => {
+    expect(tvCss).toMatch(/\.clamp \{[^}]*-webkit-line-clamp: 2;/);
+    expect(tvCss).toMatch(/\.score-pen \{[^}]*display: block;/);
+    expect(tvCss).toMatch(/\.no-field td:nth-child\(3\) \{\s*display: none;/);
   });
 });

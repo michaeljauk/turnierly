@@ -6,4 +6,6 @@ export function fullLayout(input: {
   screen: number;
   matchCount: number;
   portrait: boolean;
+  limit?: number;
 }): { perColumn: number | "all"; rows: number; rowHeight: number | null };
+export function usesOneField(matches: { field: number | string }[]): boolean;
