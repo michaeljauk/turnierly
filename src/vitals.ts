@@ -11,7 +11,9 @@
  * - A beacon runs one upsert per value, one per value over its budget (attribution), and two
  *   for the day counters (`speed_quota`): the deployment and the sender's pool. The counters
  *   count these upserts. At `DAILY_ROW_CAP` for the deployment, or `POOL_ROW_CAP` for the pool,
- *   the Worker stops writing for the day.
+ *   the Worker stops writing for the day. A beacon reserves its rows on both counters before it
+ *   writes anything, each reservation one conditional statement, so parallel beacons from many
+ *   isolates never pass a cap.
  * - The pool of a signed-in user is the organisation; everyone else shares the pool "public".
  *   So a sender without an account fills at most the public share, and one organisation at
  *   most its own: the organisers of the other organisations keep their measurements. The
@@ -170,9 +172,33 @@ export function rateLimiter(limit = RATE_LIMIT, windowMs = RATE_WINDOW_MS) {
 }
 
 /**
+ * Adds `rows` to a day counter if the sum stays within `cap`, in one statement, so parallel
+ * beacons cannot both pass the cap. Answers the new count, or null when the cap refuses.
+ */
+async function reserve(
+  db: D1Database,
+  day: string,
+  pool: string,
+  rows: number,
+  cap: number,
+): Promise<number | null> {
+  if (rows > cap) return null;
+  const row = await db
+    .prepare(
+      `INSERT INTO speed_quota (day, pool, n) VALUES (?1, ?2, ?3)
+       ON CONFLICT (day, pool) DO UPDATE SET n = speed_quota.n + excluded.n
+       WHERE speed_quota.n + excluded.n <= ?4
+       RETURNING n`,
+    )
+    .bind(day, pool, rows, cap)
+    .first<{ n: number }>();
+  return row?.n ?? null;
+}
+
+/**
  * Stores the samples of one beacon from `pool` (`poolOf`). Answers false when the day's cap of
- * the deployment or of the pool is reached. The caps are read before the write, so two beacons
- * at the same moment may pass them by a few values.
+ * the pool or of the deployment is reached. It reserves the rows on the pool first, then on the
+ * deployment, and gives the pool its rows back when the deployment refuses; only then it writes.
  */
 export async function storeSamples(
   db: D1Database,
@@ -184,19 +210,16 @@ export async function storeSamples(
   const day = dayOf(now);
   // Attribution only where it helps: a value over its budget. It halves the writes.
   const attributed = samples.filter((s) => s.target !== null && s.value > BUDGETS[s.metric].p75);
-  const counters = await db
-    .prepare("SELECT pool, n FROM speed_quota WHERE day = ? AND pool IN (?, ?)")
-    .bind(day, DEPLOYMENT, pool)
-    .all<{ pool: string; n: number }>();
-  const used = (name: string) => counters.results.find((r) => r.pool === name)?.n;
-  const total = used(DEPLOYMENT);
   const rows = 2 + samples.length + attributed.length;
-  if ((total ?? 0) + rows > DAILY_ROW_CAP) return false;
-  if ((used(pool) ?? 0) + rows > POOL_ROW_CAP) return false;
-  const counterUpsert = db.prepare(
-    `INSERT INTO speed_quota (day, pool, n) VALUES (?, ?, ?)
-     ON CONFLICT (day, pool) DO UPDATE SET n = n + excluded.n`,
-  );
+  if ((await reserve(db, day, pool, rows, POOL_ROW_CAP)) === null) return false;
+  const total = await reserve(db, day, DEPLOYMENT, rows, DAILY_ROW_CAP);
+  if (total === null) {
+    await db
+      .prepare("UPDATE speed_quota SET n = n - ? WHERE day = ? AND pool = ?")
+      .bind(rows, day, pool)
+      .run();
+    return false;
+  }
   const bucketUpsert = db.prepare(
     `INSERT INTO speed_buckets (day, route, metric, bucket, n) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT (day, route, metric, bucket) DO UPDATE SET n = n + excluded.n`,
@@ -207,12 +230,11 @@ export async function storeSamples(
      DO UPDATE SET n = n + 1, worst = MAX(worst, excluded.worst)`,
   );
   const statements = [
-    counterUpsert.bind(day, DEPLOYMENT, rows),
-    counterUpsert.bind(day, pool, rows),
     ...samples.map((s) => bucketUpsert.bind(day, s.route, s.metric, bucketOf(s.value), 1)),
     ...attributed.map((s) => targetUpsert.bind(day, s.route, s.metric, s.target, s.value)),
-    // The first beacon of a day removes what is older than `KEPT_DAYS`. A GET never writes.
-    ...(total === undefined ? pruneStatements(db, now) : []),
+    // The first beacon of a day (the deployment counter holds only its rows) removes what is
+    // older than `KEPT_DAYS`. A GET never writes.
+    ...(total === rows ? pruneStatements(db, now) : []),
   ];
   await db.batch(statements);
   return true;

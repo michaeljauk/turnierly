@@ -22,6 +22,7 @@ import {
 } from "../scripts/deploy-checks.mjs";
 import { BUILD, MODULE_GRAPH, serveVersionedAsset } from "../src/assets";
 import type { AppEnv } from "../src/http";
+import { vitals } from "../src/routes/vitals";
 import {
   bucketOf,
   DAILY_ROW_CAP,
@@ -326,48 +327,141 @@ describe("speed beacon", () => {
     expect(await readPercentiles(env.DB, day)).toMatchObject([{ route: "/", n: 1 }]);
   });
 
+  /** The count of a day counter in `speed_quota`, undefined without a row. */
+  const used = async (day: string, pool: string) =>
+    (
+      await env.DB.prepare("SELECT n FROM speed_quota WHERE day = ? AND pool = ?")
+        .bind(day, pool)
+        .first<{ n: number }>()
+    )?.n;
+  const oneValue = [{ route: "/admin" as const, metric: "LCP" as const, value: 100, target: null }];
+
   it("keeps a share of the day for each organisation when others use up theirs", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2031, 3, 7, 12));
     const day = dayOf(Date.now());
     const organiser = await signInAs("organiser");
     const pool = `org:${organiser.orgId}`;
-    const used = async (name: string) =>
-      (
-        await env.DB.prepare("SELECT n FROM speed_quota WHERE day = ? AND pool = ?")
-          .bind(day, name)
-          .first<{ n: number }>()
-      )?.n;
-    // Senders without an account used up their share.
-    await env.DB.prepare(
-      `INSERT INTO speed_quota (day, pool, n) VALUES (?, 'public', ?)
-       ON CONFLICT (day, pool) DO UPDATE SET n = excluded.n`,
-    )
-      .bind(day, POOL_ROW_CAP)
-      .run();
     try {
+      // Senders without an account used up their share.
+      await env.DB.prepare("INSERT INTO speed_quota (day, pool, n) VALUES (?, 'public', ?)")
+        .bind(day, POOL_ROW_CAP)
+        .run();
       const body = JSON.stringify({ m: [{ r: "/admin/t/:slug", n: "RDR", v: 300 }] });
       expect((await beacon(body)).status).toBe(204);
-      expect(await used("public")).toBe(POOL_ROW_CAP);
+      expect(await used(day, "public")).toBe(POOL_ROW_CAP);
       // The organiser's beacon still counts: 2 counters and 1 value.
       expect((await beacon(body, {}, organiser.cookie)).status).toBe(204);
-      expect(await used(pool)).toBe(3);
+      expect(await used(day, pool)).toBe(3);
     } finally {
-      // Later tests send without an account today.
-      await env.DB.prepare("DELETE FROM speed_quota WHERE day = ? AND pool = 'public'")
-        .bind(day)
-        .run();
+      vi.useRealTimers();
     }
     // One organisation stops at its own share too, and the deployment cap holds for every pool.
     const later = Date.UTC(2031, 2, 3, 12);
-    const sample = [{ route: "/admin" as const, metric: "LCP" as const, value: 100, target: null }];
     await env.DB.prepare("INSERT INTO speed_quota (day, pool, n) VALUES (?, ?, ?)")
       .bind(dayOf(later), pool, POOL_ROW_CAP - 2)
       .run();
-    expect(await storeSamples(env.DB, sample, later, pool)).toBe(false);
-    expect(await storeSamples(env.DB, sample, later, "org:other")).toBe(true);
+    expect(await storeSamples(env.DB, oneValue, later, pool)).toBe(false);
+    expect(await storeSamples(env.DB, oneValue, later, "org:other")).toBe(true);
     await env.DB.prepare("UPDATE speed_quota SET n = ? WHERE day = ? AND pool = '*'")
       .bind(DAILY_ROW_CAP, dayOf(later))
       .run();
-    expect(await storeSamples(env.DB, sample, later, "org:third")).toBe(false);
+    expect(await storeSamples(env.DB, oneValue, later, "org:third")).toBe(false);
+  });
+
+  it("fills a pool exactly to its cap and refuses the beacon after it", async () => {
+    const now = Date.UTC(2031, 7, 1, 12);
+    const day = dayOf(now);
+    await env.DB.prepare("INSERT INTO speed_quota (day, pool, n) VALUES (?, 'org:edge', ?)")
+      .bind(day, POOL_ROW_CAP - 3)
+      .run();
+    expect(await storeSamples(env.DB, oneValue, now, "org:edge")).toBe(true);
+    expect(await used(day, "org:edge")).toBe(POOL_ROW_CAP);
+    expect(await storeSamples(env.DB, oneValue, now, "org:edge")).toBe(false);
+    expect(await used(day, "org:edge")).toBe(POOL_ROW_CAP);
+    // Only the stored beacon counts for the deployment.
+    expect(await used(day, "*")).toBe(3);
+  });
+
+  it("gives the pool its rows back when the deployment cap refuses", async () => {
+    const now = Date.UTC(2031, 7, 2, 12);
+    const day = dayOf(now);
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO speed_quota (day, pool, n) VALUES (?, 'org:refund', 100)").bind(
+        day,
+      ),
+      env.DB.prepare("INSERT INTO speed_quota (day, pool, n) VALUES (?, '*', ?)").bind(
+        day,
+        DAILY_ROW_CAP - 2,
+      ),
+    ]);
+    expect(await storeSamples(env.DB, oneValue, now, "org:refund")).toBe(false);
+    expect(await used(day, "org:refund")).toBe(100);
+    expect(await used(day, "*")).toBe(DAILY_ROW_CAP - 2);
+    expect(await readPercentiles(env.DB, day)).toEqual([]);
+  });
+
+  it("never passes a cap with beacons that arrive at the same moment", async () => {
+    const now = Date.UTC(2031, 7, 3, 12);
+    const day = dayOf(now);
+    await env.DB.prepare("INSERT INTO speed_quota (day, pool, n) VALUES (?, 'org:race', ?)")
+      .bind(day, POOL_ROW_CAP - 30)
+      .run();
+    const answers = await Promise.all(
+      Array.from({ length: 20 }, () => storeSamples(env.DB, oneValue, now, "org:race")),
+    );
+    expect(answers.filter(Boolean)).toHaveLength(10);
+    expect(await used(day, "org:race")).toBe(POOL_ROW_CAP);
+    expect(await readPercentiles(env.DB, day)).toMatchObject([{ route: "/admin", n: 10 }]);
+  });
+
+  it("starts a new day at midnight UTC with empty counters", async () => {
+    const last = Date.UTC(2031, 6, 9, 23, 59, 59, 999);
+    const first = last + 1;
+    await env.DB.prepare("INSERT INTO speed_quota (day, pool, n) VALUES (?, 'public', ?)")
+      .bind(dayOf(last), POOL_ROW_CAP)
+      .run();
+    expect(await storeSamples(env.DB, oneValue, last)).toBe(false);
+    expect(await storeSamples(env.DB, oneValue, first)).toBe(true);
+    expect([dayOf(last), dayOf(first)]).toEqual(["2031-07-09", "2031-07-10"]);
+    expect(await used(dayOf(first), "public")).toBe(3);
+    expect(await used(dayOf(last), "public")).toBe(POOL_ROW_CAP);
+  });
+
+  it("counts a beacon without a session in the public pool without the session secret", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2031, 8, 1, 12));
+    const day = dayOf(Date.now());
+    const organiser = await signInAs("organiser");
+    let secretRead = false;
+    const noSecret = { ...env } as Record<string, unknown>;
+    Object.defineProperty(noSecret, "SESSION_SECRET", {
+      get() {
+        secretRead = true;
+        return undefined;
+      },
+    });
+    const send = (cookie?: string) =>
+      vitals.request(
+        "https://turnierwand.example/vitals",
+        {
+          method: "POST",
+          body: JSON.stringify({ m: [{ r: "/t/:slug", n: "LCP", v: 300 }] }),
+          headers: { "content-type": "text/plain", ...(cookie ? { cookie } : {}) },
+        },
+        noSecret as unknown as Env,
+      );
+    try {
+      expect((await send()).status).toBe(204);
+      expect(secretRead).toBe(false);
+      expect(await used(day, "public")).toBe(3);
+      // A cookie that cannot be checked (no secret here) counts as public, still 204.
+      expect((await send(organiser.cookie)).status).toBe(204);
+      expect(secretRead).toBe(true);
+      expect(await used(day, "public")).toBe(6);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("deletes old rows with the first beacon of a day, and never on a GET", async () => {
@@ -736,6 +830,9 @@ describe("deploy safety", () => {
     expect(configProblems({ assets: { binding: "ASSETS" }, env: { club: {} } }, "club")).toEqual(
       [],
     );
+    expect(
+      configProblems({ assets: { binding: "ASSETS" }, env: { club: { assets: null } } }, "club"),
+    ).toEqual([]);
     // The messages never carry a value of the file.
     expect(JSON.stringify(configProblems({ assets: { binding: "SECRET_VALUE" } }))).not.toContain(
       "SECRET_VALUE",

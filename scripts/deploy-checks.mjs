@@ -75,9 +75,10 @@ export function configProblems(config, env) {
   check(root.assets, "top level");
   if (env) {
     const scoped = root.env?.[env];
-    // wrangler inherits "assets" into an environment that has none (`inheritable` in its config
-    // normalizer); an environment with its own "assets" replaces the top-level object whole.
-    if (scoped && "assets" in scoped) check(scoped.assets, `env "${env}"`);
+    // wrangler inherits "assets" into an environment that has none, also a null one
+    // (`env.assets ?? topLevel.assets` in its config normalizer); an environment with its own
+    // "assets" replaces the top-level object whole.
+    if (scoped?.assets != null) check(scoped.assets, `env "${env}"`);
   }
   return problems;
 }
