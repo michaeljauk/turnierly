@@ -35,8 +35,9 @@ export default defineConfig(async () => {
           ],
           test: {
             name: "workers",
-            include: ["test/**/*.test.ts"],
-            exclude: [NODE_TESTS],
+            // Every test file outside node_modules, so a new test anywhere cannot drop out of both projects.
+            include: ["**/*.{test,spec}.?(c|m)[jt]s?(x)"],
+            exclude: [NODE_TESTS, "**/node_modules/**"],
             setupFiles: ["./test/apply-migrations.ts"],
           },
         },

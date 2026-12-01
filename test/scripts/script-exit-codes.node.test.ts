@@ -1,12 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 
 const GATE = "scripts/boundaries-gate.ts";
 const DURATION = "scripts/ci-duration.ts";
 const WORKDIR = mkdtempSync(join(tmpdir(), "script-exit-codes-"));
+
+afterAll(() => rmSync(WORKDIR, { recursive: true, force: true }));
 
 function fileWith(name: string, content: string): string {
   const path = join(WORKDIR, name);
@@ -63,7 +65,9 @@ describe("scripts/boundaries-gate.ts exit codes", () => {
     // Without its sibling module the copy fails to import, as a runtime error would.
     const orphan = join(WORKDIR, "boundaries-gate.ts");
     copyFileSync(GATE, orphan);
-    expect(run(orphan, [clean, "0"]).code).toBe(1);
+    const result = run(orphan, [clean, "0"]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("ERR_MODULE_NOT_FOUND");
   });
 });
 
