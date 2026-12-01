@@ -1029,6 +1029,7 @@ tr.sortable {
 .inline-edit.team-name {
   flex: 1 1 auto;
   min-width: 0;
+  font-weight: 600;
 }
 
 .inline-edit.team-short {
@@ -1038,10 +1039,6 @@ tr.sortable {
 
 .team-row-fields .icon-button {
   flex: 0 0 44px;
-}
-
-.inline-edit.team-name {
-  font-weight: 600;
 }
 
 .inline-edit::placeholder {

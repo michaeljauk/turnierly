@@ -214,7 +214,11 @@ tournament changed since, the answer is `409 versionConflict` with the current `
 `expectedVersion` above the current version is a conflict as well. For `setScore` and
 `setPenalties` the check is per match: they are refused only if an entry after `expectedVersion`
 changed that match, so an entry on another field is no conflict. For `renameTeam` the check is per
-team: it is refused only if the team was renamed or the team list was replaced since. An organiser
+team: it is refused only if the team was renamed or the team list was replaced since. A client
+takes a rename back with another `renameTeam` that carries the version the rename returned, so a
+later rename of the team by someone else is a conflict. A team name is stored cleaned: Unicode
+composed, zero-width characters removed, white space runs collapsed, outer spaces trimmed; two
+names are one name when they match after Unicode compatibility folding and lower-casing. An organiser
 command that can change who plays (every command in the table below except `renameTeam`,
 `reorderMatches`, `updateDetails`, `setVisibility`, `rotateHelperLink` and `revokeHelperLink`)
 counts as a change to every match.

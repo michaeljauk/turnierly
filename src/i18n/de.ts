@@ -326,58 +326,78 @@ export const de: Messages = {
         "Das gespeicherte Turnier lädt nicht vollständig. Speichere den betroffenen Schritt neu.",
     },
     errors: {
-      versionConflict: "Jemand hat das Turnier inzwischen geändert. Die Ansicht ist jetzt aktuell.",
-      invalidState: "Nicht gespeichert: Die Änderung passt nicht zum Spielplan.",
+      versionConflict:
+        "Jemand hat das Turnier inzwischen geändert. Die Ansicht ist jetzt aktuell. Prüfe deine Änderung und speichere sie noch einmal.",
+      invalidState:
+        "Nicht gespeichert: Die Änderung passt nicht zum Spielplan. Prüfe deine Eingabe.",
       needsPenalties: "Das Spiel steht unentschieden. Trage zuerst das Neunmeterschießen ein.",
-      matchNotLive: "Das Spiel läuft nicht.",
-      matchFinal: "Das Spiel ist schon beendet.",
-      participantsUnknown: "Die Teams dieses Spiels stehen noch nicht fest.",
-      dependentStarted: "Ein Spiel, das von diesem Ergebnis abhängt, hat begonnen.",
-      linkInvalid: "Dieser Helferlink gilt nicht mehr.",
-      linkRevoked: "Dieser Helferlink gilt nicht mehr.",
-      forbidden: "Nicht erlaubt.",
-      slugTaken: "Dieser Name in der Adresse ist vergeben.",
-      stageStarted: "Spiele dieser Phase haben begonnen.",
-      nothingToUndo: "Für dieses Spiel gibt es nichts rückgängig zu machen.",
-      undoStale: "Das Spiel hat sich seit diesem Eintrag geändert.",
+      matchNotLive: "Das Spiel läuft nicht. Starte es zuerst.",
+      matchFinal: "Das Spiel ist schon beendet. Korrigiere den Spielstand, wenn er nicht stimmt.",
+      participantsUnknown:
+        "Die Teams dieses Spiels stehen noch nicht fest. Warte auf die Spiele davor oder frag die Turnierleitung.",
+      dependentStarted:
+        "Ein Spiel, das von diesem Ergebnis abhängt, hat schon begonnen. Frag die Turnierleitung.",
+      linkInvalid:
+        "Dieser Helferlink gilt nicht mehr. Frag die Turnierleitung nach einem neuen Link.",
+      linkRevoked:
+        "Dieser Helferlink gilt nicht mehr. Frag die Turnierleitung nach einem neuen Link.",
+      forbidden: "Das darfst du hier nicht. Frag die Turnierleitung.",
+      slugTaken: "Dieser Name in der Adresse ist vergeben. Wähle einen anderen.",
+      stageStarted:
+        "Diese Phase hat schon begonnen. Gruppen und Spielplan lassen sich nicht mehr ändern; ändere die Spiele direkt unter Ergebnisse.",
+      nothingToUndo: "Für dieses Spiel gibt es nichts rückgängig zu machen. Prüfe den Spielstand.",
+      undoStale:
+        "Das Spiel hat sich seit diesem Eintrag geändert. Nichts wurde zurückgenommen; korrigiere den Stand mit +1 und -1.",
       undoNotNewest:
         "Nach diesem Eintrag kam noch eine Eingabe dieses Geräts an. Nichts wurde zurückgenommen; korrigiere den Stand mit +1 und -1.",
       notYourEntry:
         "Die letzte Eingabe zu diesem Spiel kam nicht von diesem Gerät. Sie bleibt; frag die Turnierleitung.",
-      stateInvalid: "Das Turnier lässt sich gerade nicht laden. Die Turnierleitung ist informiert.",
-      passkeyExists: "Dieser Passkey ist schon registriert.",
-      scoreOutOfRange: "Ein Spielstand liegt zwischen 0 und 99.",
-      notLevel: "Ein Neunmeterschießen braucht einen Gleichstand.",
-      alreadyDrawn: "Das Los wird nur einmal gezogen.",
-      reasonRequired: "Ein Platz von Hand braucht einen Grund.",
-      cannotSchedule: "Der Spielplan geht sich nicht aus.",
-      setupClosed: "Die Einrichtung ist geschlossen oder der Token stimmt nicht.",
-      passkeyRejected: "Der Passkey wurde nicht bestätigt.",
-      loginFailed: "Der Passkey wurde nicht bestätigt.",
-      inviteInvalid: "Die Einladung ist benutzt, abgelaufen oder unbekannt.",
+      stateInvalid:
+        "Das Turnier lässt sich gerade nicht laden. Versuch es in ein paar Minuten noch einmal.",
+      passkeyExists: "Dieser Passkey ist schon registriert. Melde dich mit ihm an.",
+      scoreOutOfRange:
+        "Ein Spielstand muss zwischen 0 und 99 liegen. Gib eine Zahl in diesem Bereich ein.",
+      notLevel: "Ein Neunmeterschießen braucht einen Gleichstand. Prüfe den Spielstand.",
+      alreadyDrawn:
+        "Das Los ist schon gezogen und gilt. Frag die Turnierleitung, wenn es nicht stimmt.",
+      reasonRequired: "Ein Platz von Hand braucht einen Grund. Trage einen Grund ein.",
+      cannotSchedule:
+        "Der Spielplan geht sich nicht aus. Ändere Felder, Spieldauer oder Pause und versuch es noch einmal.",
+      setupClosed:
+        "Die Einrichtung ist geschlossen oder der Token stimmt nicht. Prüfe den Token und versuch es noch einmal.",
+      passkeyRejected: "Der Passkey wurde nicht bestätigt. Versuch es noch einmal.",
+      loginFailed: "Der Passkey wurde nicht bestätigt. Versuch es noch einmal.",
+      inviteInvalid:
+        "Die Einladung ist benutzt, abgelaufen oder unbekannt. Bitte um eine neue Einladung.",
       signedOut: "Bitte melde dich neu an.",
       network: "Keine Verbindung. Prüfe das Netz und versuch es noch einmal.",
       timeout: "Der Server hat nicht rechtzeitig geantwortet. Versuch es gleich noch einmal.",
       unknownTeam: "Dieses Team steht nicht mehr in der Liste. Lade die Seite neu.",
-      duplicateTeamName: "Diesen Namen gibt es schon.",
+      duplicateTeamName: "Diesen Namen gibt es schon. Wähle einen anderen.",
       badRequest: "Die Eingabe ist nicht gültig. Prüfe die Felder und versuch es noch einmal.",
-      unknownMatch: "Dieses Spiel gibt es im Spielplan nicht mehr.",
-      matchNotStarted: "Das Spiel hat noch nicht begonnen.",
-      wrongStageKind: "Diese Phase passt nicht zu dieser Änderung.",
-      badOrder: "Die Reihenfolge muss jedes Spiel der Phase genau einmal enthalten.",
-      unknownStage: "Diese Phase gibt es nicht mehr.",
-      unknownGroup: "Diese Gruppe gibt es nicht mehr.",
-      groupStageMismatch: "Die Gruppe gehört nicht zu dieser Phase.",
-      sameStage: "Eine Phase kann sich nicht selbst befüllen.",
-      noGroups: "Diese Phase hat noch keine Gruppen.",
-      crossSite: "Anfragen von einer anderen Seite sind nicht erlaubt.",
-      notFound: "Dieses Turnier gibt es nicht.",
-      exists: "Dieses Turnier gibt es schon.",
-      unknownLink: "Diesen Helferlink gibt es nicht.",
-      bodyTooLarge: "Die Eingabe ist zu groß.",
-      jsonOnly: "Die Eingabe hat das falsche Format.",
-      expectedWebSocket: "Die Live-Verbindung ließ sich nicht aufbauen.",
-      config: "Der Server ist nicht fertig eingerichtet.",
+      unknownMatch: "Dieses Spiel gibt es im Spielplan nicht mehr. Lade die Seite neu.",
+      matchNotStarted: "Das Spiel hat noch nicht begonnen. Starte es zuerst.",
+      wrongStageKind:
+        "Diese Phase passt nicht zu dieser Änderung. Lade die Seite neu und wähle die Phase noch einmal.",
+      badOrder:
+        "Die Reihenfolge muss jedes Spiel der Phase genau einmal enthalten. Ordne die Spiele neu.",
+      unknownStage: "Diese Phase gibt es nicht mehr. Lade die Seite neu.",
+      unknownGroup: "Diese Gruppe gibt es nicht mehr. Lade die Seite neu.",
+      groupStageMismatch:
+        "Die Gruppe gehört nicht zu dieser Phase. Lade die Seite neu und versuch es noch einmal.",
+      sameStage: "Eine Phase kann sich nicht selbst befüllen. Wähle eine andere Phase.",
+      noGroups: "Diese Phase hat noch keine Gruppen. Lege zuerst Gruppen an.",
+      crossSite:
+        "Anfragen von einer anderen Seite sind nicht erlaubt. Öffne die Seite direkt im Browser.",
+      notFound: "Dieses Turnier gibt es nicht. Prüfe die Adresse.",
+      exists: "Dieses Turnier gibt es schon. Wähle einen anderen Namen in der Adresse.",
+      unknownLink:
+        "Diesen Helferlink gibt es nicht. Frag die Turnierleitung nach einem neuen Link.",
+      bodyTooLarge: "Die Eingabe ist zu groß. Kürze sie und versuch es noch einmal.",
+      jsonOnly:
+        "Die Eingabe hat das falsche Format. Lade die Seite neu und versuch es noch einmal.",
+      expectedWebSocket: "Die Live-Verbindung ließ sich nicht aufbauen. Lade die Seite neu.",
+      config: "Der Server ist nicht fertig eingerichtet. Frag die Turnierleitung.",
       internal:
         "Auf dem Server ist ein Fehler aufgetreten. Lade die Seite neu und versuch es noch einmal.",
     },

@@ -1,11 +1,10 @@
 // Team list rules of the organiser page. Pure, so that a test can run them without a page. A
 // team is its id: the id is made once when the team is added and never follows the name.
 
+import { cleanTeamName, sameTeamName } from "./team-name.js";
+
 const ID_LENGTH = 40;
 const NAME_LENGTH = 80;
-
-/** Same rule as `sameTeamName` in src/core/teams.ts: case and outer spaces do not count. */
-const key = (name) => name.trim().toLocaleLowerCase("de");
 
 /**
  * True when another team already has this name.
@@ -15,7 +14,7 @@ const key = (name) => name.trim().toLocaleLowerCase("de");
  * @param {string} [exceptId] The team being renamed.
  */
 export function nameTaken(teams, name, exceptId) {
-  return teams.some((x) => x.id !== exceptId && key(x.name) === key(name));
+  return teams.some((x) => x.id !== exceptId && sameTeamName(x.name, name));
 }
 
 /**
@@ -49,7 +48,7 @@ export function newTeamId(name, takenIds) {
 export function addTeams(teams, text) {
   const names = text
     .split("\n")
-    .map((line) => line.trim().slice(0, NAME_LENGTH))
+    .map((line) => cleanTeamName(line).slice(0, NAME_LENGTH))
     .filter(Boolean);
   const next = [...teams];
   const duplicates = [];

@@ -1,3 +1,4 @@
+import { sameTeamName } from "../../public/js/team-name.js";
 import type { Team } from "./types";
 
 /**
@@ -5,7 +6,7 @@ import type { Team } from "./types";
  * shoot-outs name the id, never the name. So a rename changes only what people read.
  */
 
-/** The names a person reads. `shortName` null or absent means no short name. */
+/** The names a person reads, already cleaned by `cleanTeamName`. `shortName` null or absent means none. */
 export interface TeamNames {
   name: string;
   shortName?: string | null;
@@ -17,11 +18,6 @@ export type RenameResult =
   | { ok: true; teams: Team[]; before: Team; after: Team }
   | { ok: false; reason: RenameRefusal };
 
-/** Two names that people would read as the same team: case and outer spaces do not count. */
-export function sameTeamName(a: string, b: string): boolean {
-  return a.trim().toLocaleLowerCase("de") === b.trim().toLocaleLowerCase("de");
-}
-
 /** Gives a team new names and keeps its id and its place in the list. */
 export function renameTeam(
   teams: readonly Team[],
@@ -32,8 +28,7 @@ export function renameTeam(
   if (teams.some((t) => t.id !== teamId && sameTeamName(t.name, names.name))) {
     return { ok: false, reason: "duplicateTeamName" };
   }
-  const after: Team = names.shortName
-    ? { id: teamId, name: names.name, shortName: names.shortName }
-    : { id: teamId, name: names.name };
+  const { name, shortName } = names;
+  const after: Team = shortName ? { id: teamId, name, shortName } : { id: teamId, name };
   return { ok: true, teams: teams.map((t) => (t.id === teamId ? after : t)), before, after };
 }

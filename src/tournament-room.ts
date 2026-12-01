@@ -162,7 +162,9 @@ const json = (status: number, value: unknown, version?: number): RoomResponse =>
 
 /**
  * A refused request. The page shows only the text of `code`; the detail with internal ids goes
- * to the Worker log, where the operator finds it.
+ * to the Worker log, where the operator finds it. A client error such as a version conflict or
+ * a bad input is routine and is not logged: it would drown the real failures at a live event.
+ * A stored tournament that does not load is no client error, so it is logged.
  */
 const failure = (
   status: number,
@@ -170,7 +172,9 @@ const failure = (
   message: string,
   extra: Record<string, unknown> = {},
 ): RoomResponse => {
-  console.warn(JSON.stringify({ refused: code, status, message, ...extra }));
+  if (status >= 500 || code === "stateInvalid") {
+    console.warn(JSON.stringify({ refused: code, status, message, ...extra }));
+  }
   return json(status, { ok: false, code, message, ...extra });
 };
 

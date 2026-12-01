@@ -22,9 +22,12 @@ import {
   wireLogout,
   withLang,
 } from "./core.js";
+import { adoptAnswer } from "./adopt-answer.js";
 import { issueLines } from "./error-text.js";
 import { connectLive } from "./live.js";
 import { addTeams, nameTaken, teamLabel } from "./team-list.js";
+import { createRenamer } from "./team-rename.js";
+import { bindTeamRow } from "./team-row.js";
 import { toast } from "./toast.js";
 import { qrCode } from "./views.js";
 
@@ -95,13 +98,19 @@ async function reload() {
 /**
  * Runs one command with the current version. Answers the command answer, or null after it showed
  * the problem in plain words. `options.quiet` skips the "saved" notice; `options.reload: false`
- * keeps the view (the caller already shows the change) and takes only the new version.
+ * keeps the view (the caller already shows the change) and takes the new version, and loads the
+ * state again when someone else wrote in between; `options.expectedVersion` replaces the
+ * current version for a command that undoes an earlier one.
  */
 async function send(command, options = {}) {
-  const res = await api(`${base}/commands`, { ...command, expectedVersion: snap.version });
+  const res = await api(`${base}/commands`, {
+    ...command,
+    expectedVersion: options.expectedVersion ?? snap.version,
+  });
   if (res.status === 200) {
-    if (options.reload === false) snap = { ...snap, version: res.body.version };
-    else await reload();
+    const kept = options.reload === false ? adoptAnswer(snap, res.body) : null;
+    if (kept) snap = kept.snap;
+    if (!kept || kept.reload) await reload();
     if (!options.quiet) notice(t.common.saved, "ok");
     return res.body;
   }
@@ -524,39 +533,23 @@ function showTeamRow(team) {
     .setAttribute("aria-label", fmt(t.teams.shortName, { team: team.name }));
 }
 
-/**
- * Renames a team in one request. With `undoable`, a toast offers to take it back; the undo is
- * the same request with the old names.
- */
-async function renameTeam(before, after, { undoable }) {
-  showTeam(after);
-  if (undoable) {
-    toast({
-      text: fmt(t.teams.renamed, { from: teamLabel(before), to: teamLabel(after) }),
-      action: { label: t.teams.undo, run: () => renameTeam(after, before, { undoable: false }) },
-    });
-  }
-  const answer = await queueTeamWrite(() =>
-    send(
-      {
-        type: "renameTeam",
-        teamId: after.id,
-        name: after.name,
-        shortName: after.shortName ?? null,
-      },
-      { quiet: true, reload: false },
-    ),
-  );
-  if (!answer) {
-    // Refused or not sent: show the old names, then whatever the room holds now.
-    showTeam(before);
+/** Renames a team: the row shows it at once, a toast offers the undo, a refusal rolls it back. */
+const renameTeam = createRenamer({
+  write: (command, options) =>
+    queueTeamWrite(() => send(command, { quiet: true, reload: false, ...options })),
+  showTeam,
+  storedTeam: async (teamId) => {
     await reload();
-    const stored = snap.state.teams.find((x) => x.id === after.id);
-    if (stored) showTeam(stored);
-    return;
-  }
-  if (!undoable) toast({ text: t.teams.undone });
-}
+    return snap.state.teams.find((x) => x.id === teamId);
+  },
+  toast,
+  texts: {
+    renamed: (before, after) =>
+      fmt(t.teams.renamed, { from: teamLabel(before), to: teamLabel(after) }),
+    undo: t.teams.undo,
+    undone: t.teams.undone,
+  },
+});
 
 /** The problem with a row's input, or null. */
 function rowProblem(team, name) {
@@ -585,37 +578,18 @@ function teamRow(team, inGroup) {
     "aria-label": fmt(t.teams.shortName, { team: team.name }),
   });
   const current = () => snap.state.teams.find((x) => x.id === team.id) ?? team;
-  const check = () => {
-    const problem = rowProblem(current(), nameInput.value.trim());
-    error.hidden = problem === null;
-    error.textContent = problem ?? "";
-    nameInput.setAttribute("aria-invalid", problem === null ? "false" : "true");
-    return problem === null;
-  };
-  const save = () => {
-    const before = current();
-    const name = nameInput.value.trim();
-    const shortName = shortInput.value.trim();
-    if (!check()) return;
-    if (name === before.name && shortName === (before.shortName ?? "")) return;
-    const after = shortName ? { id: team.id, name, shortName } : { id: team.id, name };
-    void renameTeam(before, after, { undoable: true });
-  };
-  for (const node of [nameInput, shortInput]) {
-    node.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") {
-        event.preventDefault();
-        if (check()) node.blur();
-      } else if (event.key === "Escape") {
-        nameInput.value = current().name;
-        shortInput.value = current().shortName ?? "";
-        check();
-        node.blur();
-      }
-    });
-    node.addEventListener("change", save);
-  }
-  nameInput.addEventListener("input", check);
+  bindTeamRow({
+    nameInput,
+    shortInput,
+    current,
+    problemOf: (name) => rowProblem(current(), name),
+    showProblem: (problem) => {
+      error.hidden = problem === null;
+      error.textContent = problem ?? "";
+      nameInput.setAttribute("aria-invalid", problem === null ? "false" : "true");
+    },
+    rename: (before, after) => void renameTeam({ before, after, undoable: true }),
+  });
   // A team in a group cannot go: the hint under the list says how.
   const remove = inGroup
     ? null

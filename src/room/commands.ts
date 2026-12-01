@@ -11,6 +11,7 @@ import { evaluateTournament } from "../core/resolve";
 import type { Conflict, MatchSpec } from "../core/schedule";
 import { retime, scheduleGroupStage, scheduleSpecs } from "../core/schedule";
 import { groupSchema, scoreSchema, settingsSchema, stageSchema, teamSchema } from "../core/schema";
+import { cleanTeamName } from "../../public/js/team-name.js";
 import { renameTeam } from "../core/teams";
 import { addMinutes, isLocalDateTime } from "../core/time";
 import type { Group, Match, ParticipantRef, Score, Stage, TournamentState } from "../core/types";
@@ -110,9 +111,9 @@ export const adminCommandSchema = z.discriminatedUnion("type", [
     type: z.literal("renameTeam"),
     expectedVersion,
     teamId: id,
-    name: z.string().trim().pipe(teamSchema.shape.name),
+    name: z.string().transform(cleanTeamName).pipe(teamSchema.shape.name),
     /** Null removes the short name. */
-    shortName: z.string().trim().pipe(z.string().max(12)).nullable(),
+    shortName: z.string().transform(cleanTeamName).pipe(z.string().max(12)).nullable(),
   }),
   z.object({ type: z.literal("setStages"), expectedVersion, stages: z.array(stageSchema).max(16) }),
   z.object({

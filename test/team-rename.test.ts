@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AdminSnapshot, PublicSnapshot } from "../src/room/snapshot";
 import { call, command, type CupTeam, json, setUpCup, signInAs } from "./helpers/api";
 
@@ -181,5 +181,174 @@ describe("rename a team", () => {
     });
     expect(res.status).toBe(409);
     expect((await json<Answer>(res)).code).toBe("versionConflict");
+  });
+
+  it("accepts a rename that missed a rename of another team", async () => {
+    const slug = "rename-other-team";
+    const { cookie, send } = await cupInPlay(slug);
+    const seen = (await adminState(cookie, slug)).version;
+    expect(
+      (
+        await send({
+          type: "renameTeam",
+          teamId: "sv-musterdorf",
+          name: "SV Musterdorf 1b",
+          shortName: null,
+        })
+      ).status,
+    ).toBe(200);
+
+    const res = await command(cookie, slug, {
+      type: "renameTeam",
+      expectedVersion: seen,
+      teamId: "fc-nordhang",
+      name: "FC Nordberg",
+      shortName: null,
+    });
+    expect(res.status, await res.clone().text()).toBe(200);
+  });
+
+  it("does not take back another organiser's later rename of the same team", async () => {
+    const slug = "rename-undo-conflict";
+    const { cookie } = await cupInPlay(slug);
+    const rename = async (name: string, expectedVersion: number) =>
+      command(cookie, slug, {
+        type: "renameTeam",
+        expectedVersion,
+        teamId: "fc-nordhang",
+        name,
+        shortName: null,
+      });
+    const first = await rename("FC Nordberg", (await adminState(cookie, slug)).version);
+    expect(first.status).toBe(200);
+    const renamed = (await json<Answer>(first)).version;
+
+    const other = await rename("FC Nordtal", renamed);
+    expect(other.status).toBe(200);
+
+    // The undo of the first rename carries the version that rename returned.
+    const undo = await rename("FC Nordhang", renamed);
+    expect(undo.status).toBe(409);
+    expect((await json<Answer>(undo)).code).toBe("versionConflict");
+    const stored = (await adminState(cookie, slug)).state.teams.find((t) => t.id === "fc-nordhang");
+    expect(stored?.name).toBe("FC Nordtal");
+  });
+
+  it("answers a rename that missed a change with a version the page has not seen", async () => {
+    const slug = "rename-answer-gap";
+    const { cookie, token, live } = await cupInPlay(slug);
+    const seen = (await adminState(cookie, slug)).version;
+    expect(
+      (await helper(token, { type: "goal", matchId: live, side: "home", delta: 1 })).status,
+    ).toBe(200);
+    const res = await command(cookie, slug, {
+      type: "renameTeam",
+      expectedVersion: seen,
+      teamId: "fc-nordhang",
+      name: "FC Nordberg",
+      shortName: null,
+    });
+    const answer = await json<Answer & { snapshot: Record<string, unknown> }>(res);
+    expect(answer.version).toBeGreaterThan(seen + 1);
+    // The answer holds the public snapshot: no organiser state to adopt.
+    expect(answer.snapshot).not.toHaveProperty("state");
+  });
+
+  it.each(
+    [
+      ["a double space", "FC  Example"],
+      ["a no-break space", "FC\u00a0Example"],
+      ["a zero-width space", "FC Exam\u200bple"],
+      ["fullwidth letters", "ＦＣ Example"],
+      ["another case and outer spaces", "  fc EXAMPLE "],
+    ].map(([what, name], n) => [what, name, n] as const),
+  )("refuses %s of a name another team has", async (_what, name, n) => {
+    const { send } = await cupInPlay(`rename-lookalike-${n}`);
+    const res = await send({ type: "renameTeam", teamId: "fc-nordhang", name, shortName: null });
+    expect(res.status).toBe(422);
+    expect((await json<Answer>(res)).code).toBe("duplicateTeamName");
+  });
+
+  it("stores the cleaned name", async () => {
+    const slug = "rename-cleaned";
+    const { cookie, send } = await cupInPlay(slug);
+    const res = await send({
+      type: "renameTeam",
+      teamId: "fc-nordhang",
+      name: "  FC\u00a0\u00a0Nord\u200bberg ",
+      shortName: " F\u00a0N ",
+    });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const stored = (await adminState(cookie, slug)).state.teams.find((t) => t.id === "fc-nordhang");
+    expect(stored).toEqual({ id: "fc-nordhang", name: "FC Nordberg", shortName: "F N" });
+  });
+
+  it("refuses a name that is empty once it is cleaned", async () => {
+    const { send } = await cupInPlay("rename-empty");
+    const res = await send({
+      type: "renameTeam",
+      teamId: "fc-nordhang",
+      name: " \u200b\u00a0 ",
+      shortName: null,
+    });
+    expect(res.status).toBe(400);
+    expect((await json<Answer>(res)).code).toBe("badRequest");
+  });
+
+  it("refuses a helper link", async () => {
+    const { token, cookie } = await cupInPlay("rename-helper");
+    const res = await helper(token, {
+      type: "renameTeam",
+      expectedVersion: (await adminState(cookie, "rename-helper")).version,
+      teamId: "fc-nordhang",
+      name: "FC Nordberg",
+      shortName: null,
+    });
+    expect(res.status).toBe(403);
+    expect((await json<Answer>(res)).code).toBe("forbidden");
+    const stored = (await adminState(cookie, "rename-helper")).state.teams;
+    expect(stored.find((t) => t.id === "fc-nordhang")?.name).toBe("FC Nordhang");
+  });
+
+  it("refuses a request without a session", async () => {
+    const { cookie } = await cupInPlay("rename-signed-out");
+    const res = await call("/api/v1/admin/tournaments/rename-signed-out/commands", {
+      body: {
+        type: "renameTeam",
+        expectedVersion: (await adminState(cookie, "rename-signed-out")).version,
+        teamId: "fc-nordhang",
+        name: "FC Nordberg",
+        shortName: null,
+      },
+    });
+    expect(res.status).toBe(401);
+    expect((await json<Answer>(res)).code).toBe("signedOut");
+  });
+});
+
+describe("log of refused requests", () => {
+  it("does not log routine refusals such as a version conflict or a duplicate name", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { cookie, send } = await cupInPlay("rename-quiet-log");
+      const stale = await command(cookie, "rename-quiet-log", {
+        type: "renameTeam",
+        expectedVersion: 1,
+        teamId: "fc-nordhang",
+        name: "FC Nordberg",
+        shortName: null,
+      });
+      expect(stale.status).toBe(409);
+      const duplicate = await send({
+        type: "renameTeam",
+        teamId: "fc-nordhang",
+        name: "FC Example",
+        shortName: null,
+      });
+      expect(duplicate.status).toBe(422);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
