@@ -221,7 +221,41 @@ body.tv .page-footer {
 }
 
 .tv-full .schedule {
-  font-size: 1.2em;
+  /* The rows share the card height: the type grows a little when there are few rows. The cap keeps the columns inside the width. */
+  font-size: clamp(2.34vh, calc(22vh / (var(--tv-rows, 18) + 1)), 2.5vh);
+}
+
+.tv-full .tv-body {
+  align-items: stretch;
+}
+
+.tv-full .tv-plan,
+.tv-full .tv-plan > [data-slot="schedule"] {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.tv-full .tv-columns {
+  flex: 1;
+  min-height: 0;
+}
+
+.tv-full .tv-columns > .table-wrap {
+  height: 100%;
+}
+
+.tv-full .tv-columns .schedule td {
+  vertical-align: middle;
+}
+
+.tv-full .tv-columns .schedule {
+  height: 100%;
+}
+
+.tv-full .tv-columns > .table-wrap:nth-child(2) {
+  height: calc(100% * var(--tv-share, 1));
 }
 
 .tv-full .schedule td:last-child {

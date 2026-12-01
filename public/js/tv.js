@@ -21,17 +21,19 @@ function render() {
     const from = Math.max(0, (open < 0 ? snapshot.matches.length : open) - 4);
     const shown = snapshot.matches.slice(from, from + FULL_ROWS * 2);
     const half = Math.ceil(shown.length / 2);
-    fill(
-      slot("schedule"),
-      h(
-        "div",
-        { class: "tv-columns" },
-        scheduleTable({ ...snapshot, matches: shown.slice(0, half) }, {}, { short: true }),
-        shown.length > half
-          ? scheduleTable({ ...snapshot, matches: shown.slice(half) }, {}, { short: true })
-          : null,
-      ),
+    const columns = h(
+      "div",
+      { class: "tv-columns" },
+      scheduleTable({ ...snapshot, matches: shown.slice(0, half) }, {}, { short: true }),
+      shown.length > half
+        ? scheduleTable({ ...snapshot, matches: shown.slice(half) }, {}, { short: true })
+        : null,
     );
+    // Both tables share the card height with the same row height: the second one is shorter
+    // by its missing rows. The header row counts as one row.
+    columns.style.setProperty("--tv-rows", String(half));
+    columns.style.setProperty("--tv-share", String((shown.length - half + 1) / (half + 1)));
+    fill(slot("schedule"), columns);
     return;
   }
   const tables = slot("tables");
