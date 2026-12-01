@@ -1,4 +1,4 @@
-import type { PageContext } from "./layout";
+import type { PageContext } from "./context";
 
 /** Sample standings on the start page board. Placeholder names only. */
 const SAMPLE_TABLE = [

@@ -6,6 +6,9 @@ import { format, isLocale, type Locale, messagesFor, type Messages, uiCatalogJso
 import { Lockup } from "./brand";
 import { HomeBoard } from "./home-board";
 import { parseHex, primaryOf } from "./theme";
+import type { PageContext } from "./context";
+
+export type { PageContext } from "./context";
 
 /**
  * The page layer. Pages are thin server-rendered shells: the Worker renders the frame and puts
@@ -15,19 +18,6 @@ import { parseHex, primaryOf } from "./theme";
  * Content Security Policy: `contentSecurityPolicy` in http.ts. Data blocks
  * (`type="application/json"`) are not executed, so they need no `unsafe-inline`.
  */
-export interface PageContext {
-  locale: Locale;
-  t: Messages["ui"];
-  /** Fills `{slot}`s in a page text. */
-  f: (template: string, values?: Record<string, string | number>) => string;
-  /** Club colour as six hex digits, or null for the brand colour (see theme.ts). */
-  primary: string | null;
-  /**
-   * The valid colour preview of this request (`primary=4169e1`), or "". Links inside the site
-   * carry it, so a preview survives navigation.
-   */
-  preview: string;
-}
 
 /** Locale from `?lang=`, German by default. Club colour from theme.ts. */
 export function pageContext(c: Context<AppEnv>): PageContext {
