@@ -1,12 +1,15 @@
 // The rename of one team on the organiser page, without the page: every effect comes in through
-// `deps`, so a test can run it. A rename shows at once and is taken back when the room refuses it.
+// `deps`, so a test can run it. A rename shows at once. When the room refuses it, the page shows
+// what the room holds, never the names from before the rename.
 // An undo carries the version that the rename returned, so a later rename of the same team by
 // someone else makes the undo a conflict instead of overwriting it.
 
 /**
  * @typedef {{ id: string, name: string, shortName?: string }} Team
+ * @typedef {{ quiet: true, reload: false, expectedVersion?: number }} WriteOptions The change is
+ *   shown already, so the write is quiet and keeps the view.
  * @typedef {{
- *   write: (command: object, options?: { expectedVersion?: number }) => Promise<{ version: number } | null>,
+ *   write: (command: object, options: WriteOptions) => Promise<{ version: number } | null>,
  *   showTeam: (team: Team) => void,
  *   storedTeam: (teamId: string) => Promise<Team | undefined>,
  *   toast: (toast: { text: string, action?: { label: string, run: () => void } }) => void,
@@ -31,13 +34,13 @@ export function createRenamer({ write, showTeam, storedTeam, toast, texts }) {
         name: after.name,
         shortName: after.shortName ?? null,
       },
-      expectedVersion === undefined ? {} : { expectedVersion },
+      expectedVersion === undefined
+        ? { quiet: true, reload: false }
+        : { quiet: true, reload: false, expectedVersion },
     );
     if (!answer) {
-      // Refused or not sent: show the old names, then whatever the room holds now.
-      showTeam(before);
-      const stored = await storedTeam(after.id);
-      if (stored) showTeam(stored);
+      // Refused or not sent: show what the room holds now. `before` only if the team is gone.
+      showTeam((await storedTeam(after.id)) ?? before);
       return;
     }
     if (!undoable) {

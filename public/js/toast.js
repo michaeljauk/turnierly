@@ -2,6 +2,7 @@
 // undo pattern). A new toast replaces the one on screen.
 
 import { h } from "./core.js";
+import { actionClick } from "./toast-action.js";
 
 /** How long a toast stays: long enough to read it and reach its action. */
 const TOAST_MS = 10_000;
@@ -34,10 +35,7 @@ export function toast({ text, action }) {
         type: "button",
         class: "toast-action",
         text: action.label,
-        onClick: () => {
-          dismiss();
-          action.run();
-        },
+        onClick: actionClick({ action, dismiss }),
       })
     : null;
   toastRegion().append(h("div", { class: "toast" }, h("span", { text }), button));

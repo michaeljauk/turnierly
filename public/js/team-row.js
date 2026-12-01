@@ -55,3 +55,23 @@ export function bindTeamRow({ nameInput, shortInput, current, problemOf, showPro
   }
   nameInput.addEventListener("input", check);
 }
+
+/**
+ * Writes a team's stored names into its row, except into the field that has the focus. A name
+ * field that is written holds a stored name again, so the problem of the text typed before goes.
+ *
+ * @param {{
+ *   nameInput: { value: string },
+ *   shortInput: { value: string },
+ *   team: Team,
+ *   focused: unknown,
+ *   showProblem: (problem: string | null) => void,
+ * }} row
+ */
+export function showStoredTeam({ nameInput, shortInput, team, focused, showProblem }) {
+  if (nameInput !== focused) {
+    nameInput.value = team.name;
+    showProblem(null);
+  }
+  if (shortInput !== focused) shortInput.value = team.shortName ?? "";
+}

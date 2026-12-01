@@ -158,9 +158,11 @@ export const de: Messages = {
       add: "Teams hinzufügen",
       addHint: "Ein Team pro Zeile. Du kannst auch eine Liste einfügen.",
       addButton: "Hinzufügen",
-      nameRequired: "Ein Team braucht einen Namen.",
-      duplicate: "Diesen Namen gibt es schon.",
-      duplicates: "Diese Namen gibt es schon: {names}",
+      nameRequired: "Ein Team braucht einen Namen. Gib einen Namen ein.",
+      duplicate:
+        "Diesen Namen gibt es schon. Wähle einen anderen Namen, zum Beispiel mit Ort oder Jahrgang.",
+      duplicates:
+        "Diese Namen gibt es schon: {names}. Nimm sie aus der Liste oder wähle andere Namen.",
       renamed: "Team umbenannt: {from} → {to}.",
       undo: "Rückgängig",
       undone: "Umbenennung zurückgenommen.",
@@ -352,8 +354,7 @@ export const de: Messages = {
         "Nach diesem Eintrag kam noch eine Eingabe dieses Geräts an. Nichts wurde zurückgenommen; korrigiere den Stand mit +1 und -1.",
       notYourEntry:
         "Die letzte Eingabe zu diesem Spiel kam nicht von diesem Gerät. Sie bleibt; frag die Turnierleitung.",
-      stateInvalid:
-        "Das Turnier lässt sich gerade nicht laden. Versuch es in ein paar Minuten noch einmal.",
+      stateInvalid: "Das Turnier lässt sich gerade nicht laden. Frag die Turnierleitung.",
       passkeyExists: "Dieser Passkey ist schon registriert. Melde dich mit ihm an.",
       scoreOutOfRange:
         "Ein Spielstand muss zwischen 0 und 99 liegen. Gib eine Zahl in diesem Bereich ein.",
@@ -397,7 +398,7 @@ export const de: Messages = {
       jsonOnly:
         "Die Eingabe hat das falsche Format. Lade die Seite neu und versuch es noch einmal.",
       expectedWebSocket: "Die Live-Verbindung ließ sich nicht aufbauen. Lade die Seite neu.",
-      config: "Der Server ist nicht fertig eingerichtet. Frag die Turnierleitung.",
+      config: "Der Server ist nicht fertig eingerichtet. Frag die Person, die ihn betreibt.",
       internal:
         "Auf dem Server ist ein Fehler aufgetreten. Lade die Seite neu und versuch es noch einmal.",
     },

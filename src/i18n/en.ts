@@ -171,9 +171,11 @@ export const en = {
       add: "Add teams",
       addHint: "One team per line. You can paste a list.",
       addButton: "Add",
-      nameRequired: "A team needs a name.",
-      duplicate: "This name exists already.",
-      duplicates: "These names exist already: {names}",
+      nameRequired: "A team needs a name. Enter a name.",
+      duplicate:
+        "This name exists already. Choose another name, for example with a town or an age group.",
+      duplicates:
+        "These names exist already: {names}. Remove them from the list or choose other names.",
       renamed: "Team renamed: {from} → {to}.",
       undo: "Undo",
       undone: "Rename undone.",
@@ -356,7 +358,7 @@ export const en = {
         "A later entry of this phone arrived after that one. Nothing was taken back; correct the score with +1 and -1.",
       notYourEntry:
         "The latest entry of this match did not come from this phone. It stays; ask the organisers.",
-      stateInvalid: "The tournament cannot be loaded right now. Try again in a few minutes.",
+      stateInvalid: "The tournament cannot be loaded right now. Ask the organisers.",
       passkeyExists: "This passkey is registered already. Sign in with it.",
       scoreOutOfRange: "A score must be between 0 and 99. Enter a number in that range.",
       notLevel: "Penalties need a level score. Check the score.",
@@ -392,7 +394,7 @@ export const en = {
       bodyTooLarge: "The input is too large. Shorten it and try again.",
       jsonOnly: "The input has the wrong format. Reload the page and try again.",
       expectedWebSocket: "The live connection could not start. Reload the page.",
-      config: "The server is not fully set up. Ask the organisers.",
+      config: "The server is not fully set up. Ask the person who runs it.",
       internal: "Something went wrong on the server. Reload the page and try again.",
     } satisfies Record<ErrorCode, string>,
     plan: {

@@ -31,6 +31,27 @@ describe("team name rule", () => {
     expect(sameTeamName("FC Example", other)).toBe(false);
   });
 
+  it.each([
+    ["a left-to-right mark", "\u200E"],
+    ["a right-to-left mark", "\u200F"],
+    ["a soft hyphen", "\u00AD"],
+    ["a combining grapheme joiner", "\u034F"],
+    ["a bidi embedding", "\u202A"],
+    ["a bidi override", "\u202E"],
+    ["a bidi isolate", "\u2066"],
+    ["a variation selector", "\uFE0F"],
+    ["a hangul filler", "\u3164"],
+    ["a word joiner", "\u2060"],
+  ])("reads %s inside a name as the same team and stores it without", (_what, invisible) => {
+    const pasted = `FC Exam${invisible}ple`;
+    expect(sameTeamName("FC Example", pasted)).toBe(true);
+    expect(cleanTeamName(pasted)).toBe("FC Example");
+  });
+
+  it("composes an accent that an invisible character separated from its letter", () => {
+    expect(cleanTeamName("Cafe\u034F\u0301")).toBe("Caf\u00E9");
+  });
+
   it("stores the visible letters as typed", () => {
     expect(cleanTeamName(`  ＦＣ${NBSP} ${NBSP}Café${ZERO_WIDTH_SPACE}  `)).toBe("ＦＣ Café");
   });

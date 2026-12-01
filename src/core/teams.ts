@@ -15,7 +15,7 @@ export interface TeamNames {
 export type RenameRefusal = "unknownTeam" | "duplicateTeamName";
 
 export type RenameResult =
-  | { ok: true; teams: Team[]; before: Team; after: Team }
+  | { ok: true; teams: Team[]; before: Team; after: Team; changed: boolean }
   | { ok: false; reason: RenameRefusal };
 
 /** Gives a team new names and keeps its id and its place in the list. */
@@ -30,5 +30,13 @@ export function renameTeam(
   }
   const { name, shortName } = names;
   const after: Team = shortName ? { id: teamId, name, shortName } : { id: teamId, name };
-  return { ok: true, teams: teams.map((t) => (t.id === teamId ? after : t)), before, after };
+  const changed =
+    before.name !== after.name || (before.shortName ?? null) !== (after.shortName ?? null);
+  return {
+    ok: true,
+    teams: teams.map((t) => (t.id === teamId ? after : t)),
+    before,
+    after,
+    changed,
+  };
 }

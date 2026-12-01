@@ -555,7 +555,7 @@ export function applyAdminCommand(
       }
       return {
         state: { ...state, teams: renamed.teams },
-        changed: JSON.stringify(renamed.before) !== JSON.stringify(renamed.after),
+        changed: renamed.changed,
         subject: cmd.teamId,
         before: renamed.before,
         after: renamed.after,

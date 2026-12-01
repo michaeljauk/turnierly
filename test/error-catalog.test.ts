@@ -12,8 +12,19 @@ const STEP = {
   en: /\b(check|reload|try|choose|ask|start|correct|enter|sign|add|change|order|shorten|open|wait|save|create|set|remove|assign|keep|use|read|tap|close|move|go|look|begin|send|confirm|refresh|repeat|fix|make|put|take|select|pick)\b|organisers/i,
 } as const;
 
+/** The texts of the team list that refuse an input; they are shown as errors too. */
+const TEAM_PROBLEMS = ["nameRequired", "duplicate", "duplicates"] as const;
+
+const errorTexts = (locale: "de" | "en") => {
+  const { errors, teams } = messagesFor(locale).ui;
+  return [
+    ...Object.entries(errors),
+    ...TEAM_PROBLEMS.map((key) => [`teams.${key}`, teams[key]] as const),
+  ];
+};
+
 const withoutStep = (locale: "de" | "en") =>
-  Object.entries(messagesFor(locale).ui.errors).filter(([, text]) => !STEP[locale].test(text));
+  errorTexts(locale).filter(([, text]) => !STEP[locale].test(text));
 
 describe("error texts", () => {
   it.each(["de", "en"] as const)("name a next step in %s (warn mode)", (locale) => {
@@ -23,6 +34,6 @@ describe("error texts", () => {
         `error texts without a next step (${locale}):\n${missing.map(([k, v]) => `  ${k}: ${v}`).join("\n")}`,
       );
     }
-    expect(Object.keys(messagesFor(locale).ui.errors).length).toBeGreaterThan(0);
+    expect(errorTexts(locale).length).toBeGreaterThan(TEAM_PROBLEMS.length);
   });
 });

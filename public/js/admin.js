@@ -22,12 +22,13 @@ import {
   wireLogout,
   withLang,
 } from "./core.js";
-import { adoptAnswer } from "./adopt-answer.js";
+import { takeLiveSnapshot } from "./adopt-answer.js";
+import { createSender } from "./command-sender.js";
 import { issueLines } from "./error-text.js";
 import { connectLive } from "./live.js";
 import { addTeams, nameTaken, teamLabel } from "./team-list.js";
 import { createRenamer } from "./team-rename.js";
-import { bindTeamRow } from "./team-row.js";
+import { bindTeamRow, showStoredTeam } from "./team-row.js";
 import { toast } from "./toast.js";
 import { qrCode } from "./views.js";
 
@@ -95,35 +96,23 @@ async function reload() {
     );
 }
 
-/**
- * Runs one command with the current version. Answers the command answer, or null after it showed
- * the problem in plain words. `options.quiet` skips the "saved" notice; `options.reload: false`
- * keeps the view (the caller already shows the change) and takes the new version, and loads the
- * state again when someone else wrote in between; `options.expectedVersion` replaces the
- * current version for a command that undoes an earlier one.
- */
-async function send(command, options = {}) {
-  const res = await api(`${base}/commands`, {
-    ...command,
-    expectedVersion: options.expectedVersion ?? snap.version,
-  });
-  if (res.status === 200) {
-    const kept = options.reload === false ? adoptAnswer(snap, res.body) : null;
-    if (kept) snap = kept.snap;
-    if (!kept || kept.reload) await reload();
-    if (!options.quiet) notice(t.common.saved, "ok");
-    return res.body;
-  }
-  if (res.status === 409 && res.body?.code === "versionConflict") {
-    await reload();
+/** Runs one command with the current version; see `createSender`. */
+const send = createSender({
+  post: (command) => api(`${base}/commands`, command),
+  getSnap: () => snap,
+  setSnap: (next) => {
+    snap = next;
+  },
+  reload,
+  showReloaded: showLiveChange,
+  showSaved: () => notice(t.common.saved, "ok"),
+  showConflict: () => {
     draft = {};
     render();
     notice(t.errors.versionConflict);
-    return null;
-  }
-  notice(errorText(res.body, subjectLabel));
-  return null;
-}
+  },
+  showProblem: (body) => notice(errorText(body, subjectLabel)),
+});
 
 /** Readable name of an issue subject: a team, a group or a match. Null for anything else. */
 function subjectLabel(subject) {
@@ -514,29 +503,34 @@ function syncTeamRows() {
   for (const team of snap.state.teams) showTeamRow(team);
 }
 
+/** Shows or clears the problem under a team row's name field. */
+function showRowProblem(row, problem) {
+  const error = row.querySelector(".field-error");
+  error.hidden = problem === null;
+  error.textContent = problem ?? "";
+  row.querySelector(".team-name").setAttribute("aria-invalid", problem === null ? "false" : "true");
+}
+
 /** Writes a team's names into its row, except into the field the organiser types in. */
 function showTeamRow(team) {
   const row = document.querySelector(`[data-team-row="${CSS.escape(team.id)}"]`);
   if (!row) return;
-  for (const [selector, value] of [
-    [".team-name", team.name],
-    [".team-short", team.shortName ?? ""],
-  ]) {
-    const node = row.querySelector(selector);
-    if (node !== document.activeElement) node.value = value;
-  }
-  row
-    .querySelector(".team-name")
-    .setAttribute("aria-label", fmt(t.teams.name, { team: team.name }));
-  row
-    .querySelector(".team-short")
-    .setAttribute("aria-label", fmt(t.teams.shortName, { team: team.name }));
+  const nameInput = row.querySelector(".team-name");
+  const shortInput = row.querySelector(".team-short");
+  showStoredTeam({
+    nameInput,
+    shortInput,
+    team,
+    focused: document.activeElement,
+    showProblem: (problem) => showRowProblem(row, problem),
+  });
+  nameInput.setAttribute("aria-label", fmt(t.teams.name, { team: team.name }));
+  shortInput.setAttribute("aria-label", fmt(t.teams.shortName, { team: team.name }));
 }
 
 /** Renames a team: the row shows it at once, a toast offers the undo, a refusal rolls it back. */
 const renameTeam = createRenamer({
-  write: (command, options) =>
-    queueTeamWrite(() => send(command, { quiet: true, reload: false, ...options })),
+  write: (command, options) => queueTeamWrite(() => send(command, options)),
   showTeam,
   storedTeam: async (teamId) => {
     await reload();
@@ -583,11 +577,7 @@ function teamRow(team, inGroup) {
     shortInput,
     current,
     problemOf: (name) => rowProblem(current(), name),
-    showProblem: (problem) => {
-      error.hidden = problem === null;
-      error.textContent = problem ?? "";
-      nameInput.setAttribute("aria-invalid", problem === null ? "false" : "true");
-    },
+    showProblem: (problem) => showRowProblem(item, problem),
     rename: (before, after) => void renameTeam({ before, after, undoable: true }),
   });
   // A team in a group cannot go: the hint under the list says how.
@@ -607,12 +597,13 @@ function teamRow(team, inGroup) {
           if (removed) render();
         },
       });
-  return h(
+  const item = h(
     "li",
     { class: "team-row", "data-team-row": team.id },
     h("div", { class: "team-row-fields" }, nameInput, shortInput, remove),
     error,
   );
+  return item;
 }
 
 function addTeamsForm() {
@@ -1810,6 +1801,15 @@ window.addEventListener("popstate", () => {
   render();
 });
 
+/** Draws a state that arrived from outside, for example another organiser's change. */
+function showLiveChange() {
+  if (step === "teams") syncTeamRows();
+  // Do not redraw a form the organiser is typing in; the next save uses the new version.
+  if (!FORM_STEPS.has(step) && !(step === "schedule" && Object.keys(draft.order ?? {}).length)) {
+    render();
+  }
+}
+
 wireLogout();
 slot("step").setAttribute("tabindex", "-1");
 render();
@@ -1818,18 +1818,10 @@ connectLive({
   pollPath: `${base}/state`,
   version: snap.version,
   onSnapshot: (next) => {
-    const changed = next.version !== snap.version;
-    snap = next;
+    const { snap: taken, changed } = takeLiveSnapshot(snap, next);
+    snap = taken;
     renderStatus();
-    if (changed && step === "teams") syncTeamRows();
-    // Do not redraw a form the organiser is typing in; the next save uses the new version.
-    if (
-      changed &&
-      !FORM_STEPS.has(step) &&
-      !(step === "schedule" && Object.keys(draft.order ?? {}).length)
-    ) {
-      render();
-    }
+    if (changed) showLiveChange();
   },
   onStatus: (state) => showConnection(state, snap),
 });

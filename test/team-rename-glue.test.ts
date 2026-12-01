@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { adoptAnswer } from "../public/js/adopt-answer.js";
+import { adoptAnswer, takeLiveSnapshot } from "../public/js/adopt-answer.js";
 import { createRenamer, type Team } from "../public/js/team-rename.js";
-import { bindTeamRow, type RowInput } from "../public/js/team-row.js";
+import { bindTeamRow, type RowInput, showStoredTeam } from "../public/js/team-row.js";
+import { actionClick } from "../public/js/toast-action.js";
 
 /** The rename of one team and the team row as the organiser page wires them. */
 
@@ -11,22 +12,20 @@ const NEW: Team = { id: "fc-nordhang", name: "FC Nordberg" };
 type Toast = { text: string; action?: { label: string; run: () => void } };
 
 /** A page that records what the rename showed, sent and said. */
-function pageWith(answers: ({ version: number } | null)[], storedName = OLD.name) {
+function pageWith(answers: ({ version: number } | null)[], storedName?: string) {
   const shown: Team[] = [];
-  const sent: { command: Record<string, unknown>; expectedVersion?: number }[] = [];
+  const sent: {
+    command: Record<string, unknown>;
+    options: { quiet: boolean; reload: boolean; expectedVersion?: number };
+  }[] = [];
   const toasts: Toast[] = [];
   const rename = createRenamer({
     write: async (command, options) => {
-      sent.push({
-        command: command as Record<string, unknown>,
-        ...(options?.expectedVersion === undefined
-          ? {}
-          : { expectedVersion: options.expectedVersion }),
-      });
+      sent.push({ command: command as Record<string, unknown>, options });
       return answers.shift() ?? null;
     },
     showTeam: (team) => shown.push(team),
-    storedTeam: async (id) => ({ id, name: storedName }),
+    storedTeam: async (id) => (storedName === undefined ? undefined : { id, name: storedName }),
     toast: (toast) => toasts.push(toast),
     texts: { renamed: (a, b) => `${a.name} -> ${b.name}`, undo: "Rückgängig", undone: "Zurück" },
   });
@@ -41,10 +40,10 @@ describe("rename on the organiser page", () => {
     expect(page.toasts.map((t) => t.text)).toEqual(["FC Nordhang -> FC Nordberg"]);
   });
 
-  it("puts the stored names back when the room refuses", async () => {
+  it("shows what the room holds when the room refuses, not the names from before", async () => {
     const page = pageWith([null], "FC Nordhang");
     await page.rename({ before: OLD, after: NEW, undoable: true });
-    expect(page.shown).toEqual([NEW, OLD, { id: OLD.id, name: "FC Nordhang" }]);
+    expect(page.shown).toEqual([NEW, { id: OLD.id, name: "FC Nordhang" }]);
     expect(page.toasts).toEqual([]);
   });
 
@@ -52,6 +51,21 @@ describe("rename on the organiser page", () => {
     const page = pageWith([null], "FC Dritter");
     await page.rename({ before: OLD, after: NEW, undoable: true });
     expect(page.shown.at(-1)).toEqual({ id: OLD.id, name: "FC Dritter" });
+  });
+
+  it("falls back to the names from before only when the room no longer has the team", async () => {
+    const page = pageWith([null]);
+    await page.rename({ before: OLD, after: NEW, undoable: true });
+    expect(page.shown).toEqual([NEW, OLD]);
+  });
+
+  it("sends a rename quietly and without a reload of the view", async () => {
+    const page = pageWith([{ version: 7 }]);
+    await page.rename({ before: OLD, after: NEW, undoable: true });
+    expect(page.sent[0]).toEqual({
+      command: { type: "renameTeam", teamId: OLD.id, name: NEW.name, shortName: null },
+      options: { quiet: true, reload: false },
+    });
   });
 
   it("sends the undo with the version the rename returned, not the current one", async () => {
@@ -64,9 +78,9 @@ describe("rename on the organiser page", () => {
     await Promise.resolve();
     expect(page.sent[1]).toEqual({
       command: { type: "renameTeam", teamId: OLD.id, name: OLD.name, shortName: null },
-      expectedVersion: 7,
+      options: { quiet: true, reload: false, expectedVersion: 7 },
     });
-    expect(page.sent[0]?.expectedVersion).toBeUndefined();
+    expect(page.sent[0]?.options.expectedVersion).toBeUndefined();
   });
 
   it("says the rename was taken back, without a second undo", async () => {
@@ -106,23 +120,81 @@ describe("rename on the organiser page", () => {
 
 describe("answer to a command the page already shows", () => {
   it("takes the version when nobody wrote in between", () => {
-    expect(adoptAnswer({ version: 5, marker: "mine" }, { version: 6 })).toEqual({
+    expect(adoptAnswer({ version: 5, marker: "mine" }, { version: 6 }, 5)).toEqual({
       snap: { version: 6, marker: "mine" },
       reload: false,
     });
   });
 
   it("asks for the state when another organiser wrote in between", () => {
-    const answered = adoptAnswer({ version: 5, marker: "mine" }, { version: 8 });
+    const answered = adoptAnswer({ version: 5, marker: "mine" }, { version: 8 }, 5);
     expect(answered.reload).toBe(true);
     expect(answered.snap.version).toBe(5);
   });
 
+  it("asks for the state when a live update raised the page version during the request", () => {
+    expect(adoptAnswer({ version: 6 }, { version: 7 }, 5).reload).toBe(true);
+  });
+
   it("keeps a newer version that the live socket delivered", () => {
-    expect(adoptAnswer({ version: 9 }, { version: 8 })).toEqual({
+    expect(adoptAnswer({ version: 9 }, { version: 8 }, 8)).toEqual({
       snap: { version: 9 },
       reload: false,
     });
+  });
+});
+
+describe("live update", () => {
+  it("replaces the held state and says whether the version is new", () => {
+    expect(takeLiveSnapshot({ version: 5 }, { version: 6 })).toEqual({
+      snap: { version: 6 },
+      changed: true,
+    });
+    expect(takeLiveSnapshot({ version: 6 }, { version: 6 }).changed).toBe(false);
+  });
+});
+
+describe("toast action", () => {
+  it("closes the toast before it runs the action, and runs it once", () => {
+    const calls: string[] = [];
+    const click = actionClick({
+      action: { run: () => calls.push("run") },
+      dismiss: () => calls.push("dismiss"),
+    });
+    click();
+    expect(calls).toEqual(["dismiss", "run"]);
+  });
+});
+
+describe("stored names in a row", () => {
+  const rowFields = () => ({ nameInput: { value: "Typed" }, shortInput: { value: "T" } });
+
+  it("writes the stored names and clears the problem of the text typed before", () => {
+    const fields = rowFields();
+    const problems: (string | null)[] = [];
+    showStoredTeam({
+      ...fields,
+      team: { id: OLD.id, name: OLD.name, shortName: "NOR" },
+      focused: null,
+      showProblem: (problem) => problems.push(problem),
+    });
+    expect(fields.nameInput.value).toBe(OLD.name);
+    expect(fields.shortInput.value).toBe("NOR");
+    expect(problems).toEqual([null]);
+  });
+
+  it("leaves the field that has the focus and its problem alone", () => {
+    const fields = rowFields();
+    const problems: (string | null)[] = [];
+    showStoredTeam({
+      ...fields,
+      team: OLD,
+      focused: fields.nameInput,
+      showProblem: (problem) => problems.push(problem),
+    });
+    expect(fields.nameInput.value).toBe("Typed");
+    expect(fields.shortInput.value).toBe("");
+    expect(problems).toEqual([]);
   });
 });
 

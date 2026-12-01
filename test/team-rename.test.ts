@@ -183,6 +183,32 @@ describe("rename a team", () => {
     expect((await json<Answer>(res)).code).toBe("versionConflict");
   });
 
+  it("refuses a rename that missed a replaced team list", async () => {
+    const slug = "rename-after-set-teams";
+    const { cookie } = await signInAs();
+    await setUpCup(cookie, slug, { teams: TEAMS });
+    const seen = await adminState(cookie, slug);
+    const replaced = await command(cookie, slug, {
+      type: "setTeams",
+      expectedVersion: seen.version,
+      teams: seen.state.teams.map((t) =>
+        t.id === "fc-example" ? { ...t, name: "Anderer Name" } : t,
+      ),
+    });
+    expect(replaced.status, await replaced.clone().text()).toBe(200);
+    const stale = await command(cookie, slug, {
+      type: "renameTeam",
+      expectedVersion: seen.version,
+      teamId: "fc-example",
+      name: "Mein Name",
+      shortName: null,
+    });
+    expect(stale.status).toBe(409);
+    const names = (await adminState(cookie, slug)).state.teams.map((t) => t.name);
+    expect(names).toContain("Anderer Name");
+    expect(names).not.toContain("Mein Name");
+  });
+
   it("accepts a rename that missed a rename of another team", async () => {
     const slug = "rename-other-team";
     const { cookie, send } = await cupInPlay(slug);
