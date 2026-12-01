@@ -1,15 +1,3 @@
-import type { Context } from "hono";
-import { raw } from "hono/html";
-import type { Child } from "hono/jsx";
-import { type AppEnv, contentSecurityPolicy } from "../http";
-import { format, isLocale, type Locale, messagesFor, type Messages, uiCatalogJson } from "../i18n";
-import { Lockup } from "./brand";
-import { HomeBoard } from "./home-board";
-import { parseHex, primaryOf } from "./theme";
-import type { PageContext } from "./context";
-
-export type { PageContext } from "./context";
-
 /**
  * The page layer. Pages are thin server-rendered shells: the Worker renders the frame and puts
  * the room's snapshot JSON into the page unparsed, and small browser modules in `public/js/`
@@ -18,6 +6,18 @@ export type { PageContext } from "./context";
  * Content Security Policy: `contentSecurityPolicy` in http.ts. Data blocks
  * (`type="application/json"`) are not executed, so they need no `unsafe-inline`.
  */
+
+import type { Context } from "hono";
+import { raw } from "hono/html";
+import type { Child } from "hono/jsx";
+import { type AppEnv, contentSecurityPolicy } from "../http";
+import { format, isLocale, type Locale, messagesFor, uiCatalogJson } from "../i18n";
+import { Lockup } from "./brand";
+import type { PageContext } from "./context";
+import { HomeBoard } from "./home-board";
+import { parseHex, primaryOf } from "./theme";
+
+export type { PageContext } from "./context";
 
 /** Locale from `?lang=`, German by default. Club colour from theme.ts. */
 export function pageContext(c: Context<AppEnv>): PageContext {
