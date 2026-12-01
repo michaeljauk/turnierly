@@ -21,3 +21,13 @@ CREATE TABLE speed_targets (
   worst INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (day, route, metric, target)
 );
+
+-- Upserts a day per sender pool (src/vitals.ts): "*" for the whole deployment, "org:<id>" for
+-- signed-in users of an organisation, "public" for everyone else. The caps on these counters keep
+-- the D1 writes bounded and keep one pool from using up the day of the others.
+CREATE TABLE speed_quota (
+  day TEXT NOT NULL,
+  pool TEXT NOT NULL,
+  n INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, pool)
+);

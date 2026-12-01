@@ -8,9 +8,14 @@
  * Cost on the Workers Free plan: D1 allows 100 000 written rows a day, shared with sessions,
  * sign-in and the tournament registry. The endpoint is open, so the cost has a hard ceiling:
  *
- * - A beacon runs one upsert per value, one per value over its budget (attribution), and one for
- *   the day counter. The counter counts these upserts; at `DAILY_ROW_CAP` the Worker stops
- *   writing for the day.
+ * - A beacon runs one upsert per value, one per value over its budget (attribution), and two
+ *   for the day counters (`speed_quota`): the deployment and the sender's pool. The counters
+ *   count these upserts. At `DAILY_ROW_CAP` for the deployment, or `POOL_ROW_CAP` for the pool,
+ *   the Worker stops writing for the day.
+ * - The pool of a signed-in user is the organisation; everyone else shares the pool "public".
+ *   So a sender without an account fills at most the public share, and one organisation at
+ *   most its own: the organisers of the other organisations keep their measurements. The
+ *   sender cannot choose the pool; it comes from the session cookie.
  * - D1 also counts the update of each table's primary key index as a written row, so one upsert
  *   writes about two rows: at most about 10 000 written rows a day, a tenth of the Free plan.
  *   The first beacon of a day also deletes the rows older than `KEPT_DAYS` (a few hundred at
@@ -67,8 +72,17 @@ export const BUCKET_EDGES = [
   5000, 7500, 10000, 20000, 60000,
 ] as const;
 
-/** Upserts a day, the day counter included. See the cost note at the top. */
+/** Upserts a day for the deployment, the day counters included. See the cost note at the top. */
 export const DAILY_ROW_CAP = 5_000;
+/** Upserts a day for one pool: everyone without an account, or one organisation. */
+export const POOL_ROW_CAP = 2_000;
+/** The pool of senders without a session. */
+export const PUBLIC_POOL = "public";
+/** The pool of a sender: the organisation of a signed-in user, else `PUBLIC_POOL`. */
+export const poolOf = (orgId: string | null | undefined): string =>
+  orgId ? `org:${orgId}` : PUBLIC_POOL;
+/** The counter of the whole deployment in `speed_quota`. */
+const DEPLOYMENT = "*";
 export const RATE_LIMIT = 60;
 export const RATE_WINDOW_MS = 10_000;
 /** Most values in one beacon. A page view has four metrics plus a few route changes. */
@@ -155,30 +169,34 @@ export function rateLimiter(limit = RATE_LIMIT, windowMs = RATE_WINDOW_MS) {
   };
 }
 
-/** The counter row of a day: how many values were stored. */
-const COUNTER = { route: "*", metric: "*", bucket: 0 } as const;
-
 /**
- * Stores the samples of one beacon. Answers false when the day's cap is reached. The cap is read
- * before the write, so two beacons at the same moment may pass it by a few values.
+ * Stores the samples of one beacon from `pool` (`poolOf`). Answers false when the day's cap of
+ * the deployment or of the pool is reached. The caps are read before the write, so two beacons
+ * at the same moment may pass them by a few values.
  */
 export async function storeSamples(
   db: D1Database,
   samples: Sample[],
   now: number,
+  pool: string = PUBLIC_POOL,
 ): Promise<boolean> {
   if (samples.length === 0) return true;
   const day = dayOf(now);
   // Attribution only where it helps: a value over its budget. It halves the writes.
   const attributed = samples.filter((s) => s.target !== null && s.value > BUDGETS[s.metric].p75);
-  const counted = await db
-    .prepare(
-      "SELECT n FROM speed_buckets WHERE day = ? AND route = ? AND metric = ? AND bucket = ?",
-    )
-    .bind(day, COUNTER.route, COUNTER.metric, COUNTER.bucket)
-    .first<{ n: number }>();
-  const rows = 1 + samples.length + attributed.length;
-  if ((counted?.n ?? 0) + rows > DAILY_ROW_CAP) return false;
+  const counters = await db
+    .prepare("SELECT pool, n FROM speed_quota WHERE day = ? AND pool IN (?, ?)")
+    .bind(day, DEPLOYMENT, pool)
+    .all<{ pool: string; n: number }>();
+  const used = (name: string) => counters.results.find((r) => r.pool === name)?.n;
+  const total = used(DEPLOYMENT);
+  const rows = 2 + samples.length + attributed.length;
+  if ((total ?? 0) + rows > DAILY_ROW_CAP) return false;
+  if ((used(pool) ?? 0) + rows > POOL_ROW_CAP) return false;
+  const counterUpsert = db.prepare(
+    `INSERT INTO speed_quota (day, pool, n) VALUES (?, ?, ?)
+     ON CONFLICT (day, pool) DO UPDATE SET n = n + excluded.n`,
+  );
   const bucketUpsert = db.prepare(
     `INSERT INTO speed_buckets (day, route, metric, bucket, n) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT (day, route, metric, bucket) DO UPDATE SET n = n + excluded.n`,
@@ -189,11 +207,12 @@ export async function storeSamples(
      DO UPDATE SET n = n + 1, worst = MAX(worst, excluded.worst)`,
   );
   const statements = [
-    bucketUpsert.bind(day, COUNTER.route, COUNTER.metric, COUNTER.bucket, rows),
+    counterUpsert.bind(day, DEPLOYMENT, rows),
+    counterUpsert.bind(day, pool, rows),
     ...samples.map((s) => bucketUpsert.bind(day, s.route, s.metric, bucketOf(s.value), 1)),
     ...attributed.map((s) => targetUpsert.bind(day, s.route, s.metric, s.target, s.value)),
     // The first beacon of a day removes what is older than `KEPT_DAYS`. A GET never writes.
-    ...(counted === null ? pruneStatements(db, now) : []),
+    ...(total === undefined ? pruneStatements(db, now) : []),
   ];
   await db.batch(statements);
   return true;
@@ -228,7 +247,7 @@ export async function readPercentiles(db: D1Database, fromDay: string): Promise<
   const rows = await db
     .prepare(
       `SELECT route, metric, bucket, SUM(n) AS n FROM speed_buckets
-       WHERE day >= ? AND route != '*' GROUP BY route, metric, bucket`,
+       WHERE day >= ? GROUP BY route, metric, bucket`,
     )
     .bind(fromDay)
     .all<{ route: string; metric: Metric; bucket: number; n: number }>();
@@ -288,5 +307,6 @@ function pruneStatements(db: D1Database, now: number): D1PreparedStatement[] {
   return [
     db.prepare("DELETE FROM speed_buckets WHERE day < ?").bind(oldest),
     db.prepare("DELETE FROM speed_targets WHERE day < ?").bind(oldest),
+    db.prepare("DELETE FROM speed_quota WHERE day < ?").bind(oldest),
   ];
 }

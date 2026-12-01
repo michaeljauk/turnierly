@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { connectShared } from "../public/js/live-pool.js";
 import { moduleUrl, navEnabled, navTarget, PrefetchCache } from "../public/js/nav-core.js";
 import { laterSnapshot, rollsBack, shownPenalties, snapshotGate } from "../public/js/optimistic.js";
-import { leave, pageLife } from "../public/js/page.js";
+import { leave, pageLife, whileAlive } from "../public/js/page.js";
 import { filterItems, isTyping, matchScore, shortcuts } from "../public/js/palette-core.js";
 import {
   beaconBody,
@@ -14,7 +14,12 @@ import {
   sampleRate,
   targetName,
 } from "../public/js/vitals-core.js";
-import { assetVersion, configProblems, parseJsonc } from "../scripts/deploy-checks.mjs";
+import {
+  assetVersion,
+  configFormatProblem,
+  configProblems,
+  parseJsonc,
+} from "../scripts/deploy-checks.mjs";
 import { BUILD, MODULE_GRAPH, serveVersionedAsset } from "../src/assets";
 import type { AppEnv } from "../src/http";
 import {
@@ -22,6 +27,7 @@ import {
   DAILY_ROW_CAP,
   dayOf,
   parseBeacon,
+  POOL_ROW_CAP,
   percentileOf,
   rateLimiter,
   readPercentiles,
@@ -46,6 +52,16 @@ function importsOf(source: string): string[] {
     found.add(match[1] as string);
   }
   return [...found];
+}
+
+/** The local name under which a module imports `api` from core.js, or null. */
+function coreApiName(source: string): string | null {
+  const names = /import\s*\{([^}]*)\}\s*from\s*"\.\/core\.js"/.exec(source)?.[1] ?? "";
+  for (const part of names.split(",")) {
+    const [name, alias] = part.trim().split(/\s+as\s+/);
+    if (name === "api") return alias ?? name;
+  }
+  return null;
 }
 
 function closure(file: string): string[] {
@@ -205,9 +221,10 @@ describe("one request per view", () => {
 });
 
 describe("speed beacon", () => {
-  const beacon = (body: string, headers: Record<string, string> = {}) =>
+  const beacon = (body: string, headers: Record<string, string> = {}, cookie?: string) =>
     call("/api/v1/vitals", {
       body,
+      ...(cookie ? { cookie } : {}),
       headers: {
         "content-type": "text/plain;charset=UTF-8",
         "sec-fetch-site": "same-origin",
@@ -254,13 +271,16 @@ describe("speed beacon", () => {
       "SELECT route, target FROM speed_targets UNION ALL SELECT route, metric FROM speed_buckets",
     ).all();
     expect(JSON.stringify(all.results)).not.toMatch(/Mustermann|abcdefghij|0664/);
-    // The day counter counts upserts: counter, 6 values, 2 element names.
-    const counter = await env.DB.prepare(
-      "SELECT n FROM speed_buckets WHERE day = ? AND route = '*'",
+    // The day counters count upserts: 2 counters, 6 values, 2 element names.
+    const counters = await env.DB.prepare(
+      "SELECT pool, n FROM speed_quota WHERE day = ? ORDER BY pool",
     )
       .bind(day)
-      .first<{ n: number }>();
-    expect(counter?.n).toBe(9);
+      .all();
+    expect(counters.results).toEqual([
+      { pool: "*", n: 10 },
+      { pool: "public", n: 10 },
+    ]);
   });
 
   it("takes a beacon only from this site and only as JSON or text", async () => {
@@ -285,12 +305,10 @@ describe("speed beacon", () => {
   it("stops at the daily cap of written rows, not values", async () => {
     const now = Date.UTC(2031, 0, 5, 12);
     const day = dayOf(now);
-    await env.DB.prepare(
-      "INSERT INTO speed_buckets (day, route, metric, bucket, n) VALUES (?, '*', '*', 0, ?)",
-    )
-      .bind(day, DAILY_ROW_CAP - 2)
+    await env.DB.prepare("INSERT INTO speed_quota (day, pool, n) VALUES (?, '*', ?)")
+      .bind(day, DAILY_ROW_CAP - 3)
       .run();
-    // One value over budget with a name: counter, value and name are 3 rows, one too many.
+    // One value over budget with a name: 2 counters, value and name are 4 rows, one too many.
     const over = await storeSamples(
       env.DB,
       [{ route: "/", metric: "LCP", value: 9000, target: "main > h1" }],
@@ -298,7 +316,7 @@ describe("speed beacon", () => {
     );
     expect(over).toBe(false);
     expect(await readPercentiles(env.DB, day)).toEqual([]);
-    // Without a name it is 2 rows: it fits, and then the day is full.
+    // Without a name it is 3 rows: it fits, and then the day is full.
     const fits = await storeSamples(
       env.DB,
       [{ route: "/", metric: "LCP", value: 100, target: "main > h1" }],
@@ -306,6 +324,50 @@ describe("speed beacon", () => {
     );
     expect(fits).toBe(true);
     expect(await readPercentiles(env.DB, day)).toMatchObject([{ route: "/", n: 1 }]);
+  });
+
+  it("keeps a share of the day for each organisation when others use up theirs", async () => {
+    const day = dayOf(Date.now());
+    const organiser = await signInAs("organiser");
+    const pool = `org:${organiser.orgId}`;
+    const used = async (name: string) =>
+      (
+        await env.DB.prepare("SELECT n FROM speed_quota WHERE day = ? AND pool = ?")
+          .bind(day, name)
+          .first<{ n: number }>()
+      )?.n;
+    // Senders without an account used up their share.
+    await env.DB.prepare(
+      `INSERT INTO speed_quota (day, pool, n) VALUES (?, 'public', ?)
+       ON CONFLICT (day, pool) DO UPDATE SET n = excluded.n`,
+    )
+      .bind(day, POOL_ROW_CAP)
+      .run();
+    try {
+      const body = JSON.stringify({ m: [{ r: "/admin/t/:slug", n: "RDR", v: 300 }] });
+      expect((await beacon(body)).status).toBe(204);
+      expect(await used("public")).toBe(POOL_ROW_CAP);
+      // The organiser's beacon still counts: 2 counters and 1 value.
+      expect((await beacon(body, {}, organiser.cookie)).status).toBe(204);
+      expect(await used(pool)).toBe(3);
+    } finally {
+      // Later tests send without an account today.
+      await env.DB.prepare("DELETE FROM speed_quota WHERE day = ? AND pool = 'public'")
+        .bind(day)
+        .run();
+    }
+    // One organisation stops at its own share too, and the deployment cap holds for every pool.
+    const later = Date.UTC(2031, 2, 3, 12);
+    const sample = [{ route: "/admin" as const, metric: "LCP" as const, value: 100, target: null }];
+    await env.DB.prepare("INSERT INTO speed_quota (day, pool, n) VALUES (?, ?, ?)")
+      .bind(dayOf(later), pool, POOL_ROW_CAP - 2)
+      .run();
+    expect(await storeSamples(env.DB, sample, later, pool)).toBe(false);
+    expect(await storeSamples(env.DB, sample, later, "org:other")).toBe(true);
+    await env.DB.prepare("UPDATE speed_quota SET n = ? WHERE day = ? AND pool = '*'")
+      .bind(DAILY_ROW_CAP, dayOf(later))
+      .run();
+    expect(await storeSamples(env.DB, sample, later, "org:third")).toBe(false);
   });
 
   it("deletes old rows with the first beacon of a day, and never on a GET", async () => {
@@ -670,10 +732,24 @@ describe("deploy safety", () => {
     const scoped = { assets: { binding: "ASSETS" }, env: { club: { assets: { directory: "x" } } } };
     expect(configProblems(scoped, "club")).toHaveLength(1);
     expect(configProblems(scoped, "other")).toEqual([]);
+    // An environment without its own "assets" inherits the top-level one, as wrangler does.
+    expect(configProblems({ assets: { binding: "ASSETS" }, env: { club: {} } }, "club")).toEqual(
+      [],
+    );
     // The messages never carry a value of the file.
     expect(JSON.stringify(configProblems({ assets: { binding: "SECRET_VALUE" } }))).not.toContain(
       "SECRET_VALUE",
     );
+  });
+
+  it("refuses a TOML config with a message that names the formats it reads", () => {
+    expect(configFormatProblem("instances/wrangler.toml")).toEqual(
+      expect.stringMatching(
+        /^instances\/wrangler\.toml: TOML is not supported here; .*wrangler\.jsonc or wrangler\.json/,
+      ),
+    );
+    expect(configFormatProblem("wrangler.jsonc")).toBeNull();
+    expect(configFormatProblem("wrangler.local.json")).toBeNull();
   });
 
   it("reads JSONC with comments, trailing commas and slashes in strings", () => {
@@ -721,6 +797,54 @@ describe("page changes and stale pages", () => {
     const real = pageLife();
     leave();
     expect(real.alive).toBe(false);
+  });
+
+  it("sends nothing for a page that is gone and drops answers that arrive after it", async () => {
+    let hook = () => {};
+    const life = pageLife((fn) => (hook = fn));
+    const sent: string[] = [];
+    const answers: Array<(ok: boolean) => void> = [];
+    const request = whileAlive(life, (path: string) => {
+      sent.push(path);
+      return new Promise<string>((resolve, reject) =>
+        answers.push((ok) => (ok ? resolve(path) : reject(new Error(path)))),
+      );
+    });
+    const outcome = (p: Promise<string>) =>
+      Promise.race([
+        p.then(
+          (value) => `answer ${value}`,
+          (error: Error) => `error ${error.message}`,
+        ),
+        new Promise<string>((resolve) => setTimeout(() => resolve("pending"), 20)),
+      ]);
+    const live = request("/a");
+    answers[0]?.(true);
+    expect(await outcome(live)).toBe("answer /a");
+    const failing = request("/b");
+    answers[1]?.(false);
+    expect(await outcome(failing)).toBe("error /b");
+    // The organiser leaves while two requests are on their way.
+    const late = request("/c");
+    const lateError = request("/d");
+    hook();
+    answers[2]?.(true);
+    answers[3]?.(false);
+    expect([await outcome(late), await outcome(lateError)]).toEqual(["pending", "pending"]);
+    void request("/e");
+    expect(sent).toEqual(["/a", "/b", "/c", "/d"]);
+  });
+
+  it("binds every request of the organiser pages to the page life", () => {
+    for (const file of ["admin.js", "admin-list.js"]) {
+      const source = modules[`../public/js/${file}`] ?? "";
+      const raw = coreApiName(source);
+      expect(raw, file).not.toBeNull();
+      // core.js's api comes in under another name, is bound once, and is never called directly.
+      expect(raw, file).not.toBe("api");
+      expect(source, file).toContain(`const api = whileAlive(pageLife(), ${raw});`);
+      expect(source.includes(`${raw}(`), file).toBe(false);
+    }
   });
 
   it("turns page changes without reload off on a deployment without asset version", () => {

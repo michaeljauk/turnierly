@@ -3,7 +3,7 @@
 // saw; on a conflict the view reloads and says so.
 
 import {
-  api,
+  api as request,
   formText,
   dateText,
   errorText,
@@ -29,7 +29,7 @@ import { issueItems } from "./error-text.js";
 import { problemsState } from "./publish-problems.js";
 import { connectShared } from "./live-pool.js";
 import "./nav.js";
-import { onLeave, pageLife } from "./page.js";
+import { onLeave, pageLife, whileAlive } from "./page.js";
 import "./palette.js";
 import { markDataReady, markRouteStart } from "./vitals.js";
 import { addTeams, nameTaken, teamLabel } from "./team-list.js";
@@ -44,11 +44,10 @@ import { fieldChip, qrCode } from "./views.js";
 
 const page = readData("turnierwand-page");
 /**
- * False once nav.js left this page: answers that arrive later neither draw nor send (page.js).
- * Every write into the document and every command goes through `notice`, `render`,
- * `renderStatus`, `send` or `loadAudit`, which check it.
+ * Every request of this page. Once nav.js left the page, it sends nothing and a later answer never
+ * arrives, so nothing after an `await` draws into the next page or acts for it (page.js).
  */
-const life = pageLife();
+const api = whileAlive(pageLife(), request);
 let snap = readData("turnierwand-snapshot");
 const base = `/api/v1/admin/tournaments/${page.slug}`;
 const STEPS = [
@@ -92,7 +91,6 @@ function stepFromUrl() {
 // Commands and state
 
 function notice(text, kind = "error") {
-  if (!life.alive) return;
   const node = slot("notice");
   if (!text) {
     node.hidden = true;
@@ -104,25 +102,21 @@ function notice(text, kind = "error") {
   node.textContent = text;
 }
 
-const loadState = createReload({
+const reload = createReload({
   read: () => api(`${base}/state`),
   getSnap: () => snap,
   setSnap: (next) => {
-    if (life.alive) snap = next;
+    snap = next;
   },
   onUnauthorized: () => {
-    if (!life.alive) return;
     location.href = withLang(
       `/login?next=${encodeURIComponent(location.pathname + location.search)}`,
     );
   },
 });
 
-async function reload() {
-  if (life.alive) await loadState();
-}
-
-const sendCommand = createSender({
+/** Runs one command with the current version; see `createSender`. */
+const send = createSender({
   // The answer carries the admin snapshot after the command: one request per action.
   post: (command) => api(`${base}/commands?include=adminSnapshot`, command),
   getSnap: () => snap,
@@ -144,12 +138,6 @@ const sendCommand = createSender({
   },
   showProblem: (body) => notice(errorText(body, subjectLabel)),
 });
-
-/** Runs one command with the current version; see `createSender`. A page that is gone sends nothing. */
-async function send(command, options = {}) {
-  if (!life.alive) return null;
-  return sendCommand(command, options);
-}
 
 /** Readable name of an issue subject: a team, a group or a match. Null for anything else. */
 function subjectLabel(subject) {
@@ -1808,10 +1796,13 @@ function problemsSection() {
 // Step: audit log
 
 async function loadAudit(more = false) {
-  if (!life.alive) return;
   const before = more && audit.entries.length ? `&before=${audit.entries.at(-1).seq}` : "";
   const res = await api(`${base}/audit?limit=50${before}`);
-  if (res.status !== 200) return;
+  if (res.status !== 200) {
+    // A later step change or hover tries again.
+    audit.loading = false;
+    return;
+  }
   audit = {
     entries: more ? [...audit.entries, ...res.body.entries] : res.body.entries,
     done: res.body.entries.length < 50,
@@ -1879,7 +1870,6 @@ const RENDERERS = {
 };
 
 function renderStatus() {
-  if (!life.alive) return;
   const name = slot("name");
   if (name) name.textContent = snap.tournament.name;
   const vis = slot("visibility");
@@ -1901,7 +1891,6 @@ function renderStatus() {
 }
 
 function render() {
-  if (!life.alive) return;
   renderStatus();
   const container = slot("step");
   container.dataset.stepCurrent = step;

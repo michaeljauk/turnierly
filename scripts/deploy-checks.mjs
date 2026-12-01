@@ -41,6 +41,17 @@ export function parseJsonc(text) {
   return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
 }
 
+/**
+ * Why the preflight cannot read a config file, or null when it can. It reads JSON and JSONC
+ * only; a TOML config gets a message that says so instead of a parse error.
+ * @param {string} path
+ * @returns {string | null}
+ */
+export function configFormatProblem(path) {
+  if (!/\.toml$/i.test(path)) return null;
+  return `${path}: TOML is not supported here; the preflight reads wrangler.jsonc or wrangler.json only. Convert the file to JSONC (same keys).`;
+}
+
 /** The binding name the Worker reads the asset files through (src/assets.ts). */
 export const ASSETS_BINDING = "ASSETS";
 
@@ -64,7 +75,8 @@ export function configProblems(config, env) {
   check(root.assets, "top level");
   if (env) {
     const scoped = root.env?.[env];
-    // An environment without its own "assets" inherits the top-level setting.
+    // wrangler inherits "assets" into an environment that has none (`inheritable` in its config
+    // normalizer); an environment with its own "assets" replaces the top-level object whole.
     if (scoped && "assets" in scoped) check(scoped.assets, `env "${env}"`);
   }
   return problems;

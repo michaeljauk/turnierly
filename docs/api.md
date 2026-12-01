@@ -480,7 +480,9 @@ from tag, id, `data-slot` and one class (other text is dropped). The body may co
 cap is reached; `429 rateLimited` when an isolate gets more than 60 beacons in 10 seconds. The
 Worker keeps counts per day, route template, metric and value bucket in D1 (no path, no person, no
 IP), and an element name only for a value over its budget. It stops at 5000 upserts a day (about
-10 000 written rows with the key index, a tenth of the D1 Free plan). Public views (plan, TV,
+10 000 written rows with the key index, a tenth of the D1 Free plan), and at 2000 a day for one
+pool: the organisation of a signed-in sender, or everyone without an account. So nobody without an
+account, and no single organisation, can use up the day for the others. Public views (plan, TV,
 print, embed, start page) send for one view in ten; organiser, helper and sign-in pages for every
 view. Admins see p75 and p90 against the budgets on `/admin/speed`.
 

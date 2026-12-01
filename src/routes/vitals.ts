@@ -1,11 +1,14 @@
 import { Hono } from "hono";
+import { getCookie } from "hono/cookie";
+import { readSession, SESSION_COOKIE } from "../auth/session";
 import { type AppEnv, jsonError } from "../http";
-import { parseBeacon, rateLimiter, storeSamples } from "../vitals";
+import { parseBeacon, poolOf, rateLimiter, storeSamples } from "../vitals";
 
 /**
  * `POST /api/v1/vitals`: the speed beacon of the pages (src/vitals.ts). The body is JSON, sent
  * as text/plain by `navigator.sendBeacon` or as JSON by `fetch`. It answers 204 also when the
- * day's cap is reached: the page has nothing to do about it.
+ * day's cap is reached: the page has nothing to do about it. The session cookie, when there is
+ * one, picks the organisation's share of the cap; it is not stored.
  */
 export const vitals = new Hono<AppEnv>();
 
@@ -23,6 +26,7 @@ vitals.post("/vitals", async (c) => {
   }
   const samples = parseBeacon(text);
   if (samples === null) return jsonError(c, 400, "badRequest", "expected { m: [...] }");
-  await storeSamples(c.env.DB, samples, Date.now());
+  const user = await readSession(c.env, getCookie(c, SESSION_COOKIE));
+  await storeSamples(c.env.DB, samples, Date.now(), poolOf(user?.orgId));
   return c.body(null, 204);
 });

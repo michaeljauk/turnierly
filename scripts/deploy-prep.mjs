@@ -7,7 +7,7 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { assetVersion, configProblems, parseJsonc } from "./deploy-checks.mjs";
+import { assetVersion, configFormatProblem, configProblems, parseJsonc } from "./deploy-checks.mjs";
 
 const args = process.argv.slice(2);
 const valueOf = (short, long) => {
@@ -20,6 +20,12 @@ const valueOf = (short, long) => {
 };
 const configFile = valueOf("-c", "--config") ?? "wrangler.jsonc";
 const env = valueOf("-e", "--env");
+
+const formatProblem = configFormatProblem(configFile);
+if (formatProblem) {
+  console.error(`deploy: ${formatProblem}`);
+  process.exit(1);
+}
 
 let config;
 try {
@@ -40,7 +46,10 @@ if (problems.length > 0) {
   process.exit(1);
 }
 
-/** The files the asset layer serves: everything under public/ except what .assetsignore leaves out. */
+/**
+ * The files the asset layer serves under /v/: everything under public/ except type declarations
+ * (public/.assetsignore keeps them out of the upload) and dotfiles (no /v/ address names one).
+ */
 function listFiles(dir) {
   const found = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {

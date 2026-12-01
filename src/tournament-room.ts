@@ -346,11 +346,11 @@ export class TournamentRoom extends DurableObject<Env> {
     });
   }
 
-  /** Runs one command. Organisers may run every command, helpers only result commands. */
   /**
-   * Runs one command. With `adminSnapshot` (organiser pages), an answer with a body that is a
-   * JSON object also carries the admin snapshot of the state after the command, so the page
-   * needs no second request to show it: a 200 answer and a `409 versionConflict` alike.
+   * Runs one command. Organisers may run every command, helpers only result commands. With
+   * `adminSnapshot` (organiser pages), an answer with a body that is a JSON object also carries
+   * the admin snapshot of the state after the command, so the page needs no second request to
+   * show it: a 200 answer and a `409 versionConflict` alike.
    */
   async command(
     actor: Actor,
