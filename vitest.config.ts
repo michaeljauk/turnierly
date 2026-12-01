@@ -1,5 +1,5 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 // The build sets the commit at deploy time; tests use a fixed value.
 const BUILD_COMMIT = '"testcommit1234"';
@@ -31,6 +31,8 @@ export default defineConfig(async () => {
     test: {
       setupFiles: ["./test/apply-migrations.ts"],
       testTimeout: TEST_TIMEOUT,
+      // Property tests have their own config and CI job (`pnpm test:property`).
+      exclude: [...configDefaults.exclude, "test/property/**"],
       // The style sheet tests read public/css as text.
       css: { include: [/public\/css\/.*\.css/] },
     },

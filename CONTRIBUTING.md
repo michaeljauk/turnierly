@@ -31,6 +31,24 @@ request. The pre-commit hook runs the fast part of it.
 
 Agents and humans follow the same project rules; they are in [AGENTS.md](AGENTS.md).
 
+## Property tests
+
+`test/property/` holds property tests with [fast-check](https://fast-check.dev). A property test
+generates many inputs and checks a rule that must hold for all of them. They cover:
+
+- the plan: every pair meets once per leg, no team plays twice in one time slot, home and away
+  games differ by at most one, the same input gives the same plan;
+- the group table: points, goal difference and matches played add up, the order does not depend on
+  the order of entry, the tiebreak criteria apply in the configured order;
+- team rename: groups, matches, results and final-round references stay, the tournament still
+  validates, and renaming back gives the original tournament.
+
+Run them with `pnpm test:property`. They use a fixed seed and a fixed number of runs (constants in
+`test/property/support.ts`), so a failure repeats. fast-check prints the shrunk counterexample.
+
+For now they run in warn mode: `pnpm test` and `pnpm check` skip them, and the CI job `property`
+may fail without blocking a pull request. A failing property is a finding to read, not a gate.
+
 ## Commits and pull requests
 
 - Use [Conventional Commits](https://www.conventionalcommits.org/): `fix(plan): order groups by
