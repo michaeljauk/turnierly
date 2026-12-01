@@ -1,4 +1,4 @@
-import { takeLiveSnapshot } from "../../public/js/adopt-answer.js";
+import { createReload, takeNewerSnapshot } from "../../public/js/adopt-answer.js";
 import { createSender } from "../../public/js/command-sender.js";
 import { createRenamer, type Team } from "../../public/js/team-rename.js";
 
@@ -6,7 +6,7 @@ import { createRenamer, type Team } from "../../public/js/team-rename.js";
  * A room and an organiser page with the network between them in the test's hands. The room
  * commits a request when the test says so; the answer to the page and the live updates of the
  * socket travel separately, so a test can put them in any order. The page uses the real sender,
- * renamer and snapshot rules of the organiser page.
+ * renamer, reload and snapshot rules of the organiser page.
  */
 
 export interface Snapshot {
@@ -100,6 +100,11 @@ export class OrganiserPage {
   /** Every name that a team row was told to show, in order. */
   readonly shown: string[] = [];
   readonly toasts: Toast[] = [];
+  /** Reads of the room state that the network has not delivered yet. */
+  readonly reads: (() => void)[] = [];
+  /** When true, a read waits in `reads` until the test releases it. */
+  holdReads = false;
+  readonly reload: () => Promise<void>;
   readonly rename;
   private readonly room: FakeRoom;
 
@@ -107,15 +112,21 @@ export class OrganiserPage {
     this.room = room;
     this.snap = room.snapshot();
     this.draw();
+    this.reload = createReload({
+      read: () => this.readState(),
+      getSnap: () => this.snap,
+      setSnap: (next) => {
+        this.snap = next;
+      },
+      onUnauthorized: () => {},
+    });
     const send = createSender({
       post: (command) => room.receive(command as Record<string, unknown>),
       getSnap: () => this.snap,
       setSnap: (next) => {
         this.snap = next;
       },
-      reload: async () => {
-        this.snap = room.snapshot();
-      },
+      reload: this.reload,
       showReloaded: () => this.draw(),
       showSaved: () => {},
       showConflict: () => this.draw(),
@@ -144,9 +155,16 @@ export class OrganiserPage {
 
   /** A live update of the socket, or the answer of a poll. */
   receiveSnapshot(next: Snapshot): void {
-    const { snap, changed } = takeLiveSnapshot(this.snap, next);
+    const { snap, changed } = takeNewerSnapshot(this.snap, next);
     this.snap = snap;
     if (changed) this.draw();
+  }
+
+  /** The room state as it is when the read starts. It arrives at once or when released. */
+  private readState(): Promise<{ status: number; body: Snapshot }> {
+    const reply = { status: 200, body: this.room.snapshot() };
+    if (!this.holdReads) return Promise.resolve(reply);
+    return new Promise((arrive) => this.reads.push(() => arrive(reply)));
   }
 
   poll(): void {

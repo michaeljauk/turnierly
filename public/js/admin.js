@@ -22,7 +22,7 @@ import {
   wireLogout,
   withLang,
 } from "./core.js";
-import { takeLiveSnapshot } from "./adopt-answer.js";
+import { createReload, takeNewerSnapshot } from "./adopt-answer.js";
 import { createSender } from "./command-sender.js";
 import { issueLines } from "./error-text.js";
 import { connectLive } from "./live.js";
@@ -87,14 +87,18 @@ function notice(text, kind = "error") {
   node.textContent = text;
 }
 
-async function reload() {
-  const res = await api(`${base}/state`);
-  if (res.status === 200) snap = takeLiveSnapshot(snap, res.body).snap;
-  else if (res.status === 401)
+const reload = createReload({
+  read: () => api(`${base}/state`),
+  getSnap: () => snap,
+  setSnap: (next) => {
+    snap = next;
+  },
+  onUnauthorized: () => {
     location.href = withLang(
       `/login?next=${encodeURIComponent(location.pathname + location.search)}`,
     );
-}
+  },
+});
 
 /** Runs one command with the current version; see `createSender`. */
 const send = createSender({
@@ -1818,7 +1822,7 @@ connectLive({
   pollPath: `${base}/state`,
   version: snap.version,
   onSnapshot: (next) => {
-    const { snap: taken, changed } = takeLiveSnapshot(snap, next);
+    const { snap: taken, changed } = takeNewerSnapshot(snap, next);
     snap = taken;
     renderStatus();
     if (changed) showLiveChange();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adoptAnswer, takeLiveSnapshot } from "../public/js/adopt-answer.js";
+import { adoptAnswer, createReload, takeNewerSnapshot } from "../public/js/adopt-answer.js";
 import { createRenamer, type Team } from "../public/js/team-rename.js";
 import { bindTeamRow, type RowInput, showStoredTeam } from "../public/js/team-row.js";
 import { actionClick } from "../public/js/toast-action.js";
@@ -144,21 +144,63 @@ describe("answer to a command the page already shows", () => {
   });
 });
 
-describe("live update", () => {
+describe("newer snapshot", () => {
   it("replaces the held state and says whether the version is new", () => {
-    expect(takeLiveSnapshot({ version: 5 }, { version: 6 })).toEqual({
+    expect(takeNewerSnapshot({ version: 5 }, { version: 6 })).toEqual({
       snap: { version: 6 },
       changed: true,
     });
-    expect(takeLiveSnapshot({ version: 6 }, { version: 6 }).changed).toBe(false);
+    expect(takeNewerSnapshot({ version: 6 }, { version: 6 }).changed).toBe(false);
   });
 
-  it("keeps a newer page state when a late live frame or a slow read is older", () => {
+  it("keeps a newer page state when a late live frame is older", () => {
     const held = { version: 9, name: "FC Nordberg" };
-    expect(takeLiveSnapshot(held, { version: 6, name: "FC Nordhang" })).toEqual({
+    expect(takeNewerSnapshot(held, { version: 6, name: "FC Nordhang" })).toEqual({
       snap: held,
       changed: false,
     });
+  });
+});
+
+describe("reload", () => {
+  it("keeps a newer page state when the read it waited for is older", async () => {
+    type Held = { version: number; name: string };
+    let held: Held = { version: 5, name: "FC Nordhang" };
+    let land: (reply: { status: number; body: Held }) => void = () => {};
+    const reload = createReload({
+      read: () => new Promise<{ status: number; body: Held }>((resolve) => (land = resolve)),
+      getSnap: () => held,
+      setSnap: (next) => {
+        held = next;
+      },
+      onUnauthorized: () => {},
+    });
+    const done = reload();
+    held = { version: 8, name: "FC Nordberg" };
+    land({ status: 200, body: { version: 6, name: "FC Nordhang" } });
+    await done;
+    expect(held).toEqual({ version: 8, name: "FC Nordberg" });
+  });
+
+  it("takes a read that is not older, and leaves the login to the page on 401", async () => {
+    let held = { version: 5 };
+    const unauthorized: string[] = [];
+    const answers = [
+      { status: 200, body: { version: 5, extra: true } },
+      { status: 401, body: { version: 0 } },
+    ];
+    const reload = createReload({
+      read: async () => answers.shift() as { status: number; body: { version: number } },
+      getSnap: () => held,
+      setSnap: (next) => {
+        held = next;
+      },
+      onUnauthorized: () => unauthorized.push("login"),
+    });
+    await reload();
+    expect(held).toEqual({ version: 5, extra: true });
+    await reload();
+    expect(unauthorized).toEqual(["login"]);
   });
 });
 

@@ -30,7 +30,28 @@ export function adoptAnswer(snap, answer, sentVersion) {
  * @param {Snap} next
  * @returns {{ snap: Snap, changed: boolean }}
  */
-export function takeLiveSnapshot(held, next) {
+export function takeNewerSnapshot(held, next) {
   if (next.version < held.version) return { snap: held, changed: false };
   return { snap: next, changed: next.version !== held.version };
+}
+
+/**
+ * Builds the function that reads the organiser state again. The page compares the read with what
+ * it holds when the read arrives, not when it started, so a read that a live update or an answer
+ * passed in the meantime does not bring back an older state.
+ *
+ * @template {{ version: number }} Snap
+ * @param {object} io
+ * @param {() => Promise<{ status: number, body: Snap }>} io.read
+ * @param {() => Snap} io.getSnap
+ * @param {(snap: Snap) => void} io.setSnap
+ * @param {() => void} io.onUnauthorized
+ * @returns {() => Promise<void>}
+ */
+export function createReload({ read, getSnap, setSnap, onUnauthorized }) {
+  return async () => {
+    const res = await read();
+    if (res.status === 200) setSnap(takeNewerSnapshot(getSnap(), res.body).snap);
+    else if (res.status === 401) onUnauthorized();
+  };
 }

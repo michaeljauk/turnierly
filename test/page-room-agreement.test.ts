@@ -15,6 +15,8 @@ type Step =
   | "answer"
   | "frame"
   | "poll"
+  | "reload"
+  | "land"
   | "otherRenamesDorf"
   | "otherRenamesHang";
 
@@ -33,6 +35,10 @@ function setUp() {
       const frame = room.frames.shift();
       if (frame) page.receiveSnapshot(frame);
     } else if (step === "poll") page.poll();
+    else if (step === "reload") {
+      page.holdReads = true;
+      void page.reload();
+    } else if (step === "land") page.reads.shift()?.();
     else if (step === "otherRenamesDorf") room.renameByOther(DORF.id, "SV Dorfplatz");
     else room.renameByOther(HANG.id, "FC Nordtal");
     await settle();
@@ -40,11 +46,17 @@ function setUp() {
 
   /**
    * Runs the steps and checks after each one that a page at the room's version agrees with it,
-   * as long as the page shows no change that the room has not answered yet.
+   * as long as the page shows no change that the room has not answered yet. The page never goes
+   * back to a version it held before.
    */
   const run = async (steps: Step[]) => {
+    let highest = page.snap.version;
     for (const step of steps) {
       await apply(step);
+      expect(page.snap.version, `version of the page after ${step}`).toBeGreaterThanOrEqual(
+        highest,
+      );
+      highest = page.snap.version;
       if (room.idle && page.snap.version === room.version) {
         expect(pageNames(), `names of the page after ${step}`).toEqual(roomNames());
       }
@@ -91,6 +103,33 @@ describe("page state and room state at the same version", () => {
     await run(steps);
     await done;
     expect(rowNames()).toEqual({ [HANG.id]: NEW.name, [DORF.id]: "SV Dorfplatz" });
+  });
+
+  it.each<[string, Step[]]>([
+    [
+      "goal, reload, late frame, answer",
+      ["goal", "reload", "process", "frame", "frame", "land", "answer"],
+    ],
+    [
+      "reload read lands after the answer",
+      ["goal", "reload", "process", "answer", "frame", "land", "frame"],
+    ],
+    [
+      "reload read lands before the live updates",
+      ["goal", "reload", "process", "land", "answer", "frame", "frame"],
+    ],
+    [
+      "poll and reload around a goal",
+      ["goal", "poll", "reload", "goal", "frame", "process", "land", "answer"],
+    ],
+  ])("keeps the rename when a slow read of the state lands late: %s", async (_order, steps) => {
+    const { page, rowNames, run } = setUp();
+    const done = page.rename({ before: HANG, after: NEW, undoable: true });
+    await run(steps);
+    page.reads.splice(0).forEach((land) => land());
+    await settle();
+    await done;
+    expect(rowNames()).toEqual({ [HANG.id]: NEW.name, [DORF.id]: DORF.name });
   });
 
   it("shows the name of the other organiser when both renamed the same team", async () => {
