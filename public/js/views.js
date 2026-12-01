@@ -232,6 +232,15 @@ function nameCell(snapshot, participant, options) {
   );
 }
 
+const liveBadge = (m) =>
+  m.status === "live" ? h("span", { class: "live-badge", text: t.plan.statusLive }) : null;
+
+/** " (4:3 n. N.)" after a shoot-out, else nothing. */
+const shootOut = (m) =>
+  m.score && m.penalties
+    ? [" ", h("span", { class: "score-pen", text: `(${scoreParts(m, penaltyText).penalty})` })]
+    : null;
+
 /** The whole schedule as a table, filtered. */
 export function scheduleTable(snapshot, filter = {}, options = {}) {
   const matches = pick(
@@ -291,18 +300,9 @@ export function scheduleTable(snapshot, filter = {}, options = {}) {
                     h("span", { class: "box" }),
                   )
                 : null,
-              m.status === "live"
-                ? h("span", { class: "live-badge", text: t.plan.statusLive })
-                : null,
-              m.score && m.penalties
-                ? [
-                    " ",
-                    h("span", {
-                      class: "score-pen",
-                      text: `(${scoreParts(m, penaltyText).penalty})`,
-                    }),
-                  ]
-                : null,
+              // The penalty text sits on its own line where `penaltyBelow` is set (TV full), so
+              // the badge comes first there; elsewhere the badge ends the line.
+              options.penaltyBelow ? [liveBadge(m), shootOut(m)] : [shootOut(m), liveBadge(m)],
             ),
           ),
         ),

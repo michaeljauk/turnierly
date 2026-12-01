@@ -251,7 +251,7 @@ body.tv .page-footer {
 /* A shoot-out result: the score on the first line, the penalties small on the second. */
 .tv-full .schedule .score-pen {
   display: block;
-  font-size: 0.6em;
+  font-size: 0.72em;
   font-weight: normal;
   line-height: 1.1;
   white-space: nowrap;
@@ -298,7 +298,7 @@ body.tv .page-footer {
   }
 
   .tv-full .schedule th:nth-child(7) {
-    width: calc(5.6em / var(--label-scale));
+    width: calc(7.4em / var(--label-scale));
   }
 }
 
