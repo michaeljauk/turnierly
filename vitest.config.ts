@@ -5,32 +5,48 @@ import { defineConfig } from "vitest/config";
 const BUILD_COMMIT = '"testcommit1234"';
 // The default 5 s fails tests on a loaded machine, e.g. in the pre-push hook.
 const TEST_TIMEOUT = 30_000;
+const NODE_TESTS = "test/**/*.node.test.ts";
 
 export default defineConfig(async () => {
   const migrations = await readD1Migrations("./migrations");
   return {
-    plugins: [
-      cloudflareTest({
-        wrangler: { configPath: "./wrangler.jsonc" },
-        miniflare: {
-          // Tests reach no real host.
-          outboundService() {
-            return new Response("no network in tests", { status: 502 });
-          },
-          bindings: {
-            TEST_MIGRATIONS: migrations,
-            // Test-only values. Real deployments set these as secrets.
-            SESSION_SECRET: "test-session-secret-with-at-least-32-chars",
-            SETUP_TOKEN: "test-setup-token",
-            PUBLIC_URL: "https://turnierwand.example",
+    test: {
+      testTimeout: TEST_TIMEOUT,
+      projects: [
+        {
+          extends: true,
+          plugins: [
+            cloudflareTest({
+              wrangler: { configPath: "./wrangler.jsonc" },
+              miniflare: {
+                // Tests reach no real host.
+                outboundService() {
+                  return new Response("no network in tests", { status: 502 });
+                },
+                bindings: {
+                  TEST_MIGRATIONS: migrations,
+                  // Test-only values. Real deployments set these as secrets.
+                  SESSION_SECRET: "test-session-secret-with-at-least-32-chars",
+                  SETUP_TOKEN: "test-setup-token",
+                  PUBLIC_URL: "https://turnierwand.example",
+                },
+              },
+            }),
+          ],
+          test: {
+            name: "workers",
+            include: ["test/**/*.test.ts"],
+            exclude: [NODE_TESTS],
+            setupFiles: ["./test/apply-migrations.ts"],
           },
         },
-      }),
-    ],
-    define: { __BUILD_COMMIT__: BUILD_COMMIT },
-    test: {
-      setupFiles: ["./test/apply-migrations.ts"],
-      testTimeout: TEST_TIMEOUT,
+        {
+          // Tests that start Node child processes cannot run in the Workers runtime.
+          extends: true,
+          test: { name: "node", include: [NODE_TESTS] },
+        },
+      ],
     },
+    define: { __BUILD_COMMIT__: BUILD_COMMIT },
   };
 });

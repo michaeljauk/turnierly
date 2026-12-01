@@ -58,8 +58,9 @@ jobs:
           verdict=0
           node scripts/boundaries-gate.ts "$RUNNER_TEMP/boundaries.json" "$status" || verdict=$?
           if [ "$verdict" = "0" ]; then exit 0; fi
-          if [ "$verdict" != "1" ]; then
-            echo "::error title=Module boundaries::The check is broken (exit $status). Warn mode does not cover a broken check."
+          # Exit 10 means rule violations. Every other code, also Node's 1 for a crash, means broken.
+          if [ "$verdict" != "10" ]; then
+            echo "::error title=Module boundaries::The check is broken (depcruise exit $status, gate exit $verdict). Warn mode does not cover a broken check."
             exit 1
           fi
           if [ "$BOUNDARIES_BLOCKING" = "true" ]; then exit 1; fi

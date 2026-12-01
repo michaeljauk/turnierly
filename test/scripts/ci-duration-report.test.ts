@@ -64,13 +64,13 @@ describe("buildDurationReport", () => {
     );
   });
 
-  it("says so when no run is valid", () => {
+  it("warns when runs exist but none is valid", () => {
     const report = build(thisRun(60), {
       workflow_runs: [prRun(0, { run_started_at: undefined })],
     });
     expect(summaryText(report)).toContain("| no valid runs |");
     expect(summaryText(report)).not.toContain("NaN");
-    expect(report.warnings).toEqual([]);
+    expect(report.warnings).toEqual(["No recent run has valid timestamps."]);
   });
 
   it("turns an API error body into a warning", () => {

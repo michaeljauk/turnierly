@@ -62,6 +62,9 @@ export function buildDurationReport(input: {
   const sample = (runs ?? [])
     .map((run) => secondsBetween(run.run_started_at, run.updated_at))
     .filter((seconds) => seconds !== undefined);
+  if (runs !== undefined && runs.length > 0 && sample.length === 0) {
+    warnings.push("No recent run has valid timestamps.");
+  }
   const medianSeconds = sample.length > 0 ? median(sample) : undefined;
   const skipped = (runs ?? []).length - sample.length;
 
