@@ -35,7 +35,11 @@ export function fullLayout(input: {
 }): Layout;
 export function usesOneField(matches: { field: number | string }[]): boolean;
 export function anchorSpan(matches: { status: string }[]): Span;
-export function windowStart(span: Span, perColumn: number | "all"): number;
+export function windowStart(input: {
+  span: Span;
+  perColumn: number | "all";
+  matchCount: number;
+}): number;
 export function earlierOpen(
   matches: { status: string; number: number }[],
   from: number,
@@ -64,10 +68,12 @@ export function columnMatches<T>(
   from: number,
   perColumn: number | "all",
 ): { left: T[]; right: T[] };
-export function columnOptions(matches: { field: number | string }[]): {
+export function numberDigits(matches: { number: number }[]): number;
+export function columnOptions(matches: { field: number | string; number: number }[]): {
   short: boolean;
   hideField: boolean;
   penaltyBelow: boolean;
+  numberDigits: number;
 };
 export function settleFull(input: {
   matchCount: number;

@@ -44,6 +44,18 @@ const TABLE_EM = 34.88;
 const columnEm = (nth: number) =>
   Number(new RegExp(`th:nth-child\\(${nth}\\) \\{\\s*width: calc\\(([\\d.]+)em`).exec(tvCss)?.[1]);
 
+/** Width in em of the number column for `digits` digits: a share per digit plus the cell padding. */
+const nrEm = (digits: number) => {
+  const rule =
+    /th:nth-child\(1\) \{\s*width: calc\(\(var\(--nr-digits, (\d)\) \* ([\d.]+)em \+ ([\d.]+)em\)/.exec(
+      tvCss,
+    );
+  expect(rule, "number column rule").not.toBeNull();
+  return digits * Number(rule![2]) + Number(rule![3]);
+};
+/** The number of digits that the style sheet assumes when a table has none set. */
+const defaultDigits = () => Number(/--nr-digits, (\d)\)/.exec(tvCss)?.[1]);
+
 afterEach(() => {
   vi.useRealTimers();
 });
@@ -332,58 +344,90 @@ describe("tv full view: window start", () => {
     expect(anchorSpan(withLive(40, [20, 23, 26]))).toEqual({ first: 20, last: 26 });
   });
 
-  it("starts four matches before the anchor when the columns are tall", () => {
-    expect(windowStart({ first: 10, last: 10 }, "all")).toBe(6);
-    expect(windowStart({ first: 10, last: 10 }, 12)).toBe(6);
-    expect(windowStart({ first: 2, last: 2 }, 12)).toBe(0);
+  /** The matches of the window that `windowStart` gives, as indexes. */
+  const windowOf = (live: number[], perColumn: number, count = 60) => {
+    const span = anchorSpan(withLive(count, live));
+    const from = windowStart({ span, perColumn, matchCount: count });
+    return { span, from, to: Math.min(count, from + perColumn * 2) - 1 };
+  };
+
+  it("starts four matches before the first anchor when the columns are tall", () => {
+    const at = (first: number, perColumn: number | "all") =>
+      windowStart({ span: { first, last: first }, perColumn, matchCount: 60 });
+    expect(at(10, "all")).toBe(6);
+    expect(at(10, 12)).toBe(6);
+    expect(at(2, 12)).toBe(0);
   });
 
-  it("keeps the anchor inside the window at any column height", () => {
-    for (const perColumn of [1, 2, 3, 4, 8, 12]) {
-      const from = windowStart({ first: 20, last: 20 }, perColumn);
-      expect(from).toBeLessThanOrEqual(20);
-      expect(from + perColumn * 2).toBeGreaterThan(20);
+  it("shows the newest live match with up to four matches after it, in every plan shape", () => {
+    const shapes: Record<string, number[]> = {
+      "live far apart": [2, 40],
+      "live apart, the later one at the end of the plan": [15, 40],
+      "single live": [44],
+      neighbours: [40, 41],
+      "live first": [0],
+      "live last": [59],
+    };
+    for (const [name, live] of Object.entries(shapes)) {
+      for (const perColumn of [1, 2, 3, 12]) {
+        const size = perColumn * 2;
+        const { span, from, to } = windowOf(live, perColumn);
+        const newest = span.last;
+        const spanLength = newest - span.first + 1;
+        const room = spanLength <= size ? size - spanLength : size - 1;
+        const followers = Math.min(4, room, 59 - newest);
+        expect(
+          from,
+          `${name}, ${perColumn} rows: starts at or before the newest`,
+        ).toBeLessThanOrEqual(newest);
+        expect(to, `${name}, ${perColumn} rows: holds its followers`).toBeGreaterThanOrEqual(
+          newest + followers,
+        );
+        expect(
+          from,
+          `${name}, ${perColumn} rows: no empty rows at the start`,
+        ).toBeGreaterThanOrEqual(0);
+      }
     }
   });
 
-  it("keeps two live matches in the window at one, two and three rows per column", () => {
-    const span = anchorSpan(withLive(28, [20, 21]));
-    expect(windowStart(span, 1)).toBe(20);
-    expect(windowStart(span, 2)).toBe(18);
-    expect(windowStart(span, 3)).toBe(16);
-    for (const perColumn of [1, 2, 3, 4, 8]) {
-      const from = windowStart(span, perColumn);
-      expect(from).toBeLessThanOrEqual(20);
-      expect(from + perColumn * 2).toBeGreaterThan(21);
+  it("puts the matches after the newest live match into the window unless it is the last", () => {
+    // Match 3 and match 41 of 60: the newest one is not the last row of the window.
+    for (const perColumn of [2, 3, 6, 11, 16]) {
+      const { to } = windowOf([2, 40], perColumn);
+      expect(to).toBeGreaterThan(40);
     }
+    expect(windowOf([2, 40], 12)).toMatchObject({ from: 21, to: 44 });
+    expect(windowOf([59], 12).to).toBe(59);
   });
 
-  it("shows fewer matches before the first live one so that the last live one fits", () => {
-    const span = anchorSpan(withLive(40, [20, 23]));
-    expect(windowStart(span, 2)).toBe(20);
-    expect(windowStart(span, 3)).toBe(18);
+  it("starts at a live match with fewer matches before it in a small window", () => {
+    expect(windowOf([20], 1).from).toBe(20);
+    expect(windowOf([20], 2).from).toBe(20);
+    expect(windowOf([20], 3).from).toBe(19);
+    expect(windowOf([20], 12).from).toBe(16);
   });
 
-  it("keeps the newest live match in view when the live matches are too far apart", () => {
-    // Match 3 and match 41 of 60, the first one a match that nobody finished.
-    const far = anchorSpan(withLive(60, [2, 40]));
-    expect(far).toEqual({ first: 2, last: 40 });
-    for (const perColumn of [1, 2, 6, 11, 16]) {
-      const from = windowStart(far, perColumn);
-      expect(from + perColumn * 2).toBe(41);
-    }
-    // Live matches that the window just holds: both stay, with fewer matches before them.
-    expect(windowStart(anchorSpan(withLive(40, [20, 23])), 2)).toBe(20);
-    expect(windowStart(anchorSpan(withLive(40, [20, 24])), 2)).toBe(21);
-    expect(windowStart(anchorSpan(withLive(40, [20, 24])), 3)).toBe(19);
+  it("keeps two live matches in the window when it holds both, then adds the matches after", () => {
+    expect(windowOf([20, 21], 1)).toMatchObject({ from: 20, to: 21 });
+    expect(windowOf([20, 23], 2)).toMatchObject({ from: 20, to: 23 });
+    expect(windowOf([20, 21], 3)).toMatchObject({ from: 20, to: 25 });
+    expect(windowOf([20, 23], 4)).toMatchObject({ from: 20, to: 27 });
+    expect(windowOf([20, 21], 12).from).toBe(16);
+  });
+
+  it("drops the first live match from the window when it cannot hold both", () => {
+    expect(windowOf([20, 22], 1).from).toBe(22);
+    expect(windowOf([20, 24], 2).from).toBe(24);
+    expect(windowOf([2, 40], 3).from).toBe(39);
   });
 
   it("shows a live last match with the matches before it", () => {
-    const span = anchorSpan(withLive(28, [27]));
-    expect(span).toEqual({ first: 27, last: 27 });
-    expect(windowStart(span, 1)).toBe(26);
-    expect(windowStart(span, 3)).toBe(23);
-    expect(windowStart(span, "all")).toBe(23);
+    const at = (perColumn: number | "all") =>
+      windowStart({ span: anchorSpan(withLive(28, [27])), perColumn, matchCount: 28 });
+    expect(at(1)).toBe(26);
+    expect(at(3)).toBe(23);
+    expect(at("all")).toBe(23);
   });
 
   it("draws the live match on a card that holds one row per column", () => {
@@ -393,12 +437,14 @@ describe("tv full view: window start", () => {
     expect(last.from + last.perColumn * 2).toBeGreaterThan(20);
   });
 
-  it("starts a portrait plan near the live match and shows the whole rest of the plan", () => {
-    const delayed = matches(60, (i) => (i < 15 ? "final" : i === 45 ? "live" : "scheduled"));
+  it("starts a portrait plan before the first live match and shows the whole rest of the plan", () => {
+    // The page scrolls: nothing follows from the window size, so the start keeps the first live
+    // match, not the newest one.
+    const twoLive = withLive(60, [10, 50]);
     const drawn: { from: number; rows: number }[] = [];
     settleFull({
-      matchCount: delayed.length,
-      span: anchorSpan(delayed),
+      matchCount: twoLive.length,
+      span: anchorSpan(twoLive),
       measure: ({ limit, matchCount }) =>
         fullLayout({
           room: 400,
@@ -412,7 +458,7 @@ describe("tv full view: window start", () => {
         throw new Error("a portrait plan is not measured");
       },
     });
-    expect(drawn).toEqual([{ from: 41, rows: 19 }]);
+    expect(drawn).toEqual([{ from: 6, rows: 54 }]);
     expect(drawn[0]!.from + drawn[0]!.rows).toBe(60);
   });
 
@@ -572,24 +618,56 @@ describe("tv full view: card fit, key, fonts and resize", () => {
 
   it("sizes the gaps of the live badge in em, so that it fits the result column on a small screen", () => {
     const landscape = /@media \(aspect-ratio >= 1\) \{[\s\S]*?\n\}\n/.exec(tvCss)?.[0] ?? "";
-    expect(landscape).toMatch(
-      /\.live-badge \{[^}]*margin-left: [\d.]+em;[^}]*padding: 0 [\d.]+em;/,
+    const badge = /\.live-badge \{[^}]*margin-left: ([\d.]+)em;[^}]*padding: 0 ([\d.]+)em;/.exec(
+      landscape,
     );
+    expect(badge, "live badge rule in em").not.toBeNull();
+    // 0.5 em each fits "12:10 live" in the 5.9 em result column at 640x360; less leaves it cramped.
+    expect(Number(badge![1])).toBeGreaterThanOrEqual(0.4);
+    expect(Number(badge![2])).toBeGreaterThanOrEqual(0.4);
   });
 
-  it("leaves most of the table width to the team names", () => {
-    const fixed = [1, 2, 3, 4, 7].reduce((sum, nth) => sum + columnEm(nth), 0);
-    expect((TABLE_EM - fixed) / 2).toBeGreaterThanOrEqual(9.05);
+  it("leaves the team names their width with a little to spare", () => {
+    // An 18-character name needs 9.07 em in a team cell at 1920x1080 (padding included).
+    const fixed = nrEm(2) + [2, 3, 4, 7].reduce((sum, nth) => sum + columnEm(nth), 0);
+    expect((TABLE_EM - fixed) / 2).toBeGreaterThanOrEqual(9.07 + 0.2);
+  });
+
+  it("sizes the number column from the digits of the highest match number", () => {
+    expect(defaultDigits()).toBe(2);
+    // "99" needs 1.75 em, "150" 2.33 em: each digit 0.575 em and the cell padding 0.6 em.
+    expect(nrEm(1)).toBeGreaterThanOrEqual(1.17);
+    expect(nrEm(2)).toBeGreaterThanOrEqual(1.75);
+    expect(nrEm(3)).toBeGreaterThanOrEqual(2.32);
+    expect(nrEm(3) - nrEm(2)).toBeCloseTo(nrEm(2) - nrEm(1), 5);
+  });
+
+  it("counts the digits of the highest match number of the plan", () => {
+    const withNumbers = (...numbers: number[]) => numbers.map((number) => ({ number, field: 1 }));
+    expect(columnOptions(withNumbers(1, 9)).numberDigits).toBe(1);
+    expect(columnOptions(withNumbers(5, 99, 12)).numberDigits).toBe(2);
+    expect(columnOptions(withNumbers(99, 100)).numberDigits).toBe(3);
+    expect(columnOptions(withNumbers(150, 3)).numberDigits).toBe(3);
+    expect(columnOptions([]).numberDigits).toBe(1);
+  });
+
+  it("keeps a stage label whole in the group column, in a smaller type", () => {
+    // "Finalrunde" is 4.61 em wide in the table type; the cell padding takes 0.6 em of the column.
+    const label = 4.61;
+    const scale = Number(
+      /td:nth-child\(4\) \.clamp \{[^}]*font-size: ([\d.]+)em;/.exec(tvCss)?.[1],
+    );
+    expect(scale).toBeGreaterThan(0);
+    expect(scale).toBeGreaterThanOrEqual(0.7);
+    expect(columnEm(4) - 0.6).toBeGreaterThanOrEqual(label * scale + 0.1);
   });
 
   it("gives each narrow column the width of its longest content, padding included", () => {
-    // Widths measured at 1920x1080: "99" 1.7, "17:11" 3.05, header "Feld" 1.27, "Gruppe A" 4.4.
+    // Widths measured at 1920x1080: "17:11" 3.05, header "Feld" 1.27.
     const padding = Number(/th \{[^}]*padding: [\d.]+em ([\d.]+)em;/.exec(tvCss)?.[1]);
     expect(padding).toBeLessThanOrEqual(0.3);
-    expect(columnEm(1)).toBeGreaterThanOrEqual(1.75);
     expect(columnEm(2)).toBeGreaterThanOrEqual(3.1);
     expect(columnEm(3)).toBeGreaterThanOrEqual(1.35);
-    expect(columnEm(4)).toBeGreaterThanOrEqual(4.6);
   });
 });
 
@@ -644,12 +722,23 @@ describe("tv full view: card and columns", () => {
   });
 
   it("hides the field column for one field and keeps the penalty text below", () => {
-    expect(columnOptions([{ field: 1 }, { field: 1 }])).toEqual({
+    expect(
+      columnOptions([
+        { field: 1, number: 1 },
+        { field: 1, number: 2 },
+      ]),
+    ).toEqual({
       short: true,
       hideField: true,
       penaltyBelow: true,
+      numberDigits: 1,
     });
-    expect(columnOptions([{ field: 1 }, { field: 2 }]).hideField).toBe(false);
+    expect(
+      columnOptions([
+        { field: 1, number: 1 },
+        { field: 2, number: 2 },
+      ]).hideField,
+    ).toBe(false);
   });
 });
 

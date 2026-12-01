@@ -249,7 +249,7 @@ export function scheduleTable(snapshot, filter = {}, options = {}) {
     filter,
   );
   if (matches.length === 0) return h("p", { class: "muted empty", text: t.plan.noMatches });
-  return h(
+  const wrap = h(
     "div",
     { class: "table-wrap" },
     h(
@@ -309,6 +309,9 @@ export function scheduleTable(snapshot, filter = {}, options = {}) {
       ),
     ),
   );
+  // The widest match number sets the width of the number column (TV full view).
+  if (options.numberDigits) wrap.style.setProperty("--nr-digits", String(options.numberDigits));
+  return wrap;
 }
 
 /** A QR code as an inline SVG element. */

@@ -34,8 +34,10 @@ export function fullLayout({ room, screen, matchCount, portrait, limit }) {
 /** True when every match is on the same field: the field column carries no information then. */
 export const usesOneField = (matches) => new Set(matches.map((m) => m.field)).size <= 1;
 
-/** Matches shown before the anchor match, so that the latest results stay in view. */
+/** Matches shown before the first anchor match, so that the latest results stay in view. */
 const MATCHES_BEFORE_ANCHOR = 4;
+/** Matches shown after the last anchor match, so that the viewer sees what is played next. */
+const MATCHES_AFTER_ANCHOR = 4;
 
 /**
  * The matches that the plan is laid out around, as indexes: `first` and `last` are the first and
@@ -59,20 +61,28 @@ export function anchorSpan(matches) {
 
 /**
  * Index of the first match of the window. A window of `perColumn` rows holds `perColumn * 2`
- * matches. The last (newest) anchor match stays inside it at any column height. The first anchor
- * match does too when the window can hold both; otherwise it drops out and `earlierOpen` names it.
- * Matches before the first anchor fill the rest of the window, up to a few.
+ * matches. What it shows, in this order of priority: the last (newest) anchor match; the first
+ * anchor match, if the window can hold both; up to four matches after the newest one (fewer at the
+ * end of the plan or in a window too small for four); up to four matches before the first one.
+ * An anchor match that drops out is named by `earlierOpen`.
  *
- * @param {{ first: number, last: number }} span From `anchorSpan`.
- * @param {number | "all"} perColumn
+ * A portrait window (`perColumn` "all") is not height-bound: the page scrolls and shows every
+ * match from the start on, so the start only keeps a few matches before the first anchor.
+ *
+ * @param {{ span: { first: number, last: number }, perColumn: number | "all", matchCount: number }} input
+ *   `span` is from `anchorSpan`.
  */
-export function windowStart({ first, last }, perColumn) {
-  if (perColumn === "all") return Math.max(0, first - MATCHES_BEFORE_ANCHOR);
+export function windowStart({ span: { first, last }, perColumn, matchCount }) {
+  const before = first - MATCHES_BEFORE_ANCHOR;
+  if (perColumn === "all") return Math.max(0, before);
   const size = perColumn * 2;
-  return Math.max(0, last - size + 1, first - MATCHES_BEFORE_ANCHOR);
+  const after = Math.max(0, Math.min(MATCHES_AFTER_ANCHOR, size - 1, matchCount - 1 - last));
+  const start = Math.max(0, before, last + after - size + 1);
+  const holdsBoth = last - first < size;
+  return holdsBoth ? Math.min(start, first) : start;
 }
 
-/** Most match numbers that the hint on open matches before the window names. */
+/** Most match numbers that the hint on unfinished matches before the window names. */
 const HINT_NUMBERS = 3;
 
 /**
@@ -158,11 +168,16 @@ export function columnMatches(matches, from, perColumn) {
   return { left: shown.slice(0, half), right: shown.slice(half) };
 }
 
+/** Digits of the highest match number: the number column needs room for that many. */
+export const numberDigits = (matches) =>
+  String(Math.max(1, ...matches.map((m) => m.number))).length;
+
 /** Table options of the full view: short names, a hidden field column for one field, penalties below. */
 export const columnOptions = (matches) => ({
   short: true,
   hideField: usesOneField(matches),
   penaltyBelow: true,
+  numberDigits: numberDigits(matches),
 });
 
 /**
@@ -184,12 +199,12 @@ export const columnOptions = (matches) => ({
  * }} input
  */
 export function settleFull({ matchCount, span, measure, draw, used }) {
-  const remaining = matchCount - windowStart(span, "all");
+  const remaining = matchCount - windowStart({ span, perColumn: "all", matchCount });
   let cap = Infinity;
   let lead = 0;
   for (;;) {
     const layout = measure({ limit: cap, matchCount: remaining, lead });
-    draw(windowStart(span, layout.perColumn), layout);
+    draw(windowStart({ span, perColumn: layout.perColumn, matchCount }), layout);
     if (layout.perColumn === "all" || layout.perColumn <= 1) return;
     const pass = used();
     if (pass.used <= pass.room + 1) return;

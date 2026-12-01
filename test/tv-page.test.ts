@@ -379,6 +379,23 @@ describe("tv full page: columns", () => {
     expect(cell.children.at(-1)!.textContent).toBe("(4:3 n. N.)");
   });
 
+  it("sizes the number column of both tables from the highest match number", async () => {
+    for (const [count, digits] of [
+      [9, "1"],
+      [99, "2"],
+      [100, "3"],
+      [150, "3"],
+    ] as const) {
+      const page = await openTv({ snapshot: planSnapshot({ count, live: [3] }) });
+      const wraps = page.columns().querySelectorAll(".table-wrap");
+      expect(wraps.length, `${count} matches`).toBe(2);
+      expect(
+        wraps.map((wrap) => wrap.props["--nr-digits"]),
+        `${count} matches`,
+      ).toEqual([digits, digits]);
+    }
+  });
+
   it("shows the field column when the matches use two fields", async () => {
     const page = await openTv({ snapshot: planSnapshot({ count: 20, live: [6] }) });
     expect(page.columns().querySelector("table")!.attrs.class).toBe("schedule");
@@ -391,8 +408,8 @@ describe("tv full page: columns", () => {
     });
     expect(rowsAtMinimum(185, 1080)).toBe(2);
     expect(page.numbers()).toEqual([
-      [19, 20],
       [21, 22],
+      [23, 24],
     ]);
     expect(page.tablesBottom()).toBeLessThanOrEqual(page.contentBottom());
   });
@@ -490,7 +507,7 @@ describe("tv full page: live matches far apart", () => {
 
   it("keeps the newest live match in view and names the earlier live one in the hint", async () => {
     const page = await openTv({ snapshot: far() });
-    expect(page.numbers().flat(2)).toContain(41);
+    expect(page.numbers().flat(2)).toEqual(expect.arrayContaining(range(41, 45)));
     expect(page.numbers().flat(2)).not.toContain(3);
     expect(page.hint()).toBe("Noch offen: Spiel 3 (läuft)");
     expect(page.tablesBottom()).toBeLessThanOrEqual(page.contentBottom());
@@ -553,6 +570,18 @@ describe("tv full page: portrait window", () => {
     expect(page.columns().props).toEqual({});
     expect(page.hint()).toBe("Noch offen: Spiel 21");
     expect(page.draws).toBe(1);
+  });
+});
+
+describe("tv full page: portrait window with two live matches", () => {
+  it("starts before the first live match and scrolls to the rest", async () => {
+    const page = await openTv({
+      snapshot: planSnapshot({ count: 60, live: [10, 50], finished: 10 }),
+      sizes: { card: { width: 380, height: 700 }, window: { width: 390, height: 844 } },
+      portrait: true,
+    });
+    expect(page.numbers()).toEqual([range(7, 33), range(34, 60)]);
+    expect(page.hint()).toBeNull();
   });
 });
 

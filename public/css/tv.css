@@ -281,8 +281,9 @@ body.tv .page-footer {
     white-space: nowrap;
   }
 
+  /* Each digit of the highest match number takes 0.575em, the cell padding 0.6em. */
   .tv-full .schedule th:nth-child(1) {
-    width: calc(1.75em / var(--label-scale));
+    width: calc((var(--nr-digits, 2) * 0.575em + 0.6em) / var(--label-scale));
   }
 
   .tv-full .schedule th:nth-child(2) {
@@ -294,7 +295,13 @@ body.tv .page-footer {
   }
 
   .tv-full .schedule th:nth-child(4) {
-    width: calc(4.6em / var(--label-scale));
+    width: calc(4.2em / var(--label-scale));
+  }
+
+  /* The longest stage label ("Finalrunde") has to fit the group column in one piece: a smaller
+     type keeps it there without taking width from the team names. */
+  .tv-full .schedule td:nth-child(4) .clamp {
+    font-size: 0.75em;
   }
 
   .tv-full .schedule th:nth-child(7) {
