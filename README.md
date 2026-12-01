@@ -150,14 +150,17 @@ How accounts get access:
 - With `OIDC_ALLOWED_GROUPS`, every sign-in, invite and link needs a `groups` claim in the ID
   token that names one of the groups. Use it when the provider cannot restrict the app to a
   group itself (in Entra ID, "Assignment required" with a group needs Entra ID P1 or P2). A
-  missing `groups` claim is refused. A value that names no group id (for example `" , "`)
-  refuses every sign-in with the organisation and logs a warning.
+  missing `groups` claim is refused. Unset or exactly `""` means no group check; any other value
+  that names no group id (for example `"   "` or `" , "`) turns the gate on, refuses every
+  sign-in with the organisation and logs a warning.
 - While `OIDC_ALLOWED_GROUPS` is set, the group governs every organiser (not admin) with a
-  linked account of the configured issuer. Such an organiser signs in only through the provider:
-  a passkey does not sign in, no passkey can be added, and the last linked account cannot be
-  removed. Removing the person from the group ends their organiser access at their next
-  sign-in, and at the latest when their running sessions end: each session lasts 12 hours from
-  its sign-in.
+  linked account of any issuer, also one that is no longer configured. Such an organiser signs
+  in only through the provider: a passkey does not sign in, no passkey can be added, and a linked
+  account can be removed only while another one of the configured issuer stays. Removing the
+  person from the group ends their organiser access at their next sign-in, and at the latest
+  when their running sessions end: each session lasts 12 hours from its sign-in. Helper links
+  the person created stay valid until they are revoked; revoke them on the tournament page when
+  the person leaves.
 - While `OIDC_ALLOWED_GROUPS` is set, an invite for any role other than admin is accepted only
   through the provider: the invite page shows only the organisation sign-in, and accepting it
   with a passkey is refused. Admin invites keep both ways in.
@@ -166,6 +169,10 @@ How accounts get access:
   turnierwand has no way to remove a user or change a role yet, so offboarding an admin needs a
   change in the database. Organisers who joined with a passkey before the group setting was set
   have no linked account, and the group does not govern them.
+- The gate needs a working OIDC configuration. If `OIDC_ISSUER`, `OIDC_CLIENT_ID` or
+  `OIDC_CLIENT_SECRET` is missing or invalid, sign-in with the organisation is off and the gate
+  with it: organisers with a passkey from before the group setting sign in with it again, and
+  organiser invites accept a passkey.
 
 Recovery: if an organiser cannot sign in any more (lost passkey, provider changed or switched
 off), an admin sends a new invite. The new user replaces the old one; tournaments belong to the

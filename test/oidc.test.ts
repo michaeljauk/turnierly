@@ -1252,25 +1252,29 @@ describe("OIDC allowed groups", () => {
     expect(inside.cookies[SESSION_COOKIE]).toBeTruthy();
   });
 
-  it("refuses every sign-in while the setting names no group id", async () => {
-    vi.restoreAllMocks();
-    await useProvider(ISSUER, { OIDC_ALLOWED_GROUPS: " , " });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    await linkedUser(ISSUER, "subject-group-blank");
-    const flow = await signInFlow("", { sub: "subject-group-blank", groups: [GROUP_A] });
-    expect(flow.callback.status).toBe(403);
-    expect(await failure(flow.callback)).toEqual({
-      code: "groupConfig",
-      reason: "OIDC_ALLOWED_GROUPS",
-    });
-    expect(flow.cookies[SESSION_COOKIE]).toBeUndefined();
-    expect(warn).toHaveBeenCalledWith(
-      "oidc config: OIDC_ALLOWED_GROUPS is set but names no group id",
-    );
-    // An empty value is the same as an unset one: no group check.
+  it.each(["   ", " , "])(
+    "refuses every sign-in while the setting %j names no group id",
+    async (value) => {
+      vi.restoreAllMocks();
+      await useProvider(ISSUER, { OIDC_ALLOWED_GROUPS: value });
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const subject = `subject-group-blank-${value.includes(",") ? "comma" : "space"}`;
+      await linkedUser(ISSUER, subject);
+      const flow = await signInFlow("", { sub: subject, groups: [GROUP_A] });
+      expect(flow.callback.status).toBe(403);
+      expect(await failure(flow.callback)).toEqual({ code: "groupConfig", reason: "config" });
+      expect(flow.cookies[SESSION_COOKIE]).toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(
+        "oidc config: OIDC_ALLOWED_GROUPS is set but names no group id",
+      );
+    },
+  );
+
+  it("treats an empty setting as unset", async () => {
     vi.restoreAllMocks();
     await useProvider(ISSUER, { OIDC_ALLOWED_GROUPS: "" });
     await linkedUser(ISSUER, "subject-group-empty");
+    // No group check.
     const empty = await signInFlow("", { sub: "subject-group-empty" });
     expect(empty.callback.status).toBe(302);
   });
@@ -1364,6 +1368,58 @@ describe("OIDC allowed groups and passkeys", () => {
     // The same organiser with the gate off.
     expect((await passkeyLogin(gateOff, authenticator)).status).toBe(200);
     expect((await addPasskey(gateOff, cookie, second)).status).toBe(200);
+  });
+
+  it("governs an organiser whose link belongs to an issuer that is no longer configured", async () => {
+    const { cookie, userId } = await signInAs("organiser");
+    const authenticator = await SoftAuthenticator.create();
+    expect((await addPasskey(gateOff, cookie, authenticator)).status).toBe(200);
+    await env.DB.prepare(
+      "INSERT INTO oidc_identities (id, issuer, subject, user_id) VALUES (?, ?, ?, ?)",
+    )
+      .bind(randomId(), "https://old-idp.example.org/realms/fc-example", "subject-old", userId)
+      .run();
+    const login = await passkeyLogin(testEnv, authenticator);
+    expect(login.status).toBe(403);
+    expect(await codeOf(login)).toBe("organisationSignInOnly");
+    expect((await passkeyLogin(gateOff, authenticator)).status).toBe(200);
+  });
+
+  it.each(["   ", " , "])(
+    "keeps passkeys off and invites on the provider while the setting %j names no id",
+    async (value) => {
+      const blank = withOidc({ ...provider.env, OIDC_ALLOWED_GROUPS: value });
+      const { cookie, userId } = await signInAs("organiser");
+      const authenticator = await SoftAuthenticator.create();
+      expect((await addPasskey(gateOff, cookie, authenticator)).status).toBe(200);
+      await link(userId, `subject-passkey-blank-${value.includes(",") ? "comma" : "space"}`);
+      const login = await passkeyLogin(blank, authenticator);
+      expect(login.status).toBe(403);
+      expect(await codeOf(login)).toBe("organisationSignInOnly");
+
+      const { token } = await createInviteToken("organiser");
+      const options = await post(blank, "/api/v1/invites/options", "", {
+        token,
+        displayName: "Erika Muster",
+      });
+      expect(options.status).toBe(403);
+      expect(await codeOf(options)).toBe("inviteNeedsOrganisation");
+    },
+  );
+
+  it("keeps passkeys and passkey invites while the setting is empty", async () => {
+    const empty = withOidc({ ...provider.env, OIDC_ALLOWED_GROUPS: "" });
+    const { cookie, userId } = await signInAs("organiser");
+    const authenticator = await SoftAuthenticator.create();
+    expect((await addPasskey(gateOff, cookie, authenticator)).status).toBe(200);
+    await link(userId, "subject-passkey-empty");
+    expect((await passkeyLogin(empty, authenticator)).status).toBe(200);
+    const { token } = await createInviteToken("organiser");
+    const options = await post(empty, "/api/v1/invites/options", "", {
+      token,
+      displayName: "Erika Muster",
+    });
+    expect(options.status).toBe(200);
   });
 
   it("keeps passkeys for a linked admin while the gate is on", async () => {

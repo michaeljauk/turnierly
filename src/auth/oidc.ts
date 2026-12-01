@@ -74,8 +74,9 @@ export interface OidcConfig {
   /** Lowercase email domains from OIDC_ALLOWED_DOMAINS. Empty: every account of the issuer. */
   allowedDomains: string[];
   /**
-   * Lowercase group ids from OIDC_ALLOWED_GROUPS, or null while the setting is unset or empty.
-   * An empty list means the setting holds no id (for example " , "): every sign-in is refused.
+   * Lowercase group ids from OIDC_ALLOWED_GROUPS, or null while the setting is unset or exactly
+   * "". An empty list means the setting holds no id (for example "   " or " , "): the gate is on
+   * and every sign-in is refused.
    */
   allowedGroups: string[] | null;
   scopes: string[];
@@ -142,9 +143,10 @@ export function oidcConfig(env: Env): OidcConfig | null {
     allowedDomains: list(env.OIDC_ALLOWED_DOMAINS, /,/).map((d) =>
       d.toLowerCase().replace(/^@/, ""),
     ),
-    allowedGroups: env.OIDC_ALLOWED_GROUPS?.trim()
-      ? list(env.OIDC_ALLOWED_GROUPS, /,/).map((g) => g.toLowerCase())
-      : null,
+    allowedGroups:
+      env.OIDC_ALLOWED_GROUPS === undefined || env.OIDC_ALLOWED_GROUPS === ""
+        ? null
+        : list(env.OIDC_ALLOWED_GROUPS, /,/).map((g) => g.toLowerCase()),
     scopes: [...new Set([...BASE_SCOPES, ...extra])],
     tenantId: tenant,
     google: url.hostname === "accounts.google.com",
@@ -615,7 +617,7 @@ export function checkGroups(config: OidcConfig, claims: IdTokenClaims): void {
   // A setting without any id is a mistake, not "no check": the gate stays closed.
   if (allowed.length === 0) {
     console.warn("oidc config: OIDC_ALLOWED_GROUPS is set but names no group id");
-    throw new OidcError("groupConfig", "OIDC_ALLOWED_GROUPS");
+    throw new OidcError("groupConfig", "config");
   }
   const names = claims._claim_names;
   const overage =
@@ -636,9 +638,10 @@ export function checkGroups(config: OidcConfig, claims: IdTokenClaims): void {
 
 /**
  * True if the group gate decides this user's access: OIDC_ALLOWED_GROUPS is set, and the user is
- * not an admin and has a linked account of the configured issuer. Such a user signs in only
- * through the provider, so the group check runs at every sign-in: no passkey sign-in, no new
- * passkey. Admins keep their passkeys as the way in when the provider fails.
+ * not an admin and has a linked account of any issuer. Such a user signs in only through the
+ * provider, so the group check runs at every sign-in: no passkey sign-in, no new passkey. A link
+ * of an issuer that is no longer configured counts too, so an issuer change frees nobody from
+ * the gate. Admins keep their passkeys as the way in when the provider fails.
  */
 export async function groupGoverned(env: Env, userId: string): Promise<boolean> {
   const config = oidcConfig(env);
@@ -646,9 +649,9 @@ export async function groupGoverned(env: Env, userId: string): Promise<boolean> 
   const row = await env.DB.prepare(
     `SELECT 1 AS governed FROM users u
      WHERE u.id = ?1 AND u.role <> 'admin' AND EXISTS (
-       SELECT 1 FROM oidc_identities i WHERE i.user_id = ?1 AND rtrim(i.issuer, '/') = ?2)`,
+       SELECT 1 FROM oidc_identities i WHERE i.user_id = ?1)`,
   )
-    .bind(userId, config.issuer)
+    .bind(userId)
     .first();
   return row !== null;
 }
