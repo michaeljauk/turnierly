@@ -39,7 +39,7 @@ export const de: Messages = {
       sample: "Beispiel",
       backHome: "Zur Startseite",
       noScript: "Diese Seite braucht JavaScript.",
-      errorGeneric: "Das hat nicht geklappt: {message}",
+      errorGeneric: "Das hat nicht geklappt. Lade die Seite neu und versuch es noch einmal.",
       field: "Feld {n}",
       matchNumber: "Spiel {n}",
       groupStage: "Gruppenphase",
@@ -146,12 +146,24 @@ export const de: Messages = {
       override: "von Hand gesetzt",
     },
     teams: {
-      paste: "Teams, eines pro Zeile",
-      pasteHint: "Optional ein Kurzname nach einem Strich: FC Example | FCE",
-      save: "Teams speichern",
       count: "{n} Teams",
-      locked:
-        "Teams einer Gruppe lassen sich nicht entfernen, solange die Gruppe einen Spielplan hat.",
+      empty: "Noch keine Teams.",
+      editHint: "Tippe auf einen Namen, um ihn zu ändern. Spiele und Ergebnisse bleiben erhalten.",
+      name: "Name von {team}",
+      shortName: "Kurzname von {team}",
+      shortPlaceholder: "Kurzname",
+      remove: "{team} entfernen",
+      inGroup:
+        "Ein Team in einer Gruppe lässt sich umbenennen. Zum Entfernen nimm es zuerst aus der Gruppe.",
+      add: "Teams hinzufügen",
+      addHint: "Ein Team pro Zeile. Du kannst auch eine Liste einfügen.",
+      addButton: "Hinzufügen",
+      nameRequired: "Ein Team braucht einen Namen.",
+      duplicate: "Diesen Namen gibt es schon.",
+      duplicates: "Diese Namen gibt es schon: {names}",
+      renamed: "Team umbenannt: {from} → {to}.",
+      undo: "Rückgängig",
+      undone: "Umbenennung zurückgenommen.",
     },
     groups: {
       stage: "Gruppenphase",
@@ -273,9 +285,49 @@ export const de: Messages = {
       warning: "Hinweis",
       none: "Keine Probleme gefunden.",
     },
+    issueTexts: {
+      duplicateId:
+        "Zwei Einträge haben dieselbe Kennung. Lade die Seite neu und speichere noch einmal.",
+      duplicateMatchNumber: "Zwei Spiele haben dieselbe Nummer. Erstelle den Spielplan neu.",
+      emptyTiebreakOrder:
+        "Die Reihenfolge bei Gleichstand ist leer. Wähle mindestens ein Kriterium.",
+      duplicateCriterion: "Ein Kriterium steht zweimal in der Reihenfolge. Entferne eines.",
+      unknownStage: "Eine Phase fehlt. Speichere die Phase neu.",
+      unknownGroup: "Eine Gruppe fehlt. Verteile die Teams neu auf die Gruppen.",
+      unknownMatch:
+        "Ein Spiel verweist auf ein Spiel, das es nicht mehr gibt. Erstelle die Finalrunde neu.",
+      unknownTeam:
+        "Der Spielplan nennt ein Team, das nicht in der Teamliste steht. Teams mit Spielen lassen sich umbenennen, aber nicht entfernen.",
+      unknownRef: "Ein Platzhalter im Spielplan zeigt ins Leere. Erstelle die Finalrunde neu.",
+      invalidTime: "Eine Anstoßzeit stimmt nicht. Prüfe Datum und Beginn in den Einstellungen.",
+      extraMatch: "Ein Spiel passt nicht zu den Gruppen. Erstelle den Spielplan neu.",
+      missingMatch: "Eine Gruppe hat noch keine Spiele. Erstelle den Spielplan.",
+      overlappingSources:
+        "Ein Team könnte in einem Spiel zweimal stehen. Wähle eine andere Finalrunde.",
+      undecidedKnockout: "Ein K.-o.-Spiel braucht einen Sieger. Trage das Neunmeterschießen ein.",
+      groupStageMismatch: "Eine Gruppe gehört zu einer anderen Phase. Verteile die Teams neu.",
+      duplicateEntrant: "Ein Team steht zweimal in derselben Gruppe. Entferne es einmal.",
+      teamInTwoGroups: "Ein Team steht in zwei Gruppen. Lass es nur in einer.",
+      rankOutOfRange: "Ein Platz liegt außerhalb der Gruppe. Wähle einen Platz, den es gibt.",
+      selfMatch: "Ein Team spielt gegen sich selbst. Erstelle den Spielplan neu.",
+      matchTeamNotInGroup:
+        "Ein Spiel nennt ein Team, das nicht in seiner Gruppe ist. Erstelle den Spielplan neu.",
+      finalWithoutScore: "Ein beendetes Spiel hat keinen Spielstand. Trage das Ergebnis ein.",
+      fieldOutOfRange:
+        "Ein Spiel liegt auf einem Feld, das es nicht gibt. Lege mehr Felder an oder erstelle den Spielplan neu.",
+      duplicatePlace: "Ein Endplatz wird zweimal vergeben. Prüfe die Platzierungsspiele.",
+      cycle: "Spiele hängen im Kreis voneinander ab. Erstelle die Finalrunde neu.",
+      overrideRejected: "Ein Platz von Hand passt nicht mehr. Setze ihn neu oder entferne ihn.",
+      invalidShootout:
+        "Ein Entscheidungsschießen passt nicht zu den punktgleichen Teams. Trage es neu ein.",
+      scheduleConflict:
+        "Zwei Spiele überschneiden sich auf einem Feld oder für ein Team. Verschiebe eines davon.",
+      storedStateInvalid:
+        "Das gespeicherte Turnier lädt nicht vollständig. Speichere den betroffenen Schritt neu.",
+    },
     errors: {
       versionConflict: "Jemand hat das Turnier inzwischen geändert. Die Ansicht ist jetzt aktuell.",
-      invalidState: "Die Änderung würde das Turnier widersprüchlich machen.",
+      invalidState: "Nicht gespeichert: Die Änderung passt nicht zum Spielplan.",
       needsPenalties: "Das Spiel steht unentschieden. Trage zuerst das Neunmeterschießen ein.",
       matchNotLive: "Das Spiel läuft nicht.",
       matchFinal: "Das Spiel ist schon beendet.",
@@ -304,8 +356,11 @@ export const de: Messages = {
       loginFailed: "Der Passkey wurde nicht bestätigt.",
       inviteInvalid: "Die Einladung ist benutzt, abgelaufen oder unbekannt.",
       signedOut: "Bitte melde dich neu an.",
-      network: "Keine Verbindung.",
-      badRequest: "Die Eingabe ist nicht gültig.",
+      network: "Keine Verbindung. Prüfe das Netz und versuch es noch einmal.",
+      timeout: "Der Server hat nicht rechtzeitig geantwortet. Versuch es gleich noch einmal.",
+      unknownTeam: "Dieses Team steht nicht mehr in der Liste. Lade die Seite neu.",
+      duplicateTeamName: "Diesen Namen gibt es schon.",
+      badRequest: "Die Eingabe ist nicht gültig. Prüfe die Felder und versuch es noch einmal.",
       unknownMatch: "Dieses Spiel gibt es im Spielplan nicht mehr.",
       matchNotStarted: "Das Spiel hat noch nicht begonnen.",
       wrongStageKind: "Diese Phase passt nicht zu dieser Änderung.",
@@ -323,7 +378,8 @@ export const de: Messages = {
       jsonOnly: "Die Eingabe hat das falsche Format.",
       expectedWebSocket: "Die Live-Verbindung ließ sich nicht aufbauen.",
       config: "Der Server ist nicht fertig eingerichtet.",
-      internal: "Auf dem Server ist ein Fehler aufgetreten.",
+      internal:
+        "Auf dem Server ist ein Fehler aufgetreten. Lade die Seite neu und versuch es noch einmal.",
     },
     plan: {
       schedule: "Spielplan",

@@ -1,0 +1,97 @@
+import { describe, expect, it } from "vitest";
+import { errorMessage } from "../public/js/error-text.js";
+import { messagesFor } from "../src/i18n";
+import type { AdminSnapshot } from "../src/room/snapshot";
+import { call, command, json, setUpCup, signInAs } from "./helpers/api";
+
+/**
+ * A volunteer reads every refused request through `errorMessage`, the function the pages use.
+ * It must say in German what happened, and show no internal id, no command name and no English
+ * developer text from the server.
+ */
+const de = messagesFor("de").ui;
+
+/** Command names and words of the server's developer messages. */
+const ENGLISH = [
+  "startMatch",
+  "finishMatch",
+  "goal",
+  "setScore",
+  "setTeams",
+  "renameTeam",
+  "revokeHelperLink",
+  "unknown",
+  "match",
+  "group",
+  "stage",
+  "invalid",
+  "expected",
+  "the",
+];
+
+function expectPlainGerman(text: string, ids: readonly string[]): void {
+  expect(text.length).toBeGreaterThan(0);
+  for (const word of ENGLISH) expect(text).not.toMatch(new RegExp(`\\b${word}\\b`, "i"));
+  for (const id of ids) expect(text).not.toMatch(new RegExp(`\\b${id}\\b`));
+}
+
+describe("refused requests in plain German", () => {
+  it("a rejected command renders no internal id and no English command word", async () => {
+    const slug = "error-text";
+    const { cookie } = await signInAs();
+    const { token } = await setUpCup(cookie, slug);
+    const snap = await json<AdminSnapshot>(
+      await call(`/api/v1/admin/tournaments/${slug}/state`, { cookie }),
+    );
+    const ids = [
+      ...snap.state.teams.map((t) => t.id),
+      ...snap.state.groups.map((g) => g.id),
+      ...snap.state.matches.map((m) => m.id),
+      ...snap.state.stages.map((s) => s.id),
+    ];
+    const scheduled = snap.state.matches[0] as { id: string };
+
+    const refused = [
+      // The organiser drops a team that has matches (the old rename path).
+      await command(cookie, slug, {
+        type: "setTeams",
+        expectedVersion: snap.version,
+        teams: snap.state.teams.slice(1),
+      }),
+      // A helper ends a match that never started.
+      await call(`/api/v1/helper/${token}/commands`, {
+        body: { type: "finishMatch", matchId: scheduled.id },
+      }),
+      // A helper sends a command the room does not know.
+      await call(`/api/v1/helper/${token}/commands`, {
+        body: { type: "revokeHelperLink", linkId: "x" },
+      }),
+    ];
+    const bodies = await Promise.all(refused.map((res) => res.json()));
+    expect(refused.map((res) => res.status)).toEqual([422, 409, 400]);
+    expect((bodies[0] as { issues: unknown[] }).issues.length).toBeGreaterThan(0);
+
+    for (const body of bodies) {
+      const text = errorMessage(body as never, de);
+      expectPlainGerman(text, ids);
+    }
+    expect(errorMessage(bodies[0] as never, de)).toBe(
+      `${de.errors.invalidState} ${de.issueTexts.unknownTeam}`,
+    );
+  });
+
+  it("names the team of an issue by its name, never by its id", () => {
+    const body = {
+      code: "invalidState",
+      message: "group B: unknown team fc-nordhang",
+      issues: [{ code: "teamInTwoGroups", subject: "fc-nordhang", message: "team:fc-nordhang" }],
+    };
+    const text = errorMessage(body, de, (s) => (s === "fc-nordhang" ? "FC Nordhang" : null));
+    expect(text).toBe(`${de.errors.invalidState} ${de.issueTexts.teamInTwoGroups} (FC Nordhang)`);
+  });
+
+  it("shows the generic sentence for a code it does not know, without the server's message", () => {
+    const text = errorMessage({ code: "somethingNew", message: "no match B-r1-2" } as never, de);
+    expect(text).toBe(de.common.errorGeneric);
+  });
+});

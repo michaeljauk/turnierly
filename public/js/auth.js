@@ -83,8 +83,9 @@ async function run(form, steps) {
     const error = await steps(new FormData(form));
     if (error) status.textContent = error;
   } catch (err) {
+    console.warn(err);
     status.textContent =
-      err?.name === "NotAllowedError" ? t.errors.passkeyRejected : String(err?.message ?? err);
+      err?.name === "NotAllowedError" ? t.errors.passkeyRejected : t.common.errorGeneric;
   } finally {
     button.disabled = false;
   }

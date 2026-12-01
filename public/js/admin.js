@@ -22,7 +22,10 @@ import {
   wireLogout,
   withLang,
 } from "./core.js";
+import { issueLines } from "./error-text.js";
 import { connectLive } from "./live.js";
+import { addTeams, nameTaken, teamLabel } from "./team-list.js";
+import { toast } from "./toast.js";
 import { qrCode } from "./views.js";
 
 const page = readData("turnierwand-page");
@@ -91,12 +94,14 @@ async function reload() {
 
 /**
  * Runs one command with the current version. Answers the command answer, or null after it showed
- * the problem. `issues` of a refused change are listed under the notice.
+ * the problem in plain words. `options.quiet` skips the "saved" notice; `options.reload: false`
+ * keeps the view (the caller already shows the change) and takes only the new version.
  */
 async function send(command, options = {}) {
   const res = await api(`${base}/commands`, { ...command, expectedVersion: snap.version });
   if (res.status === 200) {
-    await reload();
+    if (options.reload === false) snap = { ...snap, version: res.body.version };
+    else await reload();
     if (!options.quiet) notice(t.common.saved, "ok");
     return res.body;
   }
@@ -107,9 +112,19 @@ async function send(command, options = {}) {
     notice(t.errors.versionConflict);
     return null;
   }
-  const issues = (res.body?.issues ?? []).map((i) => i.message).join(" · ");
-  notice(issues ? `${errorText(res.body)} ${issues}` : errorText(res.body));
+  notice(errorText(res.body, subjectLabel));
   return null;
+}
+
+/** Readable name of an issue subject: a team, a group or a match. Null for anything else. */
+function subjectLabel(subject) {
+  const state = snap.state;
+  const team = state.teams.find((x) => x.id === subject);
+  if (team) return team.name;
+  const group = state.groups.find((g) => g.id === subject);
+  if (group) return group.name;
+  const match = state.matches.find((m) => m.id === subject);
+  return match ? fmt(t.common.matchNumber, { n: match.number }) : null;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -128,19 +143,17 @@ function field(label, control, hint) {
 }
 
 function issueList(issues) {
-  if (issues.length === 0) return null;
-  return h(
-    "ul",
-    { class: "issues" },
-    issues.map((i) =>
+  const items = issues.flatMap((i) =>
+    issueLines([i], t, subjectLabel).map((line) =>
       h(
         "li",
         { class: i.severity },
         h("strong", { text: i.severity === "error" ? t.issues.error : t.issues.warning }),
-        ` ${i.message}`,
+        ` ${line}`,
       ),
     ),
   );
+  return items.length === 0 ? null : h("ul", { class: "issues" }, items);
 }
 
 const issuesFor = (pred) => (snap.issues ?? []).filter(pred);
@@ -455,70 +468,241 @@ function renderSettings() {
 // ---------------------------------------------------------------------------------------------
 // Step: teams
 
-function teamId(name, taken) {
-  const stem =
-    name
-      .toLowerCase()
-      .normalize("NFKD")
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "")
-      .slice(0, 40) || "team";
-  let id = stem;
-  for (let n = 2; taken.has(id); n++) id = `${stem}-${n}`;
-  taken.add(id);
-  return id;
+/**
+ * Team writes run one after the other, so a quick second rename carries the version of the
+ * first. A rename is optimistic: the list shows it at once and takes it back if refused.
+ */
+let teamWrites = Promise.resolve();
+const queueTeamWrite = (write) => (teamWrites = teamWrites.then(write));
+
+const teamsInGroups = () =>
+  new Set(
+    snap.state.groups.flatMap((g) =>
+      g.entrants.filter((e) => e.kind === "team").map((e) => e.teamId),
+    ),
+  );
+
+/** Puts a team's names into the snapshot and into its row. */
+function showTeam(team) {
+  snap = {
+    ...snap,
+    state: { ...snap.state, teams: snap.state.teams.map((x) => (x.id === team.id ? team : x)) },
+  };
+  showTeamRow(team);
+}
+
+/**
+ * Shows the teams of a live update, e.g. a rename by another organiser. Rows keep what the
+ * organiser types; a changed team list draws the step again unless a field has the focus.
+ */
+function syncTeamRows() {
+  const shown = [...document.querySelectorAll("[data-team-row]")].map((r) => r.dataset.teamRow);
+  const same = shown.join("\n") === snap.state.teams.map((x) => x.id).join("\n");
+  if (!same) {
+    if (!slot("step").contains(document.activeElement)) render();
+    return;
+  }
+  for (const team of snap.state.teams) showTeamRow(team);
+}
+
+/** Writes a team's names into its row, except into the field the organiser types in. */
+function showTeamRow(team) {
+  const row = document.querySelector(`[data-team-row="${CSS.escape(team.id)}"]`);
+  if (!row) return;
+  for (const [selector, value] of [
+    [".team-name", team.name],
+    [".team-short", team.shortName ?? ""],
+  ]) {
+    const node = row.querySelector(selector);
+    if (node !== document.activeElement) node.value = value;
+  }
+  row
+    .querySelector(".team-name")
+    .setAttribute("aria-label", fmt(t.teams.name, { team: team.name }));
+  row
+    .querySelector(".team-short")
+    .setAttribute("aria-label", fmt(t.teams.shortName, { team: team.name }));
+}
+
+/**
+ * Renames a team in one request. With `undoable`, a toast offers to take it back; the undo is
+ * the same request with the old names.
+ */
+async function renameTeam(before, after, { undoable }) {
+  showTeam(after);
+  if (undoable) {
+    toast({
+      text: fmt(t.teams.renamed, { from: teamLabel(before), to: teamLabel(after) }),
+      action: { label: t.teams.undo, run: () => renameTeam(after, before, { undoable: false }) },
+    });
+  }
+  const answer = await queueTeamWrite(() =>
+    send(
+      {
+        type: "renameTeam",
+        teamId: after.id,
+        name: after.name,
+        shortName: after.shortName ?? null,
+      },
+      { quiet: true, reload: false },
+    ),
+  );
+  if (!answer) {
+    // Refused or not sent: show the old names, then whatever the room holds now.
+    showTeam(before);
+    await reload();
+    const stored = snap.state.teams.find((x) => x.id === after.id);
+    if (stored) showTeam(stored);
+    return;
+  }
+  if (!undoable) toast({ text: t.teams.undone });
+}
+
+/** The problem with a row's input, or null. */
+function rowProblem(team, name) {
+  if (name === "") return t.teams.nameRequired;
+  return nameTaken(snap.state.teams, name, team.id) ? t.teams.duplicate : null;
+}
+
+function teamRow(team, inGroup) {
+  const error = h("p", { class: "field-error", role: "alert", hidden: true });
+  const nameInput = input({
+    class: "inline-edit team-name",
+    value: team.name,
+    maxlength: 80,
+    required: true,
+    autocomplete: "off",
+    enterkeyhint: "done",
+    "aria-label": fmt(t.teams.name, { team: team.name }),
+  });
+  const shortInput = input({
+    class: "inline-edit team-short",
+    value: team.shortName ?? "",
+    maxlength: 12,
+    autocomplete: "off",
+    enterkeyhint: "done",
+    placeholder: t.teams.shortPlaceholder,
+    "aria-label": fmt(t.teams.shortName, { team: team.name }),
+  });
+  const current = () => snap.state.teams.find((x) => x.id === team.id) ?? team;
+  const check = () => {
+    const problem = rowProblem(current(), nameInput.value.trim());
+    error.hidden = problem === null;
+    error.textContent = problem ?? "";
+    nameInput.setAttribute("aria-invalid", problem === null ? "false" : "true");
+    return problem === null;
+  };
+  const save = () => {
+    const before = current();
+    const name = nameInput.value.trim();
+    const shortName = shortInput.value.trim();
+    if (!check()) return;
+    if (name === before.name && shortName === (before.shortName ?? "")) return;
+    const after = shortName ? { id: team.id, name, shortName } : { id: team.id, name };
+    void renameTeam(before, after, { undoable: true });
+  };
+  for (const node of [nameInput, shortInput]) {
+    node.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        if (check()) node.blur();
+      } else if (event.key === "Escape") {
+        nameInput.value = current().name;
+        shortInput.value = current().shortName ?? "";
+        check();
+        node.blur();
+      }
+    });
+    node.addEventListener("change", save);
+  }
+  nameInput.addEventListener("input", check);
+  // A team in a group cannot go: the hint under the list says how.
+  const remove = inGroup
+    ? null
+    : h("button", {
+        type: "button",
+        class: "icon-button",
+        text: "×",
+        "aria-label": fmt(t.teams.remove, { team: team.name }),
+        title: fmt(t.teams.remove, { team: team.name }),
+        onClick: async () => {
+          const teams = snap.state.teams.filter((x) => x.id !== team.id);
+          const removed = await queueTeamWrite(() =>
+            send({ type: "setTeams", teams }, { quiet: true }),
+          );
+          if (removed) render();
+        },
+      });
+  return h(
+    "li",
+    { class: "team-row", "data-team-row": team.id },
+    h("div", { class: "team-row-fields" }, nameInput, shortInput, remove),
+    error,
+  );
+}
+
+function addTeamsForm() {
+  const area = h("textarea", {
+    name: "teams",
+    rows: snap.state.teams.length === 0 ? 10 : 3,
+    autocomplete: "off",
+  });
+  const error = h("p", { class: "field-error", role: "alert", hidden: true });
+  const form = h(
+    "form",
+    { class: "form add-teams" },
+    field(t.teams.add, area, h("small", { class: "hint", text: t.teams.addHint })),
+    error,
+    h(
+      "div",
+      { class: "form-actions" },
+      h("button", { type: "submit", class: "button", text: t.teams.addButton }),
+    ),
+  );
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const added = addTeams(snap.state.teams, area.value);
+    error.hidden = added.ok;
+    if (!added.ok) {
+      error.textContent = fmt(t.teams.duplicates, { names: added.duplicates.join(", ") });
+      return;
+    }
+    if (added.teams.length === snap.state.teams.length) return;
+    const saved = await queueTeamWrite(() =>
+      send({ type: "setTeams", teams: added.teams }, { quiet: true }),
+    );
+    if (saved) render();
+  });
+  return form;
 }
 
 function renderTeams() {
-  const lines = snap.state.teams.map((x) => (x.shortName ? `${x.name} | ${x.shortName}` : x.name));
-  const area = h("textarea", { name: "teams", rows: 14, class: "mono", text: lines.join("\n") });
-  area.value = lines.join("\n");
-  const counter = h("p", {
-    class: "hint",
-    text: fmt(t.teams.count, { n: snap.state.teams.length }),
-  });
-  area.addEventListener("input", () => {
-    counter.textContent = fmt(t.teams.count, {
-      n: area.value.split("\n").filter((l) => l.trim()).length,
-    });
-  });
-  const teamIds = new Set(snap.state.teams.map((x) => x.id));
-  const form = h(
-    "form",
+  const teams = snap.state.teams;
+  const inGroups = teamsInGroups();
+  const teamIds = new Set(teams.map((x) => x.id));
+  return h(
+    "div",
     { class: "form" },
     h("h2", { text: t.steps.teams }),
-    field(t.teams.paste, area, h("small", { class: "hint", text: t.teams.pasteHint })),
-    counter,
+    teams.length === 0
+      ? h("p", { class: "muted", text: t.teams.empty })
+      : [
+          h("p", { class: "hint", text: t.teams.editHint }),
+          h("p", { class: "hint", text: fmt(t.teams.count, { n: teams.length }) }),
+          h(
+            "ol",
+            { class: "team-list", "aria-label": t.steps.teams },
+            teams.map((team) => teamRow(team, inGroups.has(team.id))),
+          ),
+          inGroups.size > 0 ? h("p", { class: "hint", text: t.teams.inGroup }) : null,
+        ],
     issueList(
       issuesFor(
         (i) => teamIds.has(i.subject) || i.code === "unknownTeam" || i.code === "teamInTwoGroups",
       ),
     ),
-    h("p", { class: "hint", text: t.teams.locked }),
-    h(
-      "div",
-      { class: "form-actions" },
-      h("button", { type: "submit", class: "button", text: t.teams.save }),
-    ),
+    addTeamsForm(),
   );
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const byName = new Map(snap.state.teams.map((x) => [x.name, x.id]));
-    const taken = new Set();
-    const teams = area.value
-      .split("\n")
-      .map((l) => l.trim())
-      .filter(Boolean)
-      .map((line) => {
-        const [rawName, rawShort] = line.split("|").map((x) => x.trim());
-        const name = rawName.slice(0, 80);
-        const known = byName.get(name);
-        const id = known && !taken.has(known) ? (taken.add(known), known) : teamId(name, taken);
-        return rawShort ? { id, name, shortName: rawShort.slice(0, 12) } : { id, name };
-      });
-    if (await send({ type: "setTeams", teams })) render();
-  });
-  return form;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1663,6 +1847,7 @@ connectLive({
     const changed = next.version !== snap.version;
     snap = next;
     renderStatus();
+    if (changed && step === "teams") syncTeamRows();
     // Do not redraw a form the organiser is typing in; the next save uses the new version.
     if (
       changed &&

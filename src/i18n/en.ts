@@ -6,6 +6,9 @@
  * to the browser as JSON. Values go into `{name}` slots; `{name:ord}` writes the number as an
  * ordinal ("1st" in English, "1." in German). See `format` in `./index.ts`.
  */
+import type { IssueCode } from "../core/issues";
+import type { ErrorCode } from "../errors";
+
 const ordinal = (n: number): string => {
   const tens = n % 100;
   if (tens >= 11 && tens <= 13) return `${n}th`;
@@ -52,7 +55,7 @@ export const en = {
       sample: "Example",
       backHome: "To the start page",
       noScript: "This page needs JavaScript.",
-      errorGeneric: "That did not work: {message}",
+      errorGeneric: "That did not work. Reload the page and try again.",
       field: "Field {n}",
       matchNumber: "Match {n}",
       groupStage: "Group stage",
@@ -157,11 +160,23 @@ export const en = {
       override: "set by hand",
     },
     teams: {
-      paste: "Teams, one per line",
-      pasteHint: "Optional short name after a bar: FC Example | FCE",
-      save: "Save teams",
       count: "{n} teams",
-      locked: "Teams in a group cannot be removed while the group has a plan.",
+      empty: "No teams yet.",
+      editHint: "Tap a name to change it. Matches and results stay.",
+      name: "Name of {team}",
+      shortName: "Short name of {team}",
+      shortPlaceholder: "Short name",
+      remove: "Remove {team}",
+      inGroup: "A team in a group can be renamed. To remove it, take it out of its group first.",
+      add: "Add teams",
+      addHint: "One team per line. You can paste a list.",
+      addButton: "Add",
+      nameRequired: "A team needs a name.",
+      duplicate: "This name exists already.",
+      duplicates: "These names exist already: {names}",
+      renamed: "Team renamed: {from} → {to}.",
+      undo: "Undo",
+      undone: "Rename undone.",
     },
     groups: {
       stage: "Group stage",
@@ -282,10 +297,45 @@ export const en = {
       warning: "Warning",
       none: "No problems found.",
     },
+    issueTexts: {
+      duplicateId: "Two entries have the same identifier. Reload the page and save again.",
+      duplicateMatchNumber: "Two matches have the same number. Create the schedule again.",
+      emptyTiebreakOrder: "The tiebreak order is empty. Choose at least one criterion.",
+      duplicateCriterion: "A criterion is twice in the tiebreak order. Remove one.",
+      unknownStage: "A stage is missing. Save the stage again.",
+      unknownGroup: "A group is missing. Assign the teams to the groups again.",
+      unknownMatch:
+        "A match points to a match that no longer exists. Create the final round again.",
+      unknownTeam:
+        "The schedule names a team that is not in the team list. Teams with matches can be renamed, not removed.",
+      unknownRef: "A placeholder in the schedule points nowhere. Create the final round again.",
+      invalidTime: "A kick-off time is not valid. Check the date and start time in the settings.",
+      extraMatch: "A match does not fit the groups. Create the schedule again.",
+      missingMatch: "A group has no matches yet. Create the schedule.",
+      overlappingSources: "A team could appear twice in one match. Choose another final round.",
+      undecidedKnockout: "A knockout match needs a winner. Enter the penalties.",
+      groupStageMismatch: "A group belongs to another stage. Assign the teams again.",
+      duplicateEntrant: "A team is twice in the same group. Remove it once.",
+      teamInTwoGroups: "A team is in two groups. Keep it in one.",
+      rankOutOfRange: "A place is outside the group. Choose a place that exists.",
+      selfMatch: "A team plays against itself. Create the schedule again.",
+      matchTeamNotInGroup:
+        "A match names a team that is not in its group. Create the schedule again.",
+      finalWithoutScore: "A finished match has no score. Enter the result.",
+      fieldOutOfRange:
+        "A match is on a field that does not exist. Add fields or create the schedule again.",
+      duplicatePlace: "A final place is given twice. Check the placement matches.",
+      cycle: "Matches depend on each other in a circle. Create the final round again.",
+      overrideRejected: "A place set by hand no longer fits. Set it again or remove it.",
+      invalidShootout: "A shoot-out result does not fit the teams that are level. Enter it again.",
+      scheduleConflict: "Two matches overlap on a field or for a team. Move one of them.",
+      storedStateInvalid:
+        "The saved tournament does not load completely. Save the affected step again.",
+    } satisfies Record<IssueCode, string>,
     errors: {
       versionConflict:
         "Someone changed the tournament in the meantime. The view is up to date now.",
-      invalidState: "The change would make the tournament inconsistent.",
+      invalidState: "Not saved: the change does not fit the schedule.",
       needsPenalties: "The match is level. Enter the penalties first.",
       matchNotLive: "The match is not running.",
       matchFinal: "The match is already over.",
@@ -314,8 +364,11 @@ export const en = {
       loginFailed: "The passkey did not verify.",
       inviteInvalid: "The invite is used, expired or unknown.",
       signedOut: "Please sign in again.",
-      network: "No connection.",
-      badRequest: "The input is not valid.",
+      network: "No connection. Check the network and try again.",
+      timeout: "The server did not answer in time. Try again in a moment.",
+      unknownTeam: "This team is no longer in the list. Reload the page.",
+      duplicateTeamName: "This name exists already.",
+      badRequest: "The input is not valid. Check the fields and try again.",
       unknownMatch: "This match is no longer in the schedule.",
       matchNotStarted: "The match has not started.",
       wrongStageKind: "This stage does not fit this change.",
@@ -333,8 +386,8 @@ export const en = {
       jsonOnly: "The input has the wrong format.",
       expectedWebSocket: "The live connection could not start.",
       config: "The server is not fully set up.",
-      internal: "Something went wrong on the server.",
-    },
+      internal: "Something went wrong on the server. Reload the page and try again.",
+    } satisfies Record<ErrorCode, string>,
     plan: {
       schedule: "Schedule",
       table: "Table",

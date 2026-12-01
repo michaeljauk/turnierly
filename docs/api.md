@@ -7,7 +7,8 @@ absent.
 ## Conventions
 
 - **Errors** have the shape `{ "ok": false, "code": "<code>", "message": "<text>" }`. `code` is
-  stable, `message` is for people and may change.
+  stable, `message` is developer text and may change. The pages never show `message`: they show
+  the catalog text of `code` (`src/errors.ts`, `src/i18n`).
 - **Writes** (`POST`) need `Content-Type: application/json` and must come from this site
   (`Sec-Fetch-Site: same-origin`, or an `Origin` header of this deployment). Other requests get
   `403 crossSite` or `415 jsonOnly`.
@@ -212,9 +213,11 @@ new version). Organiser commands carry `expectedVersion`, the version the organi
 tournament changed since, the answer is `409 versionConflict` with the current `version`. An
 `expectedVersion` above the current version is a conflict as well. For `setScore` and
 `setPenalties` the check is per match: they are refused only if an entry after `expectedVersion`
-changed that match, so an entry on another field is no conflict. An organiser command that can
-change who plays (every command in the table below except `reorderMatches`, `updateDetails`,
-`setVisibility`, `rotateHelperLink` and `revokeHelperLink`) counts as a change to every match.
+changed that match, so an entry on another field is no conflict. For `renameTeam` the check is per
+team: it is refused only if the team was renamed or the team list was replaced since. An organiser
+command that can change who plays (every command in the table below except `renameTeam`,
+`reorderMatches`, `updateDetails`, `setVisibility`, `rotateHelperLink` and `revokeHelperLink`)
+counts as a change to every match.
 Entries that the sender names in `after` (see "Client ids") do not count. A change that
 `validateTournament` reports as an error is refused with `422 invalidState` and `issues`.
 
@@ -222,6 +225,7 @@ Entries that the sender names in `after` (see "Client ids") do not count. A chan
 | ----------------------- | ------------------------------------------------------------------------------------------ |
 | `updateSettings`        | `settings` (points, tiebreakOrder, timezone, startAt)                                      |
 | `setTeams`              | `teams`                                                                                    |
+| `renameTeam`            | `teamId`, `name`, `shortName` (null removes); the id stays, `422 duplicateTeamName`        |
 | `setStages`             | `stages`                                                                                   |
 | `setGroups`             | `stageId`, `groups`; drops the stage's plan while nothing started                          |
 | `setFollowUpGroups`     | `stageId`, `sourceStageId`, `ranks`, `names`, `placesFrom?`: groups fed by group ranks     |

@@ -1,6 +1,7 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { SessionUser } from "./auth/session";
+import type { ErrorCode } from "./errors";
 import type { RoomResponse } from "./tournament-room";
 
 export interface AppEnv {
@@ -15,7 +16,7 @@ const JSON_TYPE = "application/json; charset=utf-8";
 export const jsonError = (
   c: Context<AppEnv>,
   status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 500,
-  code: string,
+  code: ErrorCode,
   message: string,
 ): Response => c.json({ ok: false, code, message }, status);
 
