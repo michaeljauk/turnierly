@@ -262,8 +262,14 @@ export function scheduleTable(snapshot, filter = {}, options = {}) {
               text: options.fieldShort ? fmt(t.plan.fieldShort, { n: m.field }) : m.field,
             }),
             h("td", { text: matchContext(snapshot, m) }),
-            h("td", { text: participantName(snapshot, m.home, options.short) }),
-            h("td", { text: participantName(snapshot, m.away, options.short) }),
+            h("td", {
+              text: participantName(snapshot, m.home, options.short),
+              title: options.short ? participantName(snapshot, m.home) : undefined,
+            }),
+            h("td", {
+              text: participantName(snapshot, m.away, options.short),
+              title: options.short ? participantName(snapshot, m.away) : undefined,
+            }),
             h(
               "td",
               { class: "num score-cell" },

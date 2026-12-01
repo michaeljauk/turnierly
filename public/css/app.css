@@ -1536,18 +1536,26 @@ body:has(> main.page.narrow) > .page-footer {
 }
 
 /* On a 2560 or 4K screen the whole sign-in composition grows with the screen. The height is
-   divided by the zoom, so the footer stays at the bottom. */
-@media (width >= 2300px) {
-  body:has(> main.page.narrow.auth) {
-    --zoom: 1.33;
-    zoom: var(--zoom);
-    min-height: calc(100svh / var(--zoom));
-  }
-}
+   divided by the zoom, so the footer stays at the bottom, and the width cap keeps the page
+   gutter on both sides. A browser without `zoom` keeps the unzoomed layout. */
+@supports (zoom: 1) {
+  @media (width >= 2300px) {
+    body:has(> main.page.narrow.auth) {
+      --zoom: 1.33;
+      zoom: var(--zoom);
+      min-height: calc(100svh / var(--zoom));
+    }
 
-@media (width >= 3200px) {
-  body:has(> main.page.narrow.auth) {
-    --zoom: 2;
+    body:has(> main.page.narrow.auth) > main.auth,
+    body:has(> main.page.narrow.auth) > .page-footer {
+      max-width: min(var(--page-width), calc((100vw - 2 * var(--gutter)) / var(--zoom)));
+    }
+  }
+
+  @media (width >= 3200px) {
+    body:has(> main.page.narrow.auth) {
+      --zoom: 2;
+    }
   }
 }
 

@@ -97,8 +97,13 @@ body.tv .page-footer {
 }
 
 /* Labels are in rem elsewhere; here they follow the screen. */
+.tv {
+  /* Header labels are smaller than the cells. Column widths in em on a th need this factor. */
+  --label-scale: 0.62;
+}
+
 .tv thead th {
-  font-size: 0.62em;
+  font-size: calc(1em * var(--label-scale));
 }
 
 .tv .badge,
@@ -220,27 +225,61 @@ body.tv .page-footer {
   padding: 0.3em 0.5em;
 }
 
-.tv-full .schedule {
-  /* The rows share the card height (--tv-row, set by tv.js). The type grows a little when there
-     are few rows. The width cap keeps the columns inside the card on wide-and-short screens. */
-  font-size: min(clamp(2.34vh, calc(22vh / (var(--tv-rows, 18) + 1)), 2.5vh), 1.3vw);
-}
-
-.tv-full .schedule tr {
-  height: var(--tv-row, auto);
-}
-
 .tv-full .schedule td,
 .tv-full .schedule th {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   vertical-align: middle;
 }
 
-/* Long names end in an ellipsis instead of pushing the score column out of the card. */
-.tv-full .schedule td:nth-child(n + 4):nth-child(-n + 6) {
-  max-width: 11em;
+/* Landscape: the plan is height-bound. The rows share the card height (--tv-row, set by tv.js) and
+   the type grows a little when there are few rows. The width cap keeps the columns inside the card
+   on wide-and-short screens. The columns have fixed widths: Gruppe, Heim and Gast take what is
+   left, a long name ends in an ellipsis (its cell has a title), and the result column always fits. */
+@media (aspect-ratio >= 1) {
+  .tv-full .schedule {
+    table-layout: fixed;
+    width: 100%;
+    font-size: min(clamp(2.34vh, calc(22vh / (var(--tv-rows, 18) + 1)), 2.5vh), 1.3vw);
+  }
+
+  .tv-full .schedule tr {
+    height: var(--tv-row, auto);
+  }
+
+  .tv-full .schedule td,
+  .tv-full .schedule th {
+    box-sizing: border-box;
+    padding: 0.3em 0.35em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tv-full .schedule th:nth-child(1) {
+    width: calc(2.2em / var(--label-scale));
+  }
+
+  .tv-full .schedule th:nth-child(2) {
+    width: calc(3.7em / var(--label-scale));
+  }
+
+  .tv-full .schedule th:nth-child(3) {
+    width: calc(2em / var(--label-scale));
+  }
+
+  .tv-full .schedule th:nth-child(4) {
+    width: 22%;
+  }
+
+  .tv-full .schedule th:nth-child(7) {
+    width: calc(5.6em / var(--label-scale));
+  }
+}
+
+/* Portrait: the page scrolls and shows every match at the size of the plain view. */
+@media (aspect-ratio < 1) {
+  .tv-full .schedule {
+    font-size: 1.2em;
+  }
 }
 
 .tv-full .tv-body {

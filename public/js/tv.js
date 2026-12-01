@@ -4,29 +4,27 @@
 
 import { dateText, fill, h, readData, showConnection, slot, t } from "./core.js";
 import { connectLive } from "./live.js";
+import { fullLayout } from "./tv-layout.js";
 import { groupTables, matchList, pick, renderHeader, scheduleTable } from "./views.js";
 
 let snapshot = readData("turnierwand-snapshot");
 const slug = location.pathname.split("/")[2];
 const full = document.body.classList.contains("tv-full");
-/** Smallest row height of the full view, the header row included, as a share of the screen height. */
-const MIN_ROW = 0.049;
-/** Largest row height, so that a short plan does not become a few giant rows. */
-const MAX_ROW = 0.12;
+const portrait = window.matchMedia("(aspect-ratio < 1)");
+/** How long a resize must rest before the full view lays out again. */
+const RESIZE_DELAY_MS = 150;
 
-/**
- * The room for the schedule in the full view: how many rows fit per column at the smallest row
- * height, and the row height that lets `rows` rows (header included) fill the card. Read once per
- * render.
- */
-function fullLayout(matchCount) {
-  const screen = window.innerHeight;
+/** Reads the card once and asks the row maths how the plan fits. */
+function measureFull(matchCount) {
   const card = document.querySelector(".tv-plan");
   const style = getComputedStyle(card);
   const room = card.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-  const perColumn = Math.max(1, Math.floor(room / (MIN_ROW * screen)) - 1);
-  const rows = Math.max(1, Math.min(perColumn, Math.ceil(matchCount / 2)));
-  return { perColumn, rows, rowHeight: Math.min(MAX_ROW * screen, room / (rows + 1)) };
+  return fullLayout({
+    room,
+    screen: window.innerHeight,
+    matchCount,
+    portrait: portrait.matches,
+  });
 }
 
 function render() {
@@ -36,8 +34,11 @@ function render() {
     // Two columns of the plan, starting a few matches before the first open one.
     const open = snapshot.matches.findIndex((m) => m.status !== "final");
     const from = Math.max(0, (open < 0 ? snapshot.matches.length : open) - 4);
-    const { perColumn, rows, rowHeight } = fullLayout(snapshot.matches.length - from);
-    const shown = snapshot.matches.slice(from, from + perColumn * 2);
+    const { perColumn, rows, rowHeight } = measureFull(snapshot.matches.length - from);
+    const shown =
+      perColumn === "all"
+        ? snapshot.matches.slice(from)
+        : snapshot.matches.slice(from, from + perColumn * 2);
     const half = Math.ceil(shown.length / 2);
     const columns = h(
       "div",
@@ -47,8 +48,10 @@ function render() {
         ? scheduleTable({ ...snapshot, matches: shown.slice(half) }, {}, { short: true })
         : null,
     );
-    columns.style.setProperty("--tv-rows", String(rows));
-    columns.style.setProperty("--tv-row", `${Math.floor(rowHeight)}px`);
+    if (rowHeight !== null) {
+      columns.style.setProperty("--tv-rows", String(rows));
+      columns.style.setProperty("--tv-row", `${Math.floor(rowHeight)}px`);
+    }
     fill(slot("schedule"), columns);
     return;
   }
@@ -94,6 +97,14 @@ document.addEventListener("visibilitychange", () => {
 
 render();
 void keepAwake();
+if (full) {
+  // A TV browser that goes fullscreen after the load changes the card height: lay out again.
+  let resizeTimer = 0;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(render, RESIZE_DELAY_MS);
+  });
+}
 connectLive({
   wsPath: `/api/v1/tournaments/${slug}/ws`,
   pollPath: `/api/v1/tournaments/${slug}`,
