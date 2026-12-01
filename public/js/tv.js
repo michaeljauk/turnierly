@@ -4,16 +4,7 @@
 
 import { dateText, fill, h, readData, showConnection, slot, t } from "./core.js";
 import { connectLive } from "./live.js";
-import {
-  afterFonts,
-  debounce,
-  fullLayout,
-  layoutGate,
-  layoutKey,
-  settleFull,
-  tableUse,
-  usesOneField,
-} from "./tv-layout.js";
+import { columnMatches, columnOptions, layoutFull, layoutGate, listenFull } from "./tv-layout.js";
 import { groupTables, matchList, pick, renderHeader, scheduleTable } from "./views.js";
 
 let snapshot = readData("turnierwand-snapshot");
@@ -23,114 +14,63 @@ const portrait = window.matchMedia("(aspect-ratio < 1)");
 /** How long a resize must rest before the full view lays out again. */
 const RESIZE_DELAY_MS = 150;
 
-/** The card of the full view and its inner height in pixels. */
-function cardBox() {
+/** What the page reads of the card of the full view. */
+function readCard() {
   const card = document.querySelector(".tv-plan");
   const style = getComputedStyle(card);
   return {
-    card,
-    padTop: parseFloat(style.paddingTop),
-    padBottom: parseFloat(style.paddingBottom),
+    clientWidth: card.clientWidth,
+    clientHeight: card.clientHeight,
+    rect: card.getBoundingClientRect(),
+    paddingTop: style.paddingTop,
+    paddingBottom: style.paddingBottom,
   };
 }
 
-/** Reads the card and asks the row maths how the plan fits. */
-function measureFull(limit, matchCount) {
-  const { card, padTop, padBottom } = cardBox();
-  return fullLayout({
-    room: card.clientHeight - padTop - padBottom,
-    screen: window.innerHeight,
-    matchCount,
-    portrait: portrait.matches,
-    limit,
-  });
+/** The rects of the drawn tables and rows of the full view. */
+function readRows() {
+  const columns = document.querySelector(".tv-columns");
+  const rects = (selector) =>
+    [...columns.querySelectorAll(selector)].map((node) => node.getBoundingClientRect());
+  return {
+    tables: rects("table"),
+    header: rects("thead tr"),
+    body: rects("tbody tr"),
+  };
 }
 
-/** What the drawn tables use of the card. */
-function measureUse(columns) {
-  const { card, padTop, padBottom } = cardBox();
-  return tableUse(
-    [...columns.querySelectorAll("table")].map((table) => table.getBoundingClientRect()),
-    card.getBoundingClientRect(),
-    { top: padTop, bottom: padBottom },
-    {
-      header: [...columns.querySelectorAll("thead tr")].map((row) => row.getBoundingClientRect()),
-      body: [...columns.querySelectorAll("tbody tr")].map((row) => row.getBoundingClientRect()),
-    },
-  );
-}
-
-/** The two schedule columns for `perColumn` rows each ("all": the whole plan). */
-function buildColumns(from, layout) {
+/** Replaces the schedule with the two columns that start at match `from`. */
+function drawColumns(from, layout) {
   const { perColumn, rows, rowHeight } = layout;
-  const shown =
-    perColumn === "all"
-      ? snapshot.matches.slice(from)
-      : snapshot.matches.slice(from, from + perColumn * 2);
-  const half = Math.ceil(shown.length / 2);
-  const options = {
-    short: true,
-    hideField: usesOneField(snapshot.matches),
-    penaltyBelow: true,
-  };
+  const { left, right } = columnMatches(snapshot.matches, from, perColumn);
+  const options = columnOptions(snapshot.matches);
   const columns = h(
     "div",
     { class: "tv-columns" },
-    scheduleTable({ ...snapshot, matches: shown.slice(0, half) }, {}, options),
-    shown.length > half
-      ? scheduleTable({ ...snapshot, matches: shown.slice(half) }, {}, options)
-      : null,
+    scheduleTable({ ...snapshot, matches: left }, {}, options),
+    right.length > 0 ? scheduleTable({ ...snapshot, matches: right }, {}, options) : null,
   );
   if (rowHeight !== null) {
     columns.style.setProperty("--tv-rows", String(rows));
     columns.style.setProperty("--tv-row", `${Math.floor(rowHeight)}px`);
   }
-  return columns;
-}
-
-/** The layout key of the plan as drawn: the snapshot version, the card size and the field mode. */
-function currentKey() {
-  const { card } = cardBox();
-  return layoutKey({
-    version: snapshot.version,
-    width: card.clientWidth,
-    height: card.clientHeight,
-    matchCount: snapshot.matches.length,
-    oneField: usesOneField(snapshot.matches),
-    portrait: portrait.matches,
-  });
+  fill(slot("schedule"), columns);
 }
 
 const gate = layoutGate();
+const page = {
+  readCard,
+  readRows,
+  screen: () => window.innerHeight,
+  portrait: () => portrait.matches,
+  draw: drawColumns,
+};
 
-/**
- * The full plan: two columns, starting a few matches before the first open one. Names may take two
- * lines, so a row can be taller than planned: if the tables overflow the card, the rows that fit
- * are estimated from the measured height and the plan is drawn again. A snapshot that changes
- * nothing about the layout (same version, same card) draws nothing; `force` draws anyway.
- */
-function renderFull(force = false) {
-  if (!gate.needsDraw(currentKey(), force)) return;
-  const open = snapshot.matches.findIndex((m) => m.status !== "final");
-  let columns = null;
-  settleFull({
-    matchCount: snapshot.matches.length,
-    openIndex: open < 0 ? snapshot.matches.length : open,
-    measure: measureFull,
-    draw: (from, layout) => {
-      columns = buildColumns(from, layout);
-      fill(slot("schedule"), columns);
-    },
-    used: () => measureUse(columns),
-  });
-  gate.drawn(currentKey());
-}
-
-function render(force = false) {
+function render(force) {
   if (!snapshot) return;
   renderHeader(snapshot, dateText);
   if (full) {
-    renderFull(force === true);
+    layoutFull({ gate, snapshot, force, page });
     return;
   }
   const tables = slot("tables");
@@ -143,7 +83,9 @@ function render(force = false) {
   if (schedule) fill(schedule, scheduleTable(snapshot, {}, { short: true }));
   fill(
     slot("live"),
-    matchList(snapshot, pick(snapshot, snapshot.live), t.plan.noLive, { short: true }),
+    matchList(snapshot, pick(snapshot, snapshot.live), t.plan.noLive, {
+      short: true,
+    }),
   );
   fill(
     slot("next"),
@@ -176,10 +118,14 @@ document.addEventListener("visibilitychange", () => {
 render();
 void keepAwake();
 if (full) {
-  // A TV browser that goes fullscreen after the load changes the card height: lay out again.
-  window.addEventListener("resize", debounce(render, RESIZE_DELAY_MS));
-  // Fonts that arrive late change the row heights: lay out once more when they are in.
-  afterFonts(document.fonts, () => render(true));
+  // A TV browser that goes fullscreen after the load changes the card height, and fonts that
+  // arrive late change the row heights: lay out again.
+  listenFull({
+    target: window,
+    fonts: document.fonts,
+    render,
+    delay: RESIZE_DELAY_MS,
+  });
 }
 connectLive({
   wsPath: `/api/v1/tournaments/${slug}/ws`,
