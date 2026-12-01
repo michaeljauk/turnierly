@@ -1,11 +1,3 @@
-import type { Context } from "hono";
-import { raw } from "hono/html";
-import type { Child } from "hono/jsx";
-import { type AppEnv, contentSecurityPolicy } from "../http";
-import { format, isLocale, type Locale, messagesFor, type Messages, uiCatalogJson } from "../i18n";
-import { Lockup } from "./brand";
-import { parseHex, primaryOf } from "./theme";
-
 /**
  * The page layer. Pages are thin server-rendered shells: the Worker renders the frame and puts
  * the room's snapshot JSON into the page unparsed, and small browser modules in `public/js/`
@@ -14,19 +6,18 @@ import { parseHex, primaryOf } from "./theme";
  * Content Security Policy: `contentSecurityPolicy` in http.ts. Data blocks
  * (`type="application/json"`) are not executed, so they need no `unsafe-inline`.
  */
-export interface PageContext {
-  locale: Locale;
-  t: Messages["ui"];
-  /** Fills `{slot}`s in a page text. */
-  f: (template: string, values?: Record<string, string | number>) => string;
-  /** Club colour as six hex digits, or null for the brand colour (see theme.ts). */
-  primary: string | null;
-  /**
-   * The valid colour preview of this request (`primary=4169e1`), or "". Links inside the site
-   * carry it, so a preview survives navigation.
-   */
-  preview: string;
-}
+
+import type { Context } from "hono";
+import { raw } from "hono/html";
+import type { Child } from "hono/jsx";
+import { type AppEnv, contentSecurityPolicy } from "../http";
+import { format, isLocale, type Locale, messagesFor, uiCatalogJson } from "../i18n";
+import { Lockup } from "./brand";
+import type { PageContext } from "./context";
+import { HomeBoard } from "./home-board";
+import { parseHex, primaryOf } from "./theme";
+
+export type { PageContext } from "./context";
 
 /** Locale from `?lang=`, German by default. Club colour from theme.ts. */
 export function pageContext(c: Context<AppEnv>): PageContext {
@@ -136,7 +127,11 @@ export function Document(props: DocumentProps) {
 export function renderPage(
   c: Context<AppEnv>,
   page: Child,
-  options: { status?: 200 | 404; frameAncestors?: "'none'" | "*"; cache?: string } = {},
+  options: {
+    status?: 200 | 404;
+    frameAncestors?: "'none'" | "*";
+    cache?: string;
+  } = {},
 ): Response | Promise<Response> {
   c.header("Content-Security-Policy", contentSecurityPolicy(options.frameAncestors));
   c.header("Cache-Control", options.cache ?? "no-store");
@@ -154,12 +149,18 @@ export function notFound(c: Context<AppEnv>, ctx: PageContext): Response | Promi
   return renderPage(
     c,
     <Document ctx={ctx} title={ctx.t.common.notFoundTitle}>
-      <main id="main" class="page narrow">
-        <h1>{ctx.t.common.notFoundTitle}</h1>
-        <p>{ctx.t.common.notFoundText}</p>
-        <p>
-          <a href={ctx.locale === "de" ? "/" : "/?lang=en"}>{ctx.t.common.backHome}</a>
-        </p>
+      <main id="main" class="page narrow auth">
+        <div class="auth-panel">
+          <a class="brand" href={ctx.locale === "de" ? "/" : "/?lang=en"}>
+            <Lockup />
+          </a>
+          <h1>{ctx.t.common.notFoundTitle}</h1>
+          <p>{ctx.t.common.notFoundText}</p>
+          <p>
+            <a href={ctx.locale === "de" ? "/" : "/?lang=en"}>{ctx.t.common.backHome}</a>
+          </p>
+        </div>
+        <HomeBoard ctx={ctx} sample />
       </main>
     </Document>,
     { status: 404 },

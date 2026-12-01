@@ -53,10 +53,24 @@ body.tv .page-footer {
   font-size: 0.8em;
 }
 
+.tv .plan-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  font-size: 0.9em;
+  color: var(--ink);
+}
+
+.tv .plan-brand .brand-mark {
+  width: 1.6em;
+  height: 1.6em;
+}
+
 .tv-body {
   flex: 1;
   min-height: 0;
   display: grid;
+  align-items: start;
   gap: 1.4vw;
 }
 
@@ -83,8 +97,13 @@ body.tv .page-footer {
 }
 
 /* Labels are in rem elsewhere; here they follow the screen. */
+.tv {
+  /* Header labels are smaller than the cells. Column widths in em on a th need this factor. */
+  --label-scale: 0.62;
+}
+
 .tv thead th {
-  font-size: 0.62em;
+  font-size: calc(1em * var(--label-scale));
 }
 
 .tv .badge,
@@ -158,20 +177,24 @@ body.tv .page-footer {
   display: none;
 }
 
-/* The live match on the TV: the score is the largest thing on the screen, on the
-   scoreboard yellow. */
+/* The live match on the TV is the hall scoreboard (the .board component): the score is the
+   largest thing on the screen, yellow digits in a dark cell. */
 .tv-side [data-slot="live"] .match.live {
   display: grid;
   justify-items: center;
+  gap: 0.3em;
   text-align: center;
   padding: 0.7em 0.6em 0.8em;
-  background: var(--live);
-  border-color: var(--live);
+  background: var(--board);
+  border-color: var(--board);
+  border-radius: calc(var(--radius) * 1.5);
+  color: var(--board-text);
 }
 
 .tv-side [data-slot="live"] .match.live .match-meta {
   order: 2;
   justify-content: center;
+  color: var(--board-muted);
 }
 
 .tv-side [data-slot="live"] .match.live .match-teams {
@@ -183,18 +206,18 @@ body.tv .page-footer {
   line-height: 1.1;
 }
 
-.tv-side [data-slot="live"] .match.live .match-meta,
 .tv-side [data-slot="live"] .match.live .match-time {
-  color: var(--ink);
+  color: var(--board-text);
 }
 
 .tv-side [data-slot="live"] .match.live .score {
   font-size: 2.1em;
   line-height: 1;
   min-width: 0;
-  background: #ffffff;
+  color: var(--live);
+  background: var(--board-cell);
   border-radius: var(--radius);
-  padding: 0.05em 0.2em 0;
+  padding: 0.06em 0.22em 0;
 }
 
 .tv .schedule th,
@@ -202,13 +225,133 @@ body.tv .page-footer {
   padding: 0.3em 0.5em;
 }
 
-.tv-full .schedule {
-  font-size: 1.2em;
+.tv-full .schedule td,
+.tv-full .schedule th {
+  vertical-align: middle;
+}
+
+/* One field for the whole plan: the field column says nothing. */
+.tv-full .schedule.no-field th:nth-child(3),
+.tv-full .schedule.no-field td:nth-child(3) {
+  display: none;
+}
+
+/* Group and team names wrap to two lines and end in an ellipsis only after that. */
+.tv-full .schedule .clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.15;
+}
+
+/* A shoot-out result: the score on the first line, the penalties small on the second. */
+.tv-full .schedule .score-pen {
+  display: block;
+  font-size: 0.72em;
+  font-weight: normal;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+/* Landscape: the plan is height-bound. The rows share the card height (--tv-row, set by tv.js) and
+   the type grows a little when there are few rows. The width cap keeps the columns inside the card
+   on wide-and-short screens. The columns have fixed widths: Gruppe, Heim and Gast take what is
+   left, a long name ends in an ellipsis (its cell has a title), and the result column always fits. */
+@media (aspect-ratio >= 1) {
+  .tv-full .schedule {
+    table-layout: fixed;
+    width: 100%;
+    font-size: min(clamp(2.34vh, calc(22vh / (var(--tv-rows, 18) + 1)), 2.5vh), 1.3vw);
+  }
+
+  .tv-full .schedule tr {
+    height: var(--tv-row, auto);
+  }
+
+  .tv-full .schedule td,
+  .tv-full .schedule th {
+    box-sizing: border-box;
+    padding: 0.2em 0.3em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Each digit of the highest match number takes 0.575em, the cell padding 0.6em. */
+  .tv-full .schedule th:nth-child(1) {
+    width: calc((var(--nr-digits, 2) * 0.575em + 0.6em) / var(--label-scale));
+  }
+
+  .tv-full .schedule th:nth-child(2) {
+    width: calc(3.1em / var(--label-scale));
+  }
+
+  .tv-full .schedule th:nth-child(3) {
+    width: calc(1.35em / var(--label-scale));
+  }
+
+  .tv-full .schedule th:nth-child(4) {
+    width: calc(4.2em / var(--label-scale));
+  }
+
+  /* "Gruppe A" is 3.95em wide in the table type and the group column holds 3.6em beside the cell
+     padding, so every label is set smaller. A long label ("Finalrunde", "Spiel um Platz 3") needs
+     a smaller type still to stay whole; a wider column would take width from the team names. */
+  .tv-full .schedule td:nth-child(4) .clamp {
+    font-size: 0.85em;
+  }
+
+  .tv-full .schedule td:nth-child(4) .long-label {
+    font-size: 0.75em;
+  }
+
+  .tv-full .schedule th:nth-child(7) {
+    width: calc(5.9em / var(--label-scale));
+  }
+
+  /* The badge keeps its share of the result column on a small screen: its gap grows with the type,
+     not in pixels. */
+  .tv-full .schedule .live-badge {
+    margin-left: 0.5em;
+    padding: 0 0.5em;
+  }
+}
+
+/* Portrait: the page scrolls and shows every match at the size of the plain view. */
+@media (aspect-ratio < 1) {
+  .tv-full .schedule {
+    font-size: 1.2em;
+  }
+}
+
+.tv-full .tv-body {
+  align-items: stretch;
 }
 
 .tv-full .schedule td:last-child {
   font-family: var(--font-num);
   font-weight: var(--num-weight);
+}
+
+/* Open matches before the shown part of the plan: one calm line above the columns. */
+.tv-open-hint {
+  margin: 0 0 0.5em;
+  color: var(--ink-2);
+  font-size: min(2.2vh, 1.2vw);
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (aspect-ratio < 1) {
+  .tv-open-hint {
+    font-size: 1em;
+  }
 }
 
 .tv-columns {

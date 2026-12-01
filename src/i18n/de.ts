@@ -36,6 +36,7 @@ export const de: Messages = {
       updatedAt: "Aktualisiert {time}",
       notFoundTitle: "Nicht gefunden",
       notFoundText: "Diese Seite gibt es nicht oder sie ist nicht öffentlich.",
+      sample: "Beispiel",
       backHome: "Zur Startseite",
       noScript: "Diese Seite braucht JavaScript.",
       errorGeneric: "Das hat nicht geklappt: {message}",
@@ -370,6 +371,9 @@ export const de: Messages = {
       kickoff: "{time}",
       printTitle: "Spielplan",
       fieldShort: "F{n}",
+      openEarlier: "Noch offen: Spiel {numbers}",
+      openEarlierMany: "Noch offen: Spiele {numbers}",
+      openEarlierLive: "läuft",
     },
     helper: {
       title: "Tore eintragen",

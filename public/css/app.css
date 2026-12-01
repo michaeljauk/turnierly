@@ -1,12 +1,21 @@
 /*
  * turnierwand: light mode only. Tokens on :root, no dark variants.
  *
- * The brand is the hall scoreboard ("Anzeigetafel"): condensed sport type, signal yellow for
- * whatever is live, ink on a white page, dense tables. `/theme.css` (see src/pages/theme.ts) sets
- * the club colour (--primary and its derived tokens) on top. Components read tokens only.
+ * The brand is the hall scoreboard ("Anzeigetafel"): condensed sport type, ink, and signal yellow
+ * on a light page. `/theme.css` (see src/pages/theme.ts) sets the club colour (--primary and its
+ * derived tokens) on top. Components read tokens only.
  *
- * The page ground is white or near white: sections are set apart by space, type and thin full
- * borders, not by grey fills.
+ * Accent system. Every colour has one job:
+ * - Ink (--ink) is text, the scoreboard body (--board) and, without a club colour, the colour of
+ *   actions: buttons, links, the current step.
+ * - Signal yellow (--live) means live or score. It is never the fill of a button or a link.
+ * - The club colour (--primary, from THEME_PRIMARY) replaces ink as the action colour only.
+ * - Red (--danger) means an error or a lost connection. It is never an action colour.
+ * The scoreboard (.board, and the live match on plan, TV and helper) is a fixed dark component
+ * on the light page, not a dark mode.
+ *
+ * Surfaces: a near-white page ground (--paper), white surfaces on it, each framed by one full
+ * border. Spacing follows --s1 to --s8, type follows --t-xs to --t-2xl.
  */
 
 /* Fonts: self-hosted Barlow and Barlow Condensed, SIL Open Font License (see /fonts/OFL-*.txt).
@@ -95,28 +104,41 @@
   --surface-2: #f6f7f9;
   --ink: #121a2c;
   --ink-2: #4a5468;
-  --line: #d3d8e0;
-  --line-strong: #a1a9b7;
+  --line: #dde1e8;
+  --line-strong: #838d9e;
 
-  /* Club colour. theme.css replaces these from THEME_PRIMARY (see src/pages/theme.ts). */
-  --primary: #c8322a;
+  /* Action colour. Ink by default; theme.css replaces these from THEME_PRIMARY (theme.ts). */
+  --primary: #121a2c;
   --on-primary: #ffffff;
-  --primary-hover: #b02b24;
+  --primary-hover: #2c3650;
   --on-primary-hover: #ffffff;
-  --primary-strong: #b02b24;
-  --primary-soft: #fbeae9;
-  --primary-line: #eba9a5;
-  --primary-edge: #c8322a;
+  --primary-strong: #121a2c;
+  --primary-soft: #e8ebf1;
+  --primary-line: #b4bccb;
+  --primary-edge: #121a2c;
 
-  /* States. Live is the signal yellow of the hall scoreboard. */
+  /* Live and score: the signal yellow of the hall scoreboard. */
   --live: #ffc21a;
   --live-soft: #fff4cf;
   --live-line: #f0c64a;
   --on-live: #121a2c;
   --live-ink: #6e4b00;
+
+  /* The scoreboard component: ink body, darker digit cells, yellow digits, light labels. */
+  --board: #121a2c;
+  --board-cell: #070b16;
+  --board-line: #2a3349;
+  --board-text: #f4f6fa;
+  --board-muted: #a9b2c4;
+
+  /* States. */
   --warn: #8a5300;
   --warn-soft: #fff3dc;
   --ok: #1e7a4c;
+  --danger: #b42318;
+  --danger-ink: #8f1f19;
+  --danger-soft: #fdeceb;
+  --danger-line: #f0b4b0;
   --focus: #121a2c;
 
   /* Type: condensed sport face for titles and numbers, its text cut for reading. */
@@ -127,20 +149,36 @@
   --num-weight: 800;
   --fs: 16px;
   --lh: 1.45;
+  --t-xs: 0.8rem;
+  --t-s: 0.9rem;
+  --t-m: 1rem;
+  --t-l: 1.25rem;
+  --t-xl: 1.6rem;
+  --t-2xl: 2rem;
   --h1: clamp(2.3rem, 1.5rem + 3.2vw, 3.8rem);
-  --h2: 1.65rem;
+  --h2: var(--t-xl);
   --h3: 1.3rem;
   --label-size: 0.86rem;
 
+  /* Spacing scale. */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 48px;
+  --s8: 64px;
+
   /* Shape and density. */
-  --radius-s: 3px;
-  --radius: 6px;
-  --radius-l: 8px;
-  --pad: 16px;
-  --gap: 12px;
+  --radius-s: 4px;
+  --radius: 8px;
+  --radius-l: 12px;
+  --pad: var(--s4);
+  --gap: var(--s4);
   --row-y: 6px;
-  --page-width: 1240px;
-  --gutter: 16px;
+  --page-width: clamp(1240px, 82vw, 1640px);
+  --gutter: var(--s4);
   --score-xl: clamp(3.4rem, 2.4rem + 5vw, 5.6rem);
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
@@ -309,9 +347,22 @@ small.hint {
   stroke-linejoin: round;
 }
 
+/* Every page with a footer fills the screen: short content leaves the footer at the bottom. */
+body:has(> .page-footer) {
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+}
+
+body:has(> .page-footer) > main {
+  width: 100%;
+}
+
 .page-footer {
+  width: 100%;
   max-width: var(--page-width);
-  margin: 0 auto;
+  margin: auto auto 0;
   padding: 8px var(--gutter) 32px;
   font-size: 0.95rem;
   display: flex;
@@ -403,10 +454,14 @@ button:disabled,
   color: var(--line-strong);
 }
 
+/* Fields read at body size, also inside the small bold labels around them. */
 input,
 select,
 textarea {
-  font: inherit;
+  font-family: var(--font-text);
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: var(--lh);
   color: var(--ink);
   background: var(--surface);
   border: 1px solid var(--line-strong);
@@ -507,6 +562,13 @@ label.check {
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 12px;
+}
+
+/* In a row of fields and buttons the fields sit on the same line as the buttons. */
+.form .inline-form label,
+.inline-form label,
+.toolbar .field {
+  margin-bottom: 0;
 }
 
 .inline {
@@ -621,10 +683,9 @@ legend {
   border-radius: var(--radius-s);
   padding: 10px 14px;
   margin: 12px 0;
-  border: 1px solid var(--live-line);
-  background: #fdeceb;
-  color: #8f1f19;
-  border-color: #f0b4b0;
+  border: 1px solid var(--danger-line);
+  background: var(--danger-soft);
+  color: var(--danger-ink);
 }
 
 .notice[data-kind="ok"] {
@@ -647,8 +708,8 @@ legend {
 }
 
 .issues li.error {
-  background: #fdecea;
-  color: #7a1a12;
+  background: var(--danger-soft);
+  color: var(--danger-ink);
 }
 
 .issues li.warning {
@@ -675,18 +736,18 @@ legend {
   height: 0.6em;
   border-radius: 50%;
   margin-right: 6px;
-  background: #a7b0aa;
+  background: var(--line-strong);
   vertical-align: 0.05em;
 }
 
 .connection[data-state="online"]::before {
-  background: #1f9a55;
+  background: var(--ok);
 }
 
 .connection[data-state="offline"]::before,
 .connection[data-state="linkRevoked"]::before,
 .connection[data-state="notPublic"]::before {
-  background: #d3263a;
+  background: var(--danger);
 }
 
 /* ---------------------------------------------------------------- tables */
@@ -764,6 +825,31 @@ tr.conflict > td {
 .row-buttons .button,
 .row-buttons .icon-button {
   margin: 2px;
+}
+
+/* Results table: as on the helper page, only the next match to start gets the solid button. */
+.data.results tr.scheduled .button:not(:disabled) {
+  background: var(--surface);
+  color: var(--primary-strong);
+  border-color: var(--line-strong);
+}
+
+.data.results tr.scheduled .button:not(:disabled):hover {
+  background: var(--primary-soft);
+  border-color: var(--primary-line);
+  color: var(--ink);
+}
+
+.data.results tr:not(.scheduled) + tr.scheduled .button:not(:disabled) {
+  background: var(--primary);
+  color: var(--on-primary);
+  border-color: var(--primary-edge);
+}
+
+.data.results tr:not(.scheduled) + tr.scheduled .button:not(:disabled):hover {
+  background: var(--primary-hover);
+  color: var(--on-primary-hover);
+  border-color: var(--primary-hover);
 }
 
 .visually-hidden-text,
@@ -910,7 +996,7 @@ thead th.visually-hidden-text {
   align-items: center;
   gap: 8px;
   padding: 6px 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-s);
   background: var(--surface);
   margin: 4px 0;
@@ -947,11 +1033,12 @@ tr.sortable {
   margin: 12px 0;
 }
 
+/* Group boards are trays on the white step card: a faint tint, white team chips on it. */
 .group-box {
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 12px;
-  background: var(--surface);
+  padding: var(--s3);
+  background: var(--surface-2);
   min-height: 120px;
 }
 
@@ -969,7 +1056,7 @@ tr.sortable {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   background: var(--surface);
   border-radius: var(--radius-s);
   padding: 6px 8px;
@@ -1029,95 +1116,446 @@ tr.sortable {
 
 /* ---------------------------------------------------------------- home and sign-in */
 
-.landing {
+/* The start page fills the screen: brand on top, the scoreboard and the claim in the middle,
+   the footer at the bottom. Sizes are in em of body.home, which grows with the screen, so a 4K
+   screen shows the same page as 1080p, only larger. */
+body.home {
+  min-height: 100vh;
+  min-height: 100svh;
   display: grid;
-  gap: 32px;
-  align-items: center;
-  padding-top: clamp(24px, 6vh, 96px);
+  grid-template-rows: auto 1fr auto;
+  font-size: clamp(16px, 0.84vw, 34px);
 }
 
-.landing .home-brand {
-  margin-bottom: 28px;
+.home-top,
+.home .landing,
+.home .page-footer {
+  width: 100%;
+  max-width: 88em;
+  margin: 0 auto;
+  padding-inline: clamp(16px, 3vw, 3em);
+}
+
+.home-top {
+  padding-top: clamp(16px, 3vh, 2.5em);
+}
+
+.home-top .brand {
+  margin: 0;
+  font-size: 1.1em;
+}
+
+.home-top .brand-mark {
+  width: 2.2em;
+  height: 2.2em;
+}
+
+.landing {
+  display: grid;
+  align-content: center;
+  gap: clamp(24px, 5vh, 3.5em);
+  padding-block: clamp(24px, 4vh, 3em);
+}
+
+.home-copy {
+  display: grid;
+  gap: 1.5em 4em;
+  align-items: end;
 }
 
 .landing h1 {
-  max-width: 16ch;
-  margin-bottom: 0.4em;
-}
-
-.landing .actions {
-  margin-top: 24px;
-}
-
-.home-sample {
-  margin: 0;
-  display: grid;
-  gap: 12px;
-  max-width: 520px;
-  width: 100%;
-  justify-self: center;
-}
-
-.sample-live,
-.sample-table {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-}
-
-.sample-live {
-  padding: 16px 18px;
-}
-
-.sample-label {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  margin: 0 0 8px;
-  color: var(--ink-2);
-  font-size: 0.9rem;
-}
-
-.sample-label .live-badge {
+  font-size: clamp(2.8rem, 1.2rem + 5vw, 4.6em);
+  line-height: 0.95;
+  max-width: 13ch;
   margin: 0;
 }
 
-.sample-score {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: 14px;
+.home-side .lead {
+  font-size: 1.2em;
+  margin: 0 0 1.2em;
+}
+
+.home .actions {
   margin: 0;
-  font-weight: 700;
-  font-size: 1.1rem;
+  gap: 0.75em;
 }
 
-.sample-score .team:first-child {
-  text-align: right;
+.home .button {
+  font-size: 1.15em;
+  min-height: max(44px, 2.75em);
+  padding: 0.4em 1.1em;
 }
 
-.sample-score .score {
-  font-family: var(--font-num);
-  font-weight: var(--num-weight);
-  font-size: 2.6rem;
-  line-height: 1;
+.home .page-footer {
+  font-size: 1em;
+  padding-block: 1.5em;
 }
 
-.sample-table {
-  border-collapse: separate;
-  border-spacing: 0;
-  overflow: hidden;
-  font-size: 0.95rem;
+.home .footer-brand {
+  font-size: 0.9em;
 }
 
-.sample-table tr:last-child > * {
-  border-bottom: 0;
+.home .footer-brand .brand-mark {
+  width: 1.4em;
+  height: 1.4em;
 }
 
 @media (width >= 900px) {
+  .home-copy {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  }
+}
+
+/* ---------------------------------------------------------------- scoreboard */
+
+/* The hall scoreboard: a fixed dark component on the light page. */
+.board {
+  margin: 0;
+  background: var(--board);
+  color: var(--board-text);
+  border-radius: 0.9em;
+  padding: clamp(16px, 2.2vw, 2em);
+  display: grid;
+  gap: clamp(16px, 2.6vh, 1.75em);
+  font-family: var(--font-display);
+}
+
+.board-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4em 1.2em;
+  color: var(--board-muted);
+  font-size: 1.1em;
+  font-weight: 600;
+}
+
+.board-top .live-badge {
+  margin: 0;
+  font-size: 0.9em;
+}
+
+.board-sample {
+  background: var(--board-cell);
+  color: var(--board-muted);
+  border-radius: var(--radius-s);
+  padding: 0.1em 0.6em;
+  font-size: 0.9em;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.board-clock {
+  margin-left: auto;
+  font-family: var(--font-num);
+  font-weight: var(--num-weight);
+  color: var(--live);
+  background: var(--board-cell);
+  border-radius: var(--radius-s);
+  padding: 0.05em 0.45em;
+  font-size: 1.25em;
+  letter-spacing: 0.04em;
+}
+
+.board-score {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-areas:
+    "home-name . away-name"
+    "home-cell colon away-cell";
+  align-items: center;
+  column-gap: clamp(12px, 2vw, 1.5em);
+  row-gap: 0.4em;
+  text-align: center;
+  width: min(100%, 56em);
+  justify-self: center;
+}
+
+.board-team {
+  font-weight: var(--display-weight);
+  font-size: clamp(1.25rem, 0.6rem + 2.2vw, 2.4em);
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+
+.board-team.home {
+  grid-area: home-name;
+}
+
+.board-team.away {
+  grid-area: away-name;
+}
+
+.board-cell {
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  min-width: 1.15ch;
+  overflow: hidden;
+  background: var(--board-cell);
+  color: var(--live);
+  border-radius: 0.5rem;
+  font-family: var(--font-num);
+  font-weight: var(--num-weight);
+  font-size: clamp(5.5rem, min(2rem + 10vw, 17vh), 11em);
+  line-height: 1;
+  padding: 0.06em 0.22em 0;
+}
+
+.board-cell.home {
+  grid-area: home-cell;
+}
+
+.board-cell.away {
+  grid-area: away-cell;
+}
+
+.board-cell > span {
+  grid-area: 1 / 1;
+}
+
+/* The colon of the board: two yellow lamps, as in the mark. */
+.board-colon {
+  grid-area: colon;
+  display: grid;
+  gap: 0.9em;
+  font-size: clamp(0.8rem, 0.3rem + 1vw, 1.4em);
+}
+
+.board-colon span {
+  width: 0.8em;
+  height: 0.8em;
+  border-radius: 50%;
+  background: var(--live);
+}
+
+/* The one motion of the page: the home side scores once, the cell flashes like a goal. */
+.board-goal .digit-old {
+  animation: digit-out 0.35s ease-in 1.4s both;
+}
+
+.board-goal .digit-new {
+  animation: digit-in 0.35s ease-out 1.4s both;
+}
+
+.board-goal {
+  animation: goal-flash 0.9s ease-out 1.75s both;
+}
+
+@keyframes digit-out {
+  to {
+    transform: translateY(-110%);
+  }
+}
+
+@keyframes digit-in {
+  from {
+    transform: translateY(110%);
+  }
+}
+
+@keyframes goal-flash {
+  0% {
+    background: var(--live);
+    color: var(--board-cell);
+  }
+  100% {
+    background: var(--board-cell);
+    color: var(--live);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-goal,
+  .board-goal .digit-new {
+    animation: none;
+  }
+
+  .board-goal .digit-old {
+    animation: none;
+    visibility: hidden;
+  }
+}
+
+.board-foot {
+  display: grid;
+  gap: 1em 2.5em;
+  background: var(--board-cell);
+  border-radius: 0.5em;
+  padding: 0.9em 1.2em;
+  font-size: 1.05em;
+}
+
+.board-label {
+  margin: 0 0 0.35em;
+  color: var(--board-muted);
+  font-weight: 600;
+}
+
+.board-table ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.2em 2em;
+}
+
+.board-table li {
+  display: grid;
+  grid-template-columns: 1.4em minmax(0, 1fr) auto;
+  gap: 0.5em;
+  font-weight: 600;
+}
+
+.board-rank {
+  color: var(--board-muted);
+  font-family: var(--font-num);
+}
+
+.board-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.board-pts {
+  font-family: var(--font-num);
+  font-weight: var(--num-weight);
+}
+
+.board-next p {
+  margin: 0;
+}
+
+.board-next-teams {
+  font-weight: var(--display-weight);
+  font-size: 1.2em;
+}
+
+.board-next-meta {
+  display: flex;
+  gap: 1em;
+  color: var(--board-muted);
+  font-weight: 600;
+}
+
+@media (width >= 900px) {
+  .board-foot {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  }
+}
+
+/* Phones: claim first, then a compact board, then the actions, all on the first screen. */
+@media (width <= 600px) {
   .landing {
-    grid-template-columns: 1.1fr 1fr;
-    gap: 64px;
+    align-content: start;
+    gap: var(--s5);
+  }
+
+  .home-copy {
+    display: contents;
+  }
+
+  .landing h1 {
+    order: 1;
+  }
+
+  .board {
+    order: 2;
+  }
+
+  .home-side {
+    order: 3;
+  }
+
+  .board-foot {
+    display: none;
+  }
+
+  .board-cell {
+    font-size: clamp(4.5rem, 1rem + 18vw, 7rem);
+  }
+
+  .home .actions .button {
+    flex: 1 1 100%;
+  }
+}
+
+/* Sign-in, setup, invite and the 404 page fill the screen: the footer sits at the bottom. */
+body:has(> main.page.narrow) {
+  min-height: 100vh;
+  min-height: 100svh;
+  display: grid;
+  grid-template-rows: 1fr auto;
+}
+
+body:has(> main.page.narrow) > main,
+body:has(> main.page.narrow) > .page-footer {
+  width: 100%;
+}
+
+@media (width > 600px) {
+  body:has(> main.page.narrow) > main {
+    align-self: center;
+  }
+}
+
+/* On wide screens the sign-in pages put the form beside the sample scoreboard. */
+@media (width >= 1100px) {
+  body:has(> main.page.narrow) > main.auth {
+    max-width: var(--page-width);
+    display: grid;
+    grid-template-columns: minmax(360px, 520px) minmax(0, 1fr);
+    align-items: center;
+    gap: clamp(48px, 6vw, 120px);
+  }
+
+  body:has(> main.page.narrow) > .page-footer {
+    max-width: var(--page-width);
+  }
+
+  .auth > .board {
+    padding: clamp(24px, 2vw, 40px);
+    gap: clamp(20px, 3vh, 36px);
+  }
+
+  .auth > .board .board-team {
+    font-size: clamp(1.2rem, 1.6vw, 2rem);
+  }
+
+  .auth > .board .board-cell {
+    font-size: clamp(5rem, 8vw, 10rem);
+  }
+}
+
+@media (width < 1100px) {
+  .auth > .board {
+    display: none;
+  }
+}
+
+/* On a 2560 or 4K screen the whole sign-in composition grows with the screen. The height is
+   divided by the zoom, so the footer stays at the bottom, and the width cap keeps the page
+   gutter on both sides. A browser without `zoom` keeps the unzoomed layout. */
+@supports (zoom: 1) {
+  @media (width >= 2300px) {
+    body:has(> main.page.narrow.auth) {
+      --zoom: 1.33;
+      zoom: var(--zoom);
+      min-height: calc(100svh / var(--zoom));
+    }
+
+    body:has(> main.page.narrow.auth) > main.auth,
+    body:has(> main.page.narrow.auth) > .page-footer {
+      max-width: min(var(--page-width), calc((100vw - 2 * var(--gutter)) / var(--zoom)));
+    }
+  }
+
+  @media (width >= 3200px) {
+    body:has(> main.page.narrow.auth) {
+      --zoom: 2;
+    }
   }
 }
 
@@ -1227,6 +1665,11 @@ tr.sortable {
   margin-bottom: 0.5em;
 }
 
+/* A block that only says "nothing yet" does not stretch to the height of its row. */
+.block:has(> div > .empty:only-child) {
+  align-self: start;
+}
+
 /* The live block is the hero of the plan. With nothing live it shrinks to one line. */
 .block-live:has(.empty) {
   padding-block: 12px;
@@ -1286,6 +1729,17 @@ tr.sortable {
     grid-template-areas:
       "live live"
       "next results"
+      "tables tables"
+      "schedule schedule";
+  }
+
+  /* Before the first places are decided the ranking is one line: it takes its own row. */
+  .plan-grid:has(.block-ranking .empty) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      "live live"
+      "next results"
+      "ranking ranking"
       "tables tables"
       "schedule schedule";
   }
@@ -1378,17 +1832,37 @@ tr.sortable {
   margin-top: 8px;
 }
 
-/* The live block: big names, the score as the one loud element of the page. */
+/* The live block is the hall scoreboard (the .board component): ink body, light names, yellow
+   digits in a dark cell. The score is the one loud element of the page. */
+.block-live .match.live {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: var(--s2);
+  padding: var(--s5) var(--s4);
+  text-align: center;
+  background: var(--board);
+  border: 1px solid var(--board);
+  border-radius: var(--radius-l);
+  color: var(--board-text);
+}
+
 .block-live .match.live .match-meta {
   justify-content: center;
   order: 2;
+  color: var(--board-muted);
+  font-size: var(--t-s);
+}
+
+.block-live .match.live .match-time {
+  color: var(--board-text);
 }
 
 .block-live .match.live .match-teams {
   order: 1;
   width: 100%;
-  max-width: 900px;
-  font-size: clamp(1.15rem, 0.9rem + 1.4vw, 1.9rem);
+  max-width: 1000px;
+  font-size: clamp(1.15rem, 0.9rem + 1.4vw, 2rem);
   font-family: var(--font-display);
   font-weight: var(--display-weight);
   gap: clamp(12px, 3vw, 40px);
@@ -1399,41 +1873,16 @@ tr.sortable {
   font-size: var(--score-xl);
   line-height: 1;
   min-width: 0;
-}
-
-/* The live block is the hall scoreboard: signal yellow, ink digits on a white field. */
-.block-live .match.live {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  justify-items: center;
-  gap: 6px;
-  padding: 18px 16px 20px;
-  text-align: center;
-  background: var(--live);
-  border-color: var(--live);
+  color: var(--live);
+  background: var(--board-cell);
   border-radius: var(--radius);
-  color: var(--ink);
-}
-
-.block-live .match.live .match-meta,
-.block-live .match.live .match-time {
-  color: var(--ink);
+  padding: 0.08em 0.24em 0.04em;
 }
 
 .block-live .match.live .live-badge {
   order: 0;
   margin: 0;
-  font-size: 0.85rem;
-  background: var(--ink);
-  color: var(--live);
-}
-
-.block-live .match.live .score {
-  background: #ffffff;
-  color: var(--ink);
-  border-radius: var(--radius);
-  padding: 0.06em 0.22em 0.02em;
-  box-shadow: inset 0 -0.06em 0 rgb(18 26 44 / 12%);
+  font-size: var(--t-s);
 }
 
 .match.live {
@@ -1620,9 +2069,8 @@ tr.sortable {
 }
 
 .helper-card.live {
-  border: 2px solid var(--live-line);
+  border: 2px solid var(--live);
   padding: 14px 14px 16px;
-  border-color: var(--live);
 }
 
 .helper-card.done {
@@ -1644,15 +2092,21 @@ tr.sortable {
   color: var(--ink);
 }
 
+/* The live score on the phone is a small hall scoreboard (the .board component). */
 .big-score {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 12px;
-  margin: 4px 0 14px;
-  font-weight: 700;
-  font-size: 1.05rem;
-  line-height: 1.2;
+  gap: var(--s3);
+  margin: var(--s1) 0 var(--s4);
+  padding: var(--s3);
+  background: var(--board);
+  color: var(--board-text);
+  border-radius: var(--radius);
+  font-family: var(--font-display);
+  font-weight: var(--display-weight);
+  font-size: 1.15rem;
+  line-height: 1.15;
 }
 
 .big-score span:first-child {
@@ -1665,8 +2119,9 @@ tr.sortable {
   font-variant-numeric: tabular-nums;
   line-height: 1;
   font-size: 4.4rem;
-  background: var(--live);
-  border-radius: var(--radius);
+  color: var(--live);
+  background: var(--board-cell);
+  border-radius: var(--radius-s);
   padding: 0.04em 0.18em 0;
 }
 
@@ -1742,7 +2197,7 @@ button.big:disabled {
 .helper-card:not(.live, .done) button.big.primary {
   background: var(--surface);
   color: var(--primary-strong);
-  border-color: var(--primary-line);
+  border-color: var(--primary-strong);
   min-height: 48px;
 }
 

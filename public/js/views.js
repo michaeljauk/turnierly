@@ -9,11 +9,13 @@ import {
   matchContext,
   participantName,
   scoreText,
+  penaltyText,
   t,
   teamName,
   timeOf,
 } from "./core.js";
 import { qrPath } from "./qr.js";
+import { scoreParts } from "./score.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -218,6 +220,41 @@ export function rankingTable(snapshot) {
   );
 }
 
+/** Text that wraps to two lines at most in the TV view; the cell title keeps the full text. */
+const clamped = (text, extraClass = "") =>
+  h("span", { class: extraClass ? `clamp ${extraClass}` : "clamp", text });
+
+/** Longest group or stage label ("Gruppe A") that keeps the full type in the TV group column. */
+const SHORT_LABEL_LENGTH = 8;
+
+/** The group or stage cell: a longer label ("Finalrunde") gets a class that shrinks its type. */
+function contextCell(snapshot, match) {
+  const label = matchContext(snapshot, match);
+  return h(
+    "td",
+    { title: label },
+    clamped(label, label.length > SHORT_LABEL_LENGTH ? "long-label" : ""),
+  );
+}
+
+function nameCell(snapshot, participant, options) {
+  const name = participantName(snapshot, participant, options.short);
+  return h(
+    "td",
+    { title: options.short ? participantName(snapshot, participant) : undefined },
+    clamped(name),
+  );
+}
+
+const liveBadge = (m) =>
+  m.status === "live" ? h("span", { class: "live-badge", text: t.plan.statusLive }) : null;
+
+/** " (4:3 n. N.)" after a shoot-out, else nothing. */
+const shootOut = (m) =>
+  m.score && m.penalties
+    ? [" ", h("span", { class: "score-pen", text: `(${scoreParts(m, penaltyText).penalty})` })]
+    : null;
+
 /** The whole schedule as a table, filtered. */
 export function scheduleTable(snapshot, filter = {}, options = {}) {
   const matches = pick(
@@ -226,12 +263,12 @@ export function scheduleTable(snapshot, filter = {}, options = {}) {
     filter,
   );
   if (matches.length === 0) return h("p", { class: "muted empty", text: t.plan.noMatches });
-  return h(
+  const wrap = h(
     "div",
     { class: "table-wrap" },
     h(
       "table",
-      { class: "schedule" },
+      { class: `schedule${options.hideField ? " no-field" : ""}` },
       h(
         "thead",
         {},
@@ -261,32 +298,34 @@ export function scheduleTable(snapshot, filter = {}, options = {}) {
             h("td", {
               text: options.fieldShort ? fmt(t.plan.fieldShort, { n: m.field }) : m.field,
             }),
-            h("td", { text: matchContext(snapshot, m) }),
-            h("td", { text: participantName(snapshot, m.home, options.short) }),
-            h("td", { text: participantName(snapshot, m.away, options.short) }),
+            contextCell(snapshot, m),
+            nameCell(snapshot, m.home, options),
+            nameCell(snapshot, m.away, options),
             h(
               "td",
               { class: "num score-cell" },
-              m.score
-                ? scoreText(m)
-                : options.boxes
-                  ? h(
-                      "span",
-                      { class: "score-boxes" },
-                      h("span", { class: "box" }),
-                      ":",
-                      h("span", { class: "box" }),
-                    )
-                  : "",
-              m.status === "live"
-                ? h("span", { class: "live-badge", text: t.plan.statusLive })
+              m.score ? scoreParts(m, penaltyText).main : null,
+              !m.score && options.boxes
+                ? h(
+                    "span",
+                    { class: "score-boxes" },
+                    h("span", { class: "box" }),
+                    ":",
+                    h("span", { class: "box" }),
+                  )
                 : null,
+              // The penalty text sits on its own line where `penaltyBelow` is set (TV full), so
+              // the badge comes first there; elsewhere the badge ends the line.
+              options.penaltyBelow ? [liveBadge(m), shootOut(m)] : [shootOut(m), liveBadge(m)],
             ),
           ),
         ),
       ),
     ),
   );
+  // The widest match number sets the width of the number column (TV full view).
+  if (options.numberDigits) wrap.style.setProperty("--nr-digits", String(options.numberDigits));
+  return wrap;
 }
 
 /** A QR code as an inline SVG element. */
