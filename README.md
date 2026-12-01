@@ -172,7 +172,8 @@ How accounts get access:
 - The gate needs a working OIDC configuration. If `OIDC_ISSUER`, `OIDC_CLIENT_ID` or
   `OIDC_CLIENT_SECRET` is missing or invalid, sign-in with the organisation is off and the gate
   with it: organisers with a passkey from before the group setting sign in with it again, and
-  organiser invites accept a passkey.
+  organiser invites accept a passkey. Organisers who join with a passkey in that time stay
+  outside the gate after the fix; check the invites accepted while OIDC was broken.
 
 Recovery: if an organiser cannot sign in any more (lost passkey, provider changed or switched
 off), an admin sends a new invite. The new user replaces the old one; tournaments belong to the
@@ -190,8 +191,9 @@ manifest setting `groupMembershipClaims: SecurityGroup`); the token then carries
 ids. An account in more than 200 groups gets no `groups` claim (group overage, the token names
 `_claim_names.groups` instead); turnierwand refuses it with its own message. A small club stays
 far below that limit; if an organiser hits it, remove the account from groups it does not need.
-The subject is different for each app registration: if you replace the registration, organisers
-link their accounts again. Client secrets expire; note the date and keep one admin with a passkey.
+The subject is different for each app registration. If you replace the registration or change
+the issuer while `OIDC_ALLOWED_GROUPS` is set, organisers cannot sign in to link their accounts
+again: send each one a new invite. Client secrets expire; note the date and keep one admin with a passkey.
 
 ## Development
 

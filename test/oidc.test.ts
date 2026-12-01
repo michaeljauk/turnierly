@@ -1377,11 +1377,28 @@ describe("OIDC allowed groups and passkeys", () => {
     await env.DB.prepare(
       "INSERT INTO oidc_identities (id, issuer, subject, user_id) VALUES (?, ?, ?, ?)",
     )
-      .bind(randomId(), "https://old-idp.example.org/realms/fc-example", "subject-old", userId)
+      .bind(
+        randomId(),
+        "https://old-idp.example.org/realms/fc-example",
+        "subject-old-issuer-stale",
+        userId,
+      )
       .run();
     const login = await passkeyLogin(testEnv, authenticator);
     expect(login.status).toBe(403);
     expect(await codeOf(login)).toBe("organisationSignInOnly");
+    // The old link does not sign in, so the link of the configured issuer stays.
+    const current = randomId();
+    await env.DB.prepare(
+      "INSERT INTO oidc_identities (id, issuer, subject, user_id) VALUES (?, ?, ?, ?)",
+    )
+      .bind(current, ISSUER, "subject-old-issuer-current", userId)
+      .run();
+    const unlink = await post(testEnv, "/api/v1/admin/account/oidc/unlink", cookie, {
+      id: current,
+    });
+    expect(unlink.status).toBe(409);
+    expect(await codeOf(unlink)).toBe("lastSignInMethod");
     expect((await passkeyLogin(gateOff, authenticator)).status).toBe(200);
   });
 
