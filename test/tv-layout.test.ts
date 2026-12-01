@@ -38,6 +38,12 @@ const tvCss = css(
   }),
 );
 
+/** Width of the table of the full view in its own em, measured at 1920x1080 with two fields. */
+const TABLE_EM = 34.88;
+/** Width in em of the fixed column `nth` of the full view (`th:nth-child(nth)`). */
+const columnEm = (nth: number) =>
+  Number(new RegExp(`th:nth-child\\(${nth}\\) \\{\\s*width: calc\\(([\\d.]+)em`).exec(tvCss)?.[1]);
+
 afterEach(() => {
   vi.useRealTimers();
 });
@@ -356,8 +362,20 @@ describe("tv full view: window start", () => {
     const span = anchorSpan(withLive(40, [20, 23]));
     expect(windowStart(span, 2)).toBe(20);
     expect(windowStart(span, 3)).toBe(18);
-    // Live matches that a window cannot hold: it starts at the first one.
-    expect(windowStart(anchorSpan(withLive(40, [20, 24])), 2)).toBe(20);
+  });
+
+  it("keeps the newest live match in view when the live matches are too far apart", () => {
+    // Match 3 and match 41 of 60, the first one a match that nobody finished.
+    const far = anchorSpan(withLive(60, [2, 40]));
+    expect(far).toEqual({ first: 2, last: 40 });
+    for (const perColumn of [1, 2, 6, 11, 16]) {
+      const from = windowStart(far, perColumn);
+      expect(from + perColumn * 2).toBe(41);
+    }
+    // Live matches that the window just holds: both stay, with fewer matches before them.
+    expect(windowStart(anchorSpan(withLive(40, [20, 23])), 2)).toBe(20);
+    expect(windowStart(anchorSpan(withLive(40, [20, 24])), 2)).toBe(21);
+    expect(windowStart(anchorSpan(withLive(40, [20, 24])), 3)).toBe(19);
   });
 
   it("shows a live last match with the matches before it", () => {
@@ -402,13 +420,32 @@ describe("tv full view: window start", () => {
     const delayed = matches(60, (i) =>
       i < 45 && i !== 20 ? "final" : i === 45 ? "live" : "scheduled",
     );
-    expect(earlierOpen(delayed, 41)).toEqual({ numbers: [21], more: 0 });
+    expect(earlierOpen(delayed, 41)).toEqual({
+      numbers: [{ number: 21, live: false }],
+      more: 0,
+    });
     expect(earlierOpen(delayed, 20)).toBeNull();
     const many = matches(20, (i) =>
       i % 2 === 0 && i < 12 ? "scheduled" : i === 14 ? "live" : "final",
     );
-    expect(earlierOpen(many, 14)).toEqual({ numbers: [1, 3, 5], more: 3 });
-    expect(earlierOpen(withLive(28, [20, 21]), 22)).toBeNull();
+    expect(earlierOpen(many, 14)?.numbers.map((n) => n.number)).toEqual([1, 3, 5]);
+    expect(earlierOpen(many, 14)?.more).toBe(3);
+    expect(earlierOpen(withLive(28, [20, 21]), 20)).toBeNull();
+  });
+
+  it("marks a live match before the window and names it before the open ones", () => {
+    const far = matches(60, (i) => (i === 2 || i === 40 ? "live" : "final"));
+    expect(earlierOpen(far, 19)).toEqual({ numbers: [{ number: 3, live: true }], more: 0 });
+    const mixed = matches(60, (i) =>
+      i === 20 ? "live" : [1, 3, 5, 7].includes(i) ? "scheduled" : i < 20 ? "final" : "scheduled",
+    );
+    expect(earlierOpen(mixed, 20)?.numbers.map((n) => n.number)).toEqual([2, 4, 6]);
+    expect(earlierOpen(mixed, 22)?.numbers).toEqual([
+      { number: 2, live: false },
+      { number: 4, live: false },
+      { number: 21, live: true },
+    ]);
+    expect(earlierOpen(mixed, 22)?.more).toBe(3);
   });
 });
 
@@ -530,8 +567,41 @@ describe("tv full view: card fit, key, fonts and resize", () => {
   it("sizes the penalty line for a hall and keeps the result column wide enough", () => {
     const pen = /\.score-pen \{[^}]*font-size: ([\d.]+)em;/.exec(tvCss)?.[1];
     expect(Number(pen)).toBeGreaterThanOrEqual(0.7);
-    const column = /th:nth-child\(7\) \{\s*width: calc\(([\d.]+)em/.exec(tvCss)?.[1];
-    expect(Number(column)).toBeGreaterThanOrEqual(7);
+    expect(columnEm(7)).toBeGreaterThanOrEqual(5.9);
+  });
+
+  it("sizes the gaps of the live badge in em, so that it fits the result column on a small screen", () => {
+    const landscape = /@media \(aspect-ratio >= 1\) \{[\s\S]*?\n\}\n/.exec(tvCss)?.[0] ?? "";
+    expect(landscape).toMatch(
+      /\.live-badge \{[^}]*margin-left: [\d.]+em;[^}]*padding: 0 [\d.]+em;/,
+    );
+  });
+
+  it("leaves most of the table width to the team names", () => {
+    const fixed = [1, 2, 3, 4, 7].reduce((sum, nth) => sum + columnEm(nth), 0);
+    expect((TABLE_EM - fixed) / 2).toBeGreaterThanOrEqual(9.05);
+  });
+
+  it("gives each narrow column the width of its longest content, padding included", () => {
+    // Widths measured at 1920x1080: "99" 1.7, "17:11" 3.05, header "Feld" 1.27, "Gruppe A" 4.4.
+    const padding = Number(/th \{[^}]*padding: [\d.]+em ([\d.]+)em;/.exec(tvCss)?.[1]);
+    expect(padding).toBeLessThanOrEqual(0.3);
+    expect(columnEm(1)).toBeGreaterThanOrEqual(1.75);
+    expect(columnEm(2)).toBeGreaterThanOrEqual(3.1);
+    expect(columnEm(3)).toBeGreaterThanOrEqual(1.35);
+    expect(columnEm(4)).toBeGreaterThanOrEqual(4.6);
+  });
+});
+
+describe("tv full view: open matches line", () => {
+  const hint = /\.tv-open-hint \{([^}]*)\}/.exec(tvCss)?.[1] ?? "";
+
+  it("stays on one line, as calm text below the type size of the table", () => {
+    expect(hint).toMatch(/white-space: nowrap;/);
+    expect(hint).toMatch(/text-overflow: ellipsis;/);
+    const vh = Number(/font-size: min\(([\d.]+)vh/.exec(hint)?.[1]);
+    expect(vh).toBeLessThanOrEqual(2.5);
+    expect(hint).toMatch(/color: var\(--ink-2\);/);
   });
 });
 

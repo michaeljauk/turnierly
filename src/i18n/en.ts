@@ -383,6 +383,7 @@ export const en = {
       fieldShort: "F{n}",
       openEarlier: "Still open: match {numbers}",
       openEarlierMany: "Still open: matches {numbers}",
+      openEarlierLive: "live",
     },
     helper: {
       title: "Enter goals",

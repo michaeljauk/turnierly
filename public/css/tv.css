@@ -275,30 +275,37 @@ body.tv .page-footer {
   .tv-full .schedule td,
   .tv-full .schedule th {
     box-sizing: border-box;
-    padding: 0.2em 0.35em;
+    padding: 0.2em 0.3em;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .tv-full .schedule th:nth-child(1) {
-    width: calc(2.2em / var(--label-scale));
+    width: calc(1.75em / var(--label-scale));
   }
 
   .tv-full .schedule th:nth-child(2) {
-    width: calc(3.7em / var(--label-scale));
+    width: calc(3.1em / var(--label-scale));
   }
 
   .tv-full .schedule th:nth-child(3) {
-    width: calc(2em / var(--label-scale));
+    width: calc(1.35em / var(--label-scale));
   }
 
   .tv-full .schedule th:nth-child(4) {
-    width: 16%;
+    width: calc(4.6em / var(--label-scale));
   }
 
   .tv-full .schedule th:nth-child(7) {
-    width: calc(7.4em / var(--label-scale));
+    width: calc(5.9em / var(--label-scale));
+  }
+
+  /* The badge keeps its share of the result column on a small screen: its gap grows with the type,
+     not in pixels. */
+  .tv-full .schedule .live-badge {
+    margin-left: 0.5em;
+    padding: 0 0.5em;
   }
 }
 

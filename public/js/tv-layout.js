@@ -9,7 +9,8 @@ export const MAX_ROW = 0.12;
  * The room for the schedule in the full view.
  *
  * `room` and `screen` are in pixels. A portrait window (a phone) is not height-bound: the page
- * scrolls, so every match is shown and the rows keep their natural height (`perColumn` is "all").
+ * scrolls, so every match from the anchor on is shown and the rows keep their natural height
+ * (`perColumn` is "all"; `windowStart` starts a few matches before the anchor).
  * Otherwise `perColumn` is how many rows fit per column at the smallest row height, and
  * `rowHeight` lets `rows` rows (header included) fill the card.
  *
@@ -40,8 +41,7 @@ const MATCHES_BEFORE_ANCHOR = 4;
  * The matches that the plan is laid out around, as indexes: `first` and `last` are the first and
  * the last live match (two fields can have two live matches). Without a live match both are the
  * first match that is not final, else the match count (every match is final). A match that is
- * still open before a live one is left out of the view once it lies more than a few matches
- * before; `earlierOpen` names it.
+ * still open or live before the window is left out of the view; `earlierOpen` names it.
  *
  * @param {{ status: string }[]} matches
  * @returns {{ first: number, last: number }}
@@ -59,8 +59,9 @@ export function anchorSpan(matches) {
 
 /**
  * Index of the first match of the window. A window of `perColumn` rows holds `perColumn * 2`
- * matches. The first anchor match stays inside it at any column height, and so does the last one
- * when the window is long enough: it then shows fewer matches before the first anchor.
+ * matches. The last (newest) anchor match stays inside it at any column height. The first anchor
+ * match does too when the window can hold both; otherwise it drops out and `earlierOpen` names it.
+ * Matches before the first anchor fill the rest of the window, up to a few.
  *
  * @param {{ first: number, last: number }} span From `anchorSpan`.
  * @param {number | "all"} perColumn
@@ -68,27 +69,33 @@ export function anchorSpan(matches) {
 export function windowStart({ first, last }, perColumn) {
   if (perColumn === "all") return Math.max(0, first - MATCHES_BEFORE_ANCHOR);
   const size = perColumn * 2;
-  const before = Math.min(MATCHES_BEFORE_ANCHOR, size - 1);
-  return Math.max(0, Math.min(first, Math.max(first - before, last - size + 1)));
+  return Math.max(0, last - size + 1, first - MATCHES_BEFORE_ANCHOR);
 }
 
 /** Most match numbers that the hint on open matches before the window names. */
 const HINT_NUMBERS = 3;
 
 /**
- * The open matches (neither final nor live) before the window that starts at `from`: the numbers
- * of the first three and how many more there are. Null when there is none.
+ * The matches before the window that starts at `from` and are not final (open or live): up to
+ * three of them by number, live ones first, and how many more there are. Null when there is none.
  *
  * @param {{ status: string, number: number }[]} matches
  * @param {number} from
- * @returns {{ numbers: number[], more: number } | null}
+ * @returns {{ numbers: { number: number, live: boolean }[], more: number } | null}
  */
 export function earlierOpen(matches, from) {
-  const open = matches.slice(0, from).filter((m) => m.status !== "final" && m.status !== "live");
-  if (open.length === 0) return null;
+  const unfinished = matches.slice(0, from).filter((m) => m.status !== "final");
+  if (unfinished.length === 0) return null;
+  const isLive = (m) => m.status === "live";
+  const named = [...unfinished.filter(isLive), ...unfinished.filter((m) => !isLive(m))].slice(
+    0,
+    HINT_NUMBERS,
+  );
   return {
-    numbers: open.slice(0, HINT_NUMBERS).map((m) => m.number),
-    more: Math.max(0, open.length - HINT_NUMBERS),
+    numbers: unfinished
+      .filter((m) => named.includes(m))
+      .map((m) => ({ number: m.number, live: isLive(m) })),
+    more: unfinished.length - named.length,
   };
 }
 

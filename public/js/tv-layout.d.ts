@@ -39,7 +39,7 @@ export function windowStart(span: Span, perColumn: number | "all"): number;
 export function earlierOpen(
   matches: { status: string; number: number }[],
   from: number,
-): { numbers: number[]; more: number } | null;
+): { numbers: { number: number; live: boolean }[]; more: number } | null;
 export function rowsThatFit(pass: {
   rows: number;
   room: number;

@@ -373,6 +373,7 @@ export const de: Messages = {
       fieldShort: "F{n}",
       openEarlier: "Noch offen: Spiel {numbers}",
       openEarlierMany: "Noch offen: Spiele {numbers}",
+      openEarlierLive: "läuft",
     },
     helper: {
       title: "Tore eintragen",

@@ -91,7 +91,7 @@ class FakeNode {
 
 const CARD_TOP = 100;
 const PADDING = { top: 10, bottom: 60 };
-/** Height of the line that names open matches before the window. */
+/** Height of the line that names open matches before the window, unless a test sets another. */
 const HINT_PX = 30;
 
 type Sizes = {
@@ -110,6 +110,9 @@ class FakeTv {
   readonly listeners: (() => void)[] = [];
   readonly window: { innerWidth: number; innerHeight: number };
   rowPx: number;
+  /** The height of the body row of a match, by match number; else `rowPx`. */
+  rowPxOf: ((matchNumber: number) => number) | null = null;
+  hintPx = HINT_PX;
   draws = 0;
   finishFonts: () => void = () => {};
   readonly fonts: { status: string; ready: Promise<void> };
@@ -150,8 +153,8 @@ class FakeTv {
     let y = CARD_TOP + PADDING.top;
     for (const child of this.slot.children) {
       if (child.is(".tv-open-hint")) {
-        place(child, y, HINT_PX);
-        y += HINT_PX;
+        place(child, y, this.hintPx);
+        y += this.hintPx;
         continue;
       }
       const row = parseFloat(child.style.getPropertyValue("--tv-row")) || 0;
@@ -161,7 +164,11 @@ class FakeTv {
         for (const section of table.children) {
           const start = top;
           for (const tr of section.children) {
-            const height = Math.max(row, this.rowPx);
+            const own =
+              this.rowPxOf && section.tag === "tbody"
+                ? this.rowPxOf(Number(tr.children[0]!.textContent))
+                : this.rowPx;
+            const height = Math.max(row, own);
             place(tr, top, height);
             top += height;
           }
@@ -220,12 +227,14 @@ function planSnapshot(input: {
   fields?: number;
   version?: number;
   penaltiesAt?: number;
+  /** Matches before this index are final; the first live match by default. */
+  finished?: number;
 }) {
-  const firstLive = Math.min(input.count, ...input.live);
+  const finished = input.finished ?? Math.min(input.count, ...input.live);
   const status = (i: number) =>
     input.live.includes(i)
       ? "live"
-      : input.open?.includes(i) || i >= firstLive
+      : input.open?.includes(i) || i >= finished
         ? "scheduled"
         : "final";
   return {
@@ -262,13 +271,20 @@ async function openTv(input: {
   snapshot: ReturnType<typeof planSnapshot>;
   sizes?: Sizes;
   rowPx?: number;
+  rowPxOf?: (matchNumber: number) => number;
+  hintPx?: number;
   fontsLoading?: boolean;
+  portrait?: boolean;
+  locale?: "de" | "en";
 }) {
   vi.useFakeTimers();
   vi.resetModules();
   const page = new FakeTv(input.sizes ?? TV_1080, input.rowPx ?? 40, input.fontsLoading ?? false);
+  page.rowPxOf = input.rowPxOf ?? null;
+  page.hintPx = input.hintPx ?? HINT_PX;
   current = page;
-  const ui = uiCatalogJson("de");
+  const locale = input.locale ?? "de";
+  const ui = uiCatalogJson(locale);
   vi.stubGlobal("Node", FakeNode);
   vi.stubGlobal("location", { pathname: "/t/example-cup/tv" });
   vi.stubGlobal("navigator", {});
@@ -284,7 +300,7 @@ async function openTv(input: {
     get innerHeight() {
       return page.window.innerHeight;
     },
-    matchMedia: () => ({ matches: false }),
+    matchMedia: () => ({ matches: input.portrait ?? false }),
     addEventListener: (type: string, listener: () => void) => {
       if (type === "resize") page.listeners.push(listener);
     },
@@ -294,7 +310,7 @@ async function openTv(input: {
     fonts: page.fonts,
     visibilityState: "visible",
     getElementById: (id: string) => {
-      if (id === "turnierwand-ui") return { textContent: `{"locale":"de","ui":${ui}}` };
+      if (id === "turnierwand-ui") return { textContent: `{"locale":"${locale}","ui":${ui}}` };
       if (id === "turnierwand-snapshot") return { textContent: JSON.stringify(input.snapshot) };
       return null;
     },
@@ -466,5 +482,118 @@ describe("tv full page: open matches before the window", () => {
     const page = await openTv({ snapshot: planSnapshot({ count: 60, live: [45] }) });
     expect(page.hint()).toBeNull();
     expect(page.slot.children).toHaveLength(1);
+  });
+});
+
+describe("tv full page: live matches far apart", () => {
+  const far = () => planSnapshot({ count: 60, live: [2, 40], finished: 40 });
+
+  it("keeps the newest live match in view and names the earlier live one in the hint", async () => {
+    const page = await openTv({ snapshot: far() });
+    expect(page.numbers().flat(2)).toContain(41);
+    expect(page.numbers().flat(2)).not.toContain(3);
+    expect(page.hint()).toBe("Noch offen: Spiel 3 (läuft)");
+    expect(page.tablesBottom()).toBeLessThanOrEqual(page.contentBottom());
+  });
+
+  it("says the same in English", async () => {
+    const page = await openTv({ snapshot: far(), locale: "en" });
+    expect(page.hint()).toBe("Still open: match 3 (live)");
+  });
+
+  it("names a live match before the open ones", async () => {
+    const page = await openTv({
+      snapshot: planSnapshot({ count: 60, live: [2, 40], finished: 40, open: [4, 6, 8] }),
+    });
+    expect(page.hint()).toBe("Noch offen: Spiele 3 (läuft), 5, 7 +1");
+  });
+
+  it("shows both live matches of two fields side by side, without a hint", async () => {
+    const page = await openTv({ snapshot: planSnapshot({ count: 60, live: [20, 21] }) });
+    expect(page.numbers().flat(2)).toEqual(expect.arrayContaining([21, 22]));
+    expect(page.hint()).toBeNull();
+  });
+
+  it("shows a live last match at the end of the plan", async () => {
+    const page = await openTv({ snapshot: planSnapshot({ count: 60, live: [59] }) });
+    expect(page.numbers().flat(2).at(-1)).toBe(60);
+    expect(page.hint()).toBeNull();
+  });
+
+  it("shows the last matches of a finished plan", async () => {
+    const page = await openTv({ snapshot: planSnapshot({ count: 60, live: [] }) });
+    expect(page.numbers()).toEqual([range(57, 58), range(59, 60)]);
+    expect(page.hint()).toBeNull();
+  });
+});
+
+describe("tv full page: hint wording in English", () => {
+  it("names one match and several", async () => {
+    const one = await openTv({
+      snapshot: planSnapshot({ count: 60, live: [45], open: [20] }),
+      locale: "en",
+    });
+    expect(one.hint()).toBe("Still open: match 21");
+    const many = await openTv({
+      snapshot: planSnapshot({ count: 60, live: [45], open: [20, 22, 24, 26] }),
+      locale: "en",
+    });
+    expect(many.hint()).toBe("Still open: matches 21, 23, 25 +1");
+  });
+});
+
+describe("tv full page: portrait window", () => {
+  it("shows every match from four before the live one, at natural row height, below the hint", async () => {
+    const page = await openTv({
+      snapshot: planSnapshot({ count: 60, live: [45], open: [20] }),
+      sizes: { card: { width: 380, height: 700 }, window: { width: 390, height: 844 } },
+      portrait: true,
+    });
+    expect(page.numbers()).toEqual([range(42, 51), range(52, 60)]);
+    expect(page.columns().props).toEqual({});
+    expect(page.hint()).toBe("Noch offen: Spiel 21");
+    expect(page.draws).toBe(1);
+  });
+});
+
+describe("tv full page: the first shown match", () => {
+  it("is not named in the hint when it is open itself", async () => {
+    const page = await openTv({ snapshot: planSnapshot({ count: 60, live: [45], open: [41] }) });
+    expect(page.numbers()[0]![0]).toBe(42);
+    expect(page.hint()).toBeNull();
+  });
+});
+
+describe("tv full page: hint and tall rows together", () => {
+  it("shares the card height between the hint, the header and rows of two lines", async () => {
+    const page = await openTv({
+      snapshot: planSnapshot({ count: 60, live: [20], open: [3] }),
+      rowPx: 82,
+    });
+    expect(page.hint()).toBe("Noch offen: Spiel 4");
+    expect(page.tablesBottom()).toBeLessThanOrEqual(page.contentBottom());
+    // 16 rows overflow; the line above the tables took 30 px; (900 - 82) / 82 gives 9 rows.
+    expect(page.draws).toBe(3);
+    expect(page.numbers().map((column) => column.length)).toEqual([9, 9]);
+  });
+
+  it("sizes the rows by the tallest one when only some rows need two lines", async () => {
+    const page = await openTv({
+      snapshot: planSnapshot({ count: 60, live: [20] }),
+      rowPxOf: (number) => (number === 46 ? 90 : 40),
+    });
+    expect(page.tablesBottom()).toBeLessThanOrEqual(page.contentBottom());
+    // The one row of 90 px decides: (930 - 54) / 90 gives 9 rows, whatever the other rows need.
+    expect(page.numbers()).toEqual([range(17, 25), range(26, 34)]);
+  });
+
+  it("absorbs a hint that is taller than expected", async () => {
+    const page = await openTv({
+      snapshot: planSnapshot({ count: 60, live: [45], open: [20] }),
+      hintPx: 70,
+    });
+    expect(page.hint()).toBe("Noch offen: Spiel 21");
+    expect(page.tablesBottom()).toBeLessThanOrEqual(page.contentBottom());
+    expect(page.numbers()[0]![0]).toBe(42);
   });
 });

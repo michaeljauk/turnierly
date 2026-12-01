@@ -46,10 +46,13 @@ function readRows() {
   };
 }
 
-/** "Noch offen: Spiele 3, 5, 7 +2" for the open matches before the window (`earlierOpen`). */
+/** "Noch offen: Spiele 3 (läuft), 5, 7 +2" for the unfinished matches before the window. */
 function openText({ numbers, more }) {
-  const template = numbers.length + more === 1 ? t.plan.openEarlier : t.plan.openEarlierMany;
-  return fmt(template, { numbers: `${numbers.join(", ")}${more > 0 ? ` +${more}` : ""}` });
+  const template = numbers.length === 1 ? t.plan.openEarlier : t.plan.openEarlierMany;
+  const named = numbers.map(({ number, live }) =>
+    live ? `${number} (${t.plan.openEarlierLive})` : String(number),
+  );
+  return fmt(template, { numbers: `${named.join(", ")}${more > 0 ? ` +${more}` : ""}` });
 }
 
 /**
