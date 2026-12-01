@@ -221,7 +221,21 @@ export function rankingTable(snapshot) {
 }
 
 /** Text that wraps to two lines at most in the TV view; the cell title keeps the full text. */
-const clamped = (text) => h("span", { class: "clamp", text });
+const clamped = (text, extraClass = "") =>
+  h("span", { class: extraClass ? `clamp ${extraClass}` : "clamp", text });
+
+/** Longest group or stage label ("Gruppe A") that keeps the full type in the TV group column. */
+const SHORT_LABEL_LENGTH = 8;
+
+/** The group or stage cell: a longer label ("Finalrunde") gets a class that shrinks its type. */
+function contextCell(snapshot, match) {
+  const label = matchContext(snapshot, match);
+  return h(
+    "td",
+    { title: label },
+    clamped(label, label.length > SHORT_LABEL_LENGTH ? "long-label" : ""),
+  );
+}
 
 function nameCell(snapshot, participant, options) {
   const name = participantName(snapshot, participant, options.short);
@@ -284,7 +298,7 @@ export function scheduleTable(snapshot, filter = {}, options = {}) {
             h("td", {
               text: options.fieldShort ? fmt(t.plan.fieldShort, { n: m.field }) : m.field,
             }),
-            h("td", { title: matchContext(snapshot, m) }, clamped(matchContext(snapshot, m))),
+            contextCell(snapshot, m),
             nameCell(snapshot, m.home, options),
             nameCell(snapshot, m.away, options),
             h(

@@ -62,8 +62,9 @@ export function anchorSpan(matches) {
 /**
  * Index of the first match of the window. A window of `perColumn` rows holds `perColumn * 2`
  * matches. What it shows, in this order of priority: the last (newest) anchor match; the first
- * anchor match, if the window can hold both; up to four matches after the newest one (fewer at the
- * end of the plan or in a window too small for four); up to four matches before the first one.
+ * anchor match, if the window holds it together with the matches after the newest one (in a window
+ * of at most four rows it holds both and the matches after are fewer); up to four matches after
+ * the newest one (fewer at the end of the plan); up to four matches before the first one.
  * An anchor match that drops out is named by `earlierOpen`.
  *
  * A portrait window (`perColumn` "all") is not height-bound: the page scrolls and shows every
@@ -78,7 +79,8 @@ export function windowStart({ span: { first, last }, perColumn, matchCount }) {
   const size = perColumn * 2;
   const after = Math.max(0, Math.min(MATCHES_AFTER_ANCHOR, size - 1, matchCount - 1 - last));
   const start = Math.max(0, before, last + after - size + 1);
-  const holdsBoth = last - first < size;
+  const holdsBoth =
+    size <= MATCHES_AFTER_ANCHOR ? last - first < size : last - first + 1 + after <= size;
   return holdsBoth ? Math.min(start, first) : start;
 }
 

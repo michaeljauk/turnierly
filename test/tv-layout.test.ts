@@ -44,13 +44,17 @@ const TABLE_EM = 34.88;
 const columnEm = (nth: number) =>
   Number(new RegExp(`th:nth-child\\(${nth}\\) \\{\\s*width: calc\\(([\\d.]+)em`).exec(tvCss)?.[1]);
 
-/** Width in em of the number column for `digits` digits: a share per digit plus the cell padding. */
+/**
+ * Width in em of the number column for `digits` digits: a share per digit plus the cell padding.
+ * The header type is smaller than the table type, so the rule divides by `--label-scale`: it
+ * has to, or the column is too narrow by that factor.
+ */
 const nrEm = (digits: number) => {
   const rule =
-    /th:nth-child\(1\) \{\s*width: calc\(\(var\(--nr-digits, (\d)\) \* ([\d.]+)em \+ ([\d.]+)em\)/.exec(
+    /th:nth-child\(1\) \{\s*width: calc\(\(var\(--nr-digits, (\d)\) \* ([\d.]+)em \+ ([\d.]+)em\) \/ var\(--label-scale\)\);/.exec(
       tvCss,
     );
-  expect(rule, "number column rule").not.toBeNull();
+  expect(rule, "number column rule, divided by the label scale").not.toBeNull();
   return digits * Number(rule![2]) + Number(rule![3]);
 };
 /** The number of digits that the style sheet assumes when a table has none set. */
@@ -369,13 +373,17 @@ describe("tv full view: window start", () => {
       "live last": [59],
     };
     for (const [name, live] of Object.entries(shapes)) {
-      for (const perColumn of [1, 2, 3, 12]) {
+      for (const perColumn of [1, 2, 3, 12, 13]) {
         const size = perColumn * 2;
         const { span, from, to } = windowOf(live, perColumn);
         const newest = span.last;
         const spanLength = newest - span.first + 1;
-        const room = spanLength <= size ? size - spanLength : size - 1;
+        const tiny = size <= 4;
+        // A tiny window holds the first live match first, then what is left of it; a larger window
+        // gives the newest live match its followers first.
+        const room = tiny ? Math.max(0, size - spanLength) : size - 1;
         const followers = Math.min(4, room, 59 - newest);
+        const holdsFirst = tiny ? spanLength <= size : spanLength + followers <= size;
         expect(
           from,
           `${name}, ${perColumn} rows: starts at or before the newest`,
@@ -384,11 +392,29 @@ describe("tv full view: window start", () => {
           newest + followers,
         );
         expect(
+          from <= span.first,
+          `${name}, ${perColumn} rows: the first live match shows only if it fits with the followers`,
+        ).toBe(holdsFirst);
+        expect(
           from,
           `${name}, ${perColumn} rows: no empty rows at the start`,
         ).toBeGreaterThanOrEqual(0);
       }
     }
+  });
+
+  it("gives the newest live match its followers before it keeps the first live match", () => {
+    // Match 16 and match 41 of 60 in a window of 26 rows (1920x400): both would fit exactly, with
+    // no match after 41. The followers win and match 16 goes to the hint.
+    const { from, to } = windowOf([15, 40], 13);
+    expect(from).toBe(19);
+    expect(to).toBe(44);
+    expect(earlierOpen(withLive(60, [15, 40]), from)?.numbers[0]).toEqual({
+      number: 16,
+      live: true,
+    });
+    // With room for the followers the first live match stays: 16 to 45 is 30 rows.
+    expect(windowOf([15, 40], 15)).toMatchObject({ from: 15, to: 44 });
   });
 
   it("puts the matches after the newest live match into the window unless it is the last", () => {
@@ -420,6 +446,13 @@ describe("tv full view: window start", () => {
     expect(windowOf([20, 22], 1).from).toBe(22);
     expect(windowOf([20, 24], 2).from).toBe(24);
     expect(windowOf([2, 40], 3).from).toBe(39);
+  });
+
+  it("starts an all-final plan at its last match on a card of one row per column", () => {
+    // No match follows the plan end: the count of matches after is 0, not -1.
+    const allFinal = matches(10, () => "final");
+    expect(windowStart({ span: anchorSpan(allFinal), perColumn: 1, matchCount: 10 })).toBe(9);
+    expect(windowStart({ span: anchorSpan(allFinal), perColumn: 2, matchCount: 10 })).toBe(7);
   });
 
   it("shows a live last match with the matches before it", () => {
@@ -651,15 +684,19 @@ describe("tv full view: card fit, key, fonts and resize", () => {
     expect(columnOptions([]).numberDigits).toBe(1);
   });
 
-  it("keeps a stage label whole in the group column, in a smaller type", () => {
-    // "Finalrunde" is 4.61 em wide in the table type; the cell padding takes 0.6 em of the column.
-    const label = 4.61;
-    const scale = Number(
-      /td:nth-child\(4\) \.clamp \{[^}]*font-size: ([\d.]+)em;/.exec(tvCss)?.[1],
-    );
-    expect(scale).toBeGreaterThan(0);
-    expect(scale).toBeGreaterThanOrEqual(0.7);
-    expect(columnEm(4) - 0.6).toBeGreaterThanOrEqual(label * scale + 0.1);
+  it("keeps a group or stage label whole in the group column, in a smaller type", () => {
+    // Widths in the table type (em): "Gruppe A" 3.95, "Finalrunde" 4.61. The cell padding takes
+    // 0.6 em of the column.
+    const room = columnEm(4) - 0.6;
+    const scaleOf = (selector: string) =>
+      Number(new RegExp(`${selector} \\{[^}]*font-size: ([\\d.]+)em;`).exec(tvCss)?.[1]);
+    const short = scaleOf("td:nth-child\\(4\\) \\.clamp");
+    const long = scaleOf("td:nth-child\\(4\\) \\.long-label");
+    expect(short).toBeGreaterThanOrEqual(0.8);
+    expect(room).toBeGreaterThanOrEqual(3.95 * short + 0.1);
+    expect(long).toBeGreaterThanOrEqual(0.7);
+    expect(long).toBeLessThan(short);
+    expect(room).toBeGreaterThanOrEqual(4.61 * long + 0.1);
   });
 
   it("gives each narrow column the width of its longest content, padding included", () => {

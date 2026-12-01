@@ -27,6 +27,7 @@ type ScheduleOptions = {
   penaltyBelow?: boolean;
   fieldShort?: boolean;
   boxes?: boolean;
+  numberDigits?: number;
 };
 
 /** The schedule as a DOM element; the type of the element comes from the DOM the caller has. */

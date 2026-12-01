@@ -298,9 +298,14 @@ body.tv .page-footer {
     width: calc(4.2em / var(--label-scale));
   }
 
-  /* The longest stage label ("Finalrunde") has to fit the group column in one piece: a smaller
-     type keeps it there without taking width from the team names. */
+  /* "Gruppe A" is 3.95em wide in the table type and the group column holds 3.6em beside the cell
+     padding, so every label is set smaller. A long label ("Finalrunde", "Spiel um Platz 3") needs
+     a smaller type still to stay whole; a wider column would take width from the team names. */
   .tv-full .schedule td:nth-child(4) .clamp {
+    font-size: 0.85em;
+  }
+
+  .tv-full .schedule td:nth-child(4) .long-label {
     font-size: 0.75em;
   }
 

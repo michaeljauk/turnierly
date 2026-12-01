@@ -99,4 +99,19 @@ describe("schedule score cell", () => {
       "score-pen: (4:3 n. N.)",
     ]);
   });
+
+  /** The classes of the group cell span of a plan whose only group has this name. */
+  const groupLabelClass = (name: string) => {
+    const named = { ...snapshot, groups: [{ id: "ga", name }] };
+    const table = scheduleTable(named, {}, {}) as FakeNode;
+    const cell = table.find((node) => node.tag === "td" && node.attrs.title === name)[0]!;
+    return cell.children[0]!.attrs.class;
+  };
+
+  it("marks a long group or stage label, so that the TV view can set it smaller", () => {
+    expect(groupLabelClass("Gruppe A")).toBe("clamp");
+    expect(groupLabelClass("Finale")).toBe("clamp");
+    expect(groupLabelClass("Finalrunde")).toBe("clamp long-label");
+    expect(groupLabelClass("Spiel um Platz 3")).toBe("clamp long-label");
+  });
 });
