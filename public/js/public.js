@@ -2,6 +2,7 @@
 // filtered by group and team through the URL (?group=&team=). Live over the WebSocket.
 
 import { dateText, fill, h, readData, showConnection, slot, t } from "./core.js";
+import { emptyText } from "./empty-states.js";
 import { connectLive } from "./live.js";
 import {
   groupTables,
@@ -45,14 +46,29 @@ function render() {
     [...snapshot.teams].sort((a, b) => a.name.localeCompare(b.name)).map((x) => [x.id, x.name]),
     filter.team,
   );
-  fill(slot("live"), matchList(snapshot, pick(snapshot, snapshot.live, filter), t.plan.noLive));
+  fill(
+    slot("live"),
+    matchList(
+      snapshot,
+      pick(snapshot, snapshot.live, filter),
+      emptyText(snapshot, "noLive", t.plan),
+    ),
+  );
   fill(
     slot("next"),
-    matchList(snapshot, pick(snapshot, snapshot.next, filter).slice(0, 5), t.plan.noNext),
+    matchList(
+      snapshot,
+      pick(snapshot, snapshot.next, filter).slice(0, 5),
+      emptyText(snapshot, "noNext", t.plan),
+    ),
   );
   fill(
     slot("recent"),
-    matchList(snapshot, pick(snapshot, snapshot.recent, filter).slice(0, 5), t.plan.noResults),
+    matchList(
+      snapshot,
+      pick(snapshot, snapshot.recent, filter).slice(0, 5),
+      emptyText(snapshot, "noResults", t.plan),
+    ),
   );
   const hidden = snapshot.tournament.hideRanking;
   for (const section of document.querySelectorAll("[data-section]")) section.hidden = hidden;

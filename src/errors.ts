@@ -57,6 +57,7 @@ export const ERROR_CODES = [
   "badOrder",
   "reasonRequired",
   "alreadyDrawn",
+  "notReady",
   // Results
   "matchNotLive",
   "matchNotStarted",

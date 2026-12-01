@@ -2,6 +2,7 @@
 // tells the parent page its height (message "turnierwand:height"), see docs/embed.md.
 
 import { fill, h, readData, slot, t } from "./core.js";
+import { emptyText } from "./empty-states.js";
 import { connectLive } from "./live.js";
 import { groupTables, matchList, pick, scheduleTable } from "./views.js";
 
@@ -27,7 +28,7 @@ function render() {
           0,
           5,
         ),
-        t.plan.noNext,
+        emptyText(snapshot, "noNext", t.plan),
       ),
     );
   } else {

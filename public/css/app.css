@@ -2363,6 +2363,14 @@ h2 + .helper-card:not(.live, .done) button.big.primary {
   min-height: 58px;
 }
 
+/* A start button that is off (the helper link ended) looks off, whichever card it sits on. */
+.helper-card:not(.live, .done) button.big.primary:disabled,
+h2 + .helper-card:not(.live, .done) button.big.primary:disabled {
+  background: var(--surface-2);
+  border-color: var(--line);
+  color: var(--ink-2);
+}
+
 /* A finished match: no undo of this phone means no button, only the short note. */
 .helper-card.done button.big.secondary:disabled {
   display: none;
@@ -2424,6 +2432,18 @@ body.embed {
 }
 
 /* ---------------------------------------------------------------- phones */
+
+/* Shown where the schedule has no field column, see the phone rules. */
+.field-chip {
+  display: none;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink-2);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
 
 @media (width <= 600px) {
   .card,
@@ -2517,6 +2537,13 @@ body.embed {
 
   body:not(.tv, .print) .schedule td:nth-child(3) {
     display: none;
+  }
+
+  /* The field column is hidden here, so the chip names the field beside the group. */
+  body:not(.tv, .print) .field-chip,
+  .data.results .field-chip,
+  .data.schedule-edit .field-chip {
+    display: inline-block;
   }
 
   body:not(.tv, .print) .schedule td:nth-child(4) {
@@ -2655,4 +2682,148 @@ body.embed {
   .data.results tr.live > td {
     background: var(--live-soft);
   }
+}
+
+/* The activity list: time on the left, one sentence on the right. */
+.activity {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 16px;
+}
+
+.activity li {
+  display: grid;
+  grid-template-columns: 9.5em minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.activity time {
+  color: var(--ink-2);
+  font-size: 0.9rem;
+}
+
+@media (width <= 600px) {
+  .activity li {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}
+
+/* What is missing before a tournament can go public. */
+.checklist {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px 16px;
+  margin: 12px 0;
+}
+
+.checklist p {
+  margin: 0 0 6px;
+  font-weight: 700;
+}
+
+.checklist ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+/* Settings that most tournaments never change, folded away. */
+details.advanced {
+  margin: 20px 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 4px 16px 12px;
+}
+
+details.advanced > summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding: 10px 0;
+  min-height: 44px;
+}
+
+/* The matches a final round makes. */
+.preview {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 10px 16px;
+  margin: 12px 0;
+}
+
+.preview p {
+  margin: 0 0 4px;
+}
+
+.preview ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* The tournament list: one card per tournament, one "Open" target each. */
+.tournament-cards {
+  list-style: none;
+  padding: 0;
+  margin: var(--gap) 0;
+  display: grid;
+  gap: var(--gap);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+}
+
+.tournament-cards .card {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.tournament-cards h2 {
+  margin: 0;
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+}
+
+.tournament-cards .muted {
+  margin: 0;
+}
+
+details.new-tournament {
+  margin: var(--gap) 0;
+}
+
+details.new-tournament > summary {
+  display: inline-flex;
+  list-style: none;
+  cursor: pointer;
+}
+
+details.new-tournament > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* The address name of a new tournament: a preview with a link to change it. */
+.slug-field {
+  grid-column: 1 / -1;
+}
+
+.slug-preview {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.link-button {
+  background: none;
+  border: 0;
+  padding: 0;
+  min-height: 44px;
+  color: var(--primary);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }

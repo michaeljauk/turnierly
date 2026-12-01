@@ -22,6 +22,7 @@ import {
   wireLogout,
   withLang,
 } from "./core.js";
+import { activityLine } from "./activity.js";
 import { createReload, takeNewerSnapshot } from "./adopt-answer.js";
 import { createSender } from "./command-sender.js";
 import { issueLines } from "./error-text.js";
@@ -30,7 +31,11 @@ import { addTeams, nameTaken, teamLabel } from "./team-list.js";
 import { createRenamer } from "./team-rename.js";
 import { bindTeamRow, showStoredTeam } from "./team-row.js";
 import { toast } from "./toast.js";
-import { qrCode } from "./views.js";
+import { hasSeveralFields } from "./field-chip.js";
+import { defaultGroupCount, snakeAssignment } from "./groups-plan.js";
+import { finalsFields, finalsPreview } from "./finals-form.js";
+import { zoneOptions } from "./settings-form.js";
+import { fieldChip, qrCode } from "./views.js";
 
 const page = readData("turnierwand-page");
 let snap = readData("turnierwand-snapshot");
@@ -313,6 +318,17 @@ function renderSettings() {
     );
   };
   const addNode = h("div", {}, addControl());
+  const tiebreakProblems = issuesFor(
+    (i) => i.code === "emptyTiebreakOrder" || i.code === "duplicateCriterion",
+  );
+  const zoneSelect = h(
+    "select",
+    { name: "timezone" },
+    zoneOptions(settings.timezone, t.settings.zones).map(([value, label]) =>
+      h("option", { value, text: label }),
+    ),
+  );
+  zoneSelect.value = settings.timezone;
 
   fill(
     form,
@@ -335,10 +351,6 @@ function renderSettings() {
         }),
       ),
       field(t.admin.venue, input({ name: "venue", maxlength: 120, value: tour.venue ?? "" })),
-      field(
-        t.settings.timezone,
-        input({ name: "timezone", required: true, value: settings.timezone }),
-      ),
     ),
     h("h3", { text: t.settings.points }),
     h(
@@ -378,39 +390,46 @@ function renderSettings() {
         }),
       ),
     ),
-    h("h3", { text: t.settings.tiebreak }),
-    h("p", { class: "hint", text: t.settings.tiebreakHint }),
-    listNode,
-    addNode,
-    issueList(issuesFor((i) => i.code === "emptyTiebreakOrder" || i.code === "duplicateCriterion")),
-    h("h3", { text: t.settings.sponsor }),
     h(
-      "div",
-      { class: "grid-form" },
-      field(
-        t.settings.sponsorName,
-        input({ name: "sponsorName", maxlength: 80, value: tour.sponsor?.name ?? "" }),
-      ),
-      field(
-        t.settings.sponsorLogo,
-        input({
-          name: "sponsorLogo",
-          type: "url",
-          pattern: "https://.*",
-          maxlength: 500,
-          value: tour.sponsor?.logoUrl ?? "",
-        }),
-      ),
-    ),
-    h(
-      "label",
-      { class: "check" },
-      input({ type: "checkbox", name: "hideRanking", checked: tour.hideRanking }),
+      "details",
+      { class: "advanced", open: tiebreakProblems.length > 0 },
+      h("summary", { text: t.settings.advanced }),
+      h("p", { class: "hint", text: t.settings.advancedHint }),
+      field(t.settings.timezone, zoneSelect),
+      h("h3", { text: t.settings.tiebreak }),
+      h("p", { class: "hint", text: t.settings.tiebreakHint }),
+      listNode,
+      addNode,
+      issueList(tiebreakProblems),
+      h("h3", { text: t.settings.sponsor }),
       h(
-        "span",
-        {},
-        h("strong", { text: t.settings.hideRanking }),
-        h("small", { class: "hint", text: t.settings.hideRankingHint }),
+        "div",
+        { class: "grid-form" },
+        field(
+          t.settings.sponsorName,
+          input({ name: "sponsorName", maxlength: 80, value: tour.sponsor?.name ?? "" }),
+        ),
+        field(
+          t.settings.sponsorLogo,
+          input({
+            name: "sponsorLogo",
+            type: "url",
+            pattern: "https://.*",
+            maxlength: 500,
+            value: tour.sponsor?.logoUrl ?? "",
+          }),
+        ),
+      ),
+      h(
+        "label",
+        { class: "check" },
+        input({ type: "checkbox", name: "hideRanking", checked: tour.hideRanking }),
+        h(
+          "span",
+          {},
+          h("strong", { text: t.settings.hideRanking }),
+          h("small", { class: "hint", text: t.settings.hideRankingHint }),
+        ),
       ),
     ),
     h(
@@ -729,15 +748,20 @@ function stageForm(stage, defaults, onSave, title, withLegs) {
   );
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const data = new FormData(form);
-    void onSave({
-      matchMinutes: Number(data.get("matchMinutes")),
-      pauseMinutes: Number(data.get("pauseMinutes")),
-      fields: Number(data.get("fields")),
-      ...(withLegs ? { legs: data.get("legs") === "on" ? 2 : 1 } : {}),
-    });
+    void onSave(stageValues(form, withLegs));
   });
   return form;
+}
+
+/** The timing of a stage as typed in its form. */
+function stageValues(form, withLegs) {
+  const data = new FormData(form);
+  return {
+    matchMinutes: Number(data.get("matchMinutes")),
+    pauseMinutes: Number(data.get("pauseMinutes")),
+    fields: Number(data.get("fields")),
+    ...(withLegs ? { legs: data.get("legs") === "on" ? 2 : 1 } : {}),
+  };
 }
 
 /** Replaces or adds one stage and keeps the others. */
@@ -746,41 +770,41 @@ async function saveStage(stage) {
   return send({ type: "setStages", stages: [...stages, stage].sort((a, b) => a.order - b.order) });
 }
 
+const GROUP_STAGE_DEFAULTS = { matchMinutes: 12, pauseMinutes: 2, fields: 2, legs: 1 };
+
 function renderGroups() {
   const stage = groupStage();
-  const parts = [h("h2", { text: t.steps.groups })];
-  parts.push(
-    stageForm(
-      stage,
-      { matchMinutes: 12, pauseMinutes: 2, fields: 2, legs: 1 },
-      async (values) => {
-        if (
-          await saveStage({
-            id: stage?.id ?? "groups",
-            kind: "group",
-            order: stage?.order ?? 1,
-            ...values,
-          })
-        )
-          render();
-      },
-      t.groups.stage,
-      true,
-    ),
-  );
-  if (!stage) return h("div", {}, parts);
-
-  const groups = snap.state.groups.filter((g) => g.stageId === stage.id);
-  if (!draft.assign) {
-    draft.count = Math.max(groups.length, 1);
-    draft.assign = new Map();
-    groups.forEach((g, i) => {
-      for (const e of g.entrants) if (e.kind === "team") draft.assign.set(e.teamId, i);
-    });
-  }
+  const groups = stage ? snap.state.groups.filter((g) => g.stageId === stage.id) : [];
   const teams = snap.state.teams;
+  // Without groups yet the step starts with the suggested count and the teams already spread.
+  if (!draft.assign) {
+    if (groups.length > 0) {
+      draft.count = groups.length;
+      draft.assign = new Map();
+      groups.forEach((g, i) => {
+        for (const e of g.entrants) if (e.kind === "team") draft.assign.set(e.teamId, i);
+      });
+    } else {
+      draft.count = defaultGroupCount(teams.length);
+      draft.assign = snakeAssignment(
+        teams.map((x) => x.id),
+        draft.count,
+      );
+    }
+  }
   const board = h("div", { class: "group-board" });
-  const redraw = () => fill(board, boardContent());
+  const summary = h("p", { class: "hint", "aria-live": "polite" });
+  const redraw = () => {
+    fill(board, boardContent());
+    summary.textContent = fmt(t.groups.summary, {
+      teams: teams.length,
+      groups: draft.count,
+      sizes: Array.from(
+        { length: draft.count },
+        (_, i) => teams.filter((x) => draft.assign.get(x.id) === i).length,
+      ).join(", "),
+    });
+  };
   const assignTo = (teamIdValue, groupIndex) => {
     if (groupIndex < 0) draft.assign.delete(teamIdValue);
     else draft.assign.set(teamIdValue, groupIndex);
@@ -861,47 +885,70 @@ function renderGroups() {
     redraw();
   });
   const distribute = () => {
-    // Snake order: 1st team to A, 2nd to B, ..., then back. Seeds spread over the groups.
-    draft.assign = new Map();
-    teams.forEach((team, i) => {
-      const row = Math.floor(i / draft.count);
-      const col = i % draft.count;
-      draft.assign.set(team.id, row % 2 === 0 ? col : draft.count - 1 - col);
-    });
+    draft.assign = snakeAssignment(
+      teams.map((x) => x.id),
+      draft.count,
+    );
     redraw();
   };
+  const stageNode = stageForm(
+    stage,
+    GROUP_STAGE_DEFAULTS,
+    async (values) => {
+      if (await saveStage(groupStageOf(values))) render();
+    },
+    t.groups.settingsTitle,
+    true,
+  );
+  /** The group stage with the timing from the form: the stored one, or a new one. */
+  const groupStageOf = (values) => ({
+    id: stage?.id ?? "groups",
+    kind: "group",
+    order: stage?.order ?? 1,
+    ...values,
+  });
   const save = async () => {
-    const hasPlan = snap.state.matches.some((m) => m.stageId === stage.id);
+    const hasPlan = stage && snap.state.matches.some((m) => m.stageId === stage.id);
     if (hasPlan && !confirm(t.groups.replacesPlan)) return;
+    // The stage does not exist before the first save of the groups: it comes with the form's timing.
+    const owner = stage ?? groupStageOf(stageValues(stageNode, true));
+    if (!stage && !(await saveStage(owner))) return;
     const next = Array.from({ length: draft.count }, (_, i) => ({
       id: groups[i]?.id ?? LETTERS[i],
-      stageId: stage.id,
+      stageId: owner.id,
       name: groups[i]?.name ?? fmt(t.groups.groupName, { letter: LETTERS[i] }),
       entrants: teams
         .filter((x) => draft.assign.get(x.id) === i)
         .map((x) => ({ kind: "team", teamId: x.id })),
     }));
-    if (await send({ type: "setGroups", stageId: stage.id, groups: next })) {
+    if (await send({ type: "setGroups", stageId: owner.id, groups: next })) {
       draft = {};
       render();
     }
   };
-  parts.push(
+  return h(
+    "div",
+    {},
+    h("h2", { text: t.steps.groups }),
     h(
       "div",
       { class: "toolbar" },
       field(t.groups.count, count),
       button(t.groups.distribute, distribute, "button ghost"),
     ),
+    summary,
     h("p", { class: "hint", text: t.groups.dragHint }),
     board,
     h("div", { class: "form-actions" }, button(t.groups.save, save)),
+    stageNode,
   );
-  return h("div", {}, parts);
 }
 
 // ---------------------------------------------------------------------------------------------
 // Step: schedule
+
+/** The field chip of a match row, for a tournament with more than one field. */
+const chipFor = (match) => (hasSeveralFields(snap.matches) ? fieldChip(match) : null);
 
 function conflictText(c) {
   const number = (id) => snap.matches.find((m) => m.id === id)?.number ?? id;
@@ -979,7 +1026,7 @@ function renderSchedule() {
                           h("td", { text: m.number }),
                           h("td", { text: changed ? "…" : timeOf(m.scheduledAt) }),
                           h("td", { text: changed ? "…" : m.field }),
-                          h("td", { text: matchContext(snap, m) }),
+                          h("td", {}, matchContext(snap, m), chipFor(m)),
                           h("td", { text: participantName(snap, m.home) }),
                           h("td", { text: participantName(snap, m.away) }),
                           h("td", {}, scoreText(m), issueList(issues)),
@@ -1059,50 +1106,26 @@ function renderFinals() {
   ];
   const currentKind = later ? (later.kind === "group" ? "followUp" : "semifinal") : "none";
   const defaults = later ?? { matchMinutes: first.matchMinutes, pauseMinutes: 5, fields: 1 };
-  const form = h(
-    "form",
-    { class: "form" },
-    h(
-      "fieldset",
-      {},
-      h("legend", { text: t.finals.kind }),
-      kinds.map(([value, label, blocked]) =>
-        h(
-          "label",
-          { class: "check" },
-          input({
-            type: "radio",
-            name: "kind",
-            value,
-            checked: value === currentKind,
-            disabled: Boolean(blocked),
-          }),
-          h("span", {}, label, blocked ? h("small", { class: "hint", text: ` ${blocked}` }) : null),
-        ),
-      ),
+  /** Each field of the form by name, so that a kind can show only the ones it needs. */
+  const fieldNodes = {
+    thirdPlace: h(
+      "label",
+      { class: "check" },
+      input({ type: "checkbox", name: "thirdPlace", checked: true }),
+      h("span", { text: t.finals.thirdPlace }),
     ),
-    h(
-      "div",
-      { class: "grid-form" },
-      h(
-        "label",
-        { class: "check" },
-        input({ type: "checkbox", name: "thirdPlace", checked: true }),
-        h("span", { text: t.finals.thirdPlace }),
-      ),
-      h(
-        "label",
-        { class: "check" },
-        input({ type: "checkbox", name: "placementsBelow" }),
-        h("span", { text: t.finals.placementsBelow }),
-      ),
-      field(t.finals.ranks, input({ name: "ranks", value: "1,2", pattern: "[0-9 ,]+" })),
-      field(
-        t.finals.groupCount,
-        input({ name: "groupCount", type: "number", min: 1, max: 8, value: 1 }),
-      ),
+    placementsBelow: h(
+      "label",
+      { class: "check" },
+      input({ type: "checkbox", name: "placementsBelow" }),
+      h("span", { text: t.finals.placementsBelow }),
     ),
-    h(
+    ranks: field(t.finals.ranks, input({ name: "ranks", value: "1,2", pattern: "[0-9 ,]+" })),
+    groupCount: field(
+      t.finals.groupCount,
+      input({ name: "groupCount", type: "number", min: 1, max: 8, value: 1 }),
+    ),
+    timing: h(
       "div",
       { class: "grid-form narrow-fields" },
       field(
@@ -1130,55 +1153,114 @@ function renderFinals() {
         input({ name: "fields", type: "number", min: 1, max: 32, value: defaults.fields }),
       ),
     ),
+  };
+  const previewList = h("ul", {});
+  const form = h(
+    "form",
+    { class: "form" },
+    h(
+      "fieldset",
+      {},
+      h("legend", { text: t.finals.kind }),
+      kinds.map(([value, label, blocked]) =>
+        h(
+          "label",
+          { class: "check" },
+          input({
+            type: "radio",
+            name: "kind",
+            value,
+            checked: value === currentKind,
+            disabled: Boolean(blocked),
+          }),
+          h("span", {}, label, blocked ? h("small", { class: "hint", text: ` ${blocked}` }) : null),
+        ),
+      ),
+    ),
+    h(
+      "div",
+      { class: "grid-form" },
+      fieldNodes.thirdPlace,
+      fieldNodes.placementsBelow,
+      fieldNodes.ranks,
+      fieldNodes.groupCount,
+    ),
+    fieldNodes.timing,
+    h(
+      "div",
+      { class: "preview" },
+      h("p", { class: "hint", text: t.finals.previewTitle }),
+      previewList,
+    ),
     h(
       "div",
       { class: "form-actions" },
       h("button", { type: "submit", class: "button", text: t.finals.create }),
     ),
   );
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
+  /** The choice as typed in the form. */
+  const readChoice = () => {
     const data = new FormData(form);
     const kind = formText(data, "kind", "none");
-    const timing = {
-      matchMinutes: Number(data.get("matchMinutes")),
-      pauseMinutes: Number(data.get("pauseMinutes")),
-      fields: Number(data.get("fields")),
+    const ranks = formText(data, "ranks", "1")
+      .split(",")
+      .map((x) => Number(x.trim()))
+      .filter((x) => Number.isInteger(x) && x > 0);
+    return {
+      kind,
+      thirdPlace: data.get("thirdPlace") === "on",
+      placementsBelow: data.get("placementsBelow") === "on",
+      ranks: ranks.length ? ranks : [1],
+      followUpGroups: Math.max(1, Number(data.get("groupCount")) || 1),
+      timing: {
+        matchMinutes: Number(data.get("matchMinutes")),
+        pauseMinutes: Number(data.get("pauseMinutes")),
+        fields: Number(data.get("fields")),
+      },
     };
+  };
+  /** Shows the fields of the chosen kind and the matches it makes. */
+  const showChoice = () => {
+    const choice = readChoice();
+    const shown = finalsFields(choice.kind);
+    for (const [name, node] of Object.entries(fieldNodes)) node.hidden = !shown.includes(name);
+    fill(
+      previewList,
+      finalsPreview({ ...choice, groupNames: sourceGroups.map((g) => g.name) }, t.finals, fmt).map(
+        (line) => h("li", { text: line }),
+      ),
+    );
+  };
+  form.addEventListener("change", showChoice);
+  form.addEventListener("input", showChoice);
+  showChoice();
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const { kind, thirdPlace, placementsBelow, ranks, followUpGroups, timing } = readChoice();
     // One command replaces the whole final round: if the room refuses it, the old one stays.
     const groupIds = sourceGroups.map((g) => g.id);
     let round;
     if (kind === "none") {
       round = { kind: "none" };
     } else if (kind === "followUp") {
-      const ranks = formText(data, "ranks", "1")
-        .split(",")
-        .map((x) => Number(x.trim()))
-        .filter((x) => Number.isInteger(x) && x > 0);
-      const count = Math.max(1, Number(data.get("groupCount")) || 1);
       const names =
-        count === 1
+        followUpGroups === 1
           ? [t.finals.roundName]
-          : Array.from({ length: count }, (_, i) => `${t.finals.roundName} ${LETTERS[i]}`);
+          : Array.from({ length: followUpGroups }, (_, i) => `${t.finals.roundName} ${LETTERS[i]}`);
       round = {
         kind: "followUp",
         ...timing,
-        ranks: ranks.length ? ranks : [1],
+        ranks,
         names,
-        ...(count === 1 ? { placesFrom: 1 } : {}),
+        ...(followUpGroups === 1 ? { placesFrom: 1 } : {}),
       };
     } else {
       const bracket =
         kind === "placement"
           ? { kind, groupIds: groupIds.slice(0, 2) }
           : kind === "semifinal"
-            ? {
-                kind,
-                groupIds: groupIds.slice(0, 2),
-                thirdPlace: data.get("thirdPlace") === "on",
-                placementsBelow: data.get("placementsBelow") === "on",
-              }
-            : { kind, groupIds: groupIds.slice(0, 4), thirdPlace: data.get("thirdPlace") === "on" };
+            ? { kind, groupIds: groupIds.slice(0, 2), thirdPlace, placementsBelow }
+            : { kind, groupIds: groupIds.slice(0, 4), thirdPlace };
       round = { kind: "bracket", ...timing, bracket };
     }
     const ok = await send({ type: "replaceFinalRound", sourceStageId: first.id, round });
@@ -1377,7 +1459,7 @@ function renderResults() {
       row,
       h("td", { text: m.number }),
       h("td", { text: timeOf(m.scheduledAt) }),
-      h("td", { text: matchContext(snap, m) }),
+      h("td", {}, matchContext(snap, m), chipFor(m)),
       h("td", { text: participantName(snap, m.home) }),
       h("td", { text: participantName(snap, m.away) }),
       h(
@@ -1624,6 +1706,7 @@ function renderDecisions() {
 function renderPublish() {
   const isPublic = snap.visibility === "public";
   const plan = `/t/${page.slug}`;
+  const missing = snap.publishMissing ?? [];
   const links = [
     [t.publish.plan, plan],
     [t.publish.tv, `${plan}/tv`],
@@ -1636,6 +1719,18 @@ function renderPublish() {
     {},
     h("h2", { text: t.steps.publish }),
     h("p", { text: isPublic ? t.publish.publicText : t.publish.draftText }),
+    !isPublic && missing.length > 0
+      ? h(
+          "div",
+          { class: "checklist" },
+          h("p", { text: t.publish.notReadyTitle }),
+          h(
+            "ul",
+            {},
+            missing.map((key) => h("li", { text: t.publish.missing[key] })),
+          ),
+        )
+      : null,
     button(
       isPublic ? t.publish.makeDraft : t.publish.makePublic,
       async () => {
@@ -1643,6 +1738,7 @@ function renderPublish() {
           render();
       },
       isPublic ? "button ghost" : "button",
+      { disabled: !isPublic && missing.length > 0 },
     ),
     h("h3", { text: t.publish.links }),
     h(
@@ -1680,21 +1776,15 @@ async function loadAudit(more = false) {
   if (step === "audit") render();
 }
 
-function auditWho(actor) {
-  if (actor.kind === "admin") return t.audit.organiser;
-  const link = (snap.helperLinks ?? []).find((l) => l.id === actor.linkId);
-  return fmt(t.audit.helper, { label: link?.label ?? "" });
-}
-
-function auditWhat(entry) {
-  const match = snap.matches.find((m) => m.id === entry.subject);
-  const subject = match ? fmt(t.common.matchNumber, { n: match.number }) : (entry.subject ?? "");
-  const after =
-    entry.after && typeof entry.after === "object" && "score" in entry.after && entry.after.score
-      ? `${entry.after.score.home}:${entry.after.score.away}`
-      : "";
-  return [entry.type, subject, after].filter(Boolean).join(" · ");
-}
+/** What the activity sentences name: matches, their sides and helper links of the current state. */
+const activityView = {
+  matchNumber: (id) => snap.matches.find((m) => m.id === id)?.number ?? null,
+  sideName: (id, side) => {
+    const match = snap.matches.find((m) => m.id === id);
+    return match ? participantName(snap, match[side]) : null;
+  },
+  linkLabel: (id) => (snap.helperLinks ?? []).find((l) => l.id === id)?.label ?? null,
+};
 
 function renderAudit() {
   if (audit.entries.length === 0 && !audit.loading) {
@@ -1708,34 +1798,17 @@ function renderAudit() {
     audit.entries.length === 0
       ? h("p", { class: "muted", text: t.audit.empty })
       : h(
-          "div",
-          { class: "table-wrap" },
-          h(
-            "table",
-            { class: "data" },
+          "ol",
+          { class: "activity" },
+          audit.entries.map((entry) =>
             h(
-              "thead",
+              "li",
               {},
-              h(
-                "tr",
-                {},
-                [t.audit.at, t.audit.who, t.audit.what].map((x) =>
-                  h("th", { scope: "col", text: x }),
-                ),
-              ),
-            ),
-            h(
-              "tbody",
-              {},
-              audit.entries.map((e) =>
-                h(
-                  "tr",
-                  {},
-                  h("td", { text: new Date(e.at).toLocaleString(document.documentElement.lang) }),
-                  h("td", { text: auditWho(e.actor) }),
-                  h("td", { class: "mono", text: auditWhat(e) }),
-                ),
-              ),
+              h("time", {
+                datetime: entry.at,
+                text: new Date(entry.at).toLocaleString(document.documentElement.lang),
+              }),
+              h("span", { text: activityLine({ entry, view: activityView, audit: t.audit, fmt }) }),
             ),
           ),
         ),

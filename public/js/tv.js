@@ -3,6 +3,7 @@
 // fallback, and a screen wake lock where the browser has one.
 
 import { dateText, fill, fmt, h, readData, showConnection, slot, t } from "./core.js";
+import { emptyText } from "./empty-states.js";
 import { connectLive } from "./live.js";
 import {
   columnMatches,
@@ -107,19 +108,29 @@ function render(force) {
   if (schedule) fill(schedule, scheduleTable(snapshot, {}, { short: true }));
   fill(
     slot("live"),
-    matchList(snapshot, pick(snapshot, snapshot.live), t.plan.noLive, {
+    matchList(snapshot, pick(snapshot, snapshot.live), emptyText(snapshot, "noLive", t.plan), {
       short: true,
     }),
   );
   fill(
     slot("next"),
-    matchList(snapshot, pick(snapshot, snapshot.next).slice(0, 3), t.plan.noNext, { short: true }),
+    matchList(
+      snapshot,
+      pick(snapshot, snapshot.next).slice(0, 3),
+      emptyText(snapshot, "noNext", t.plan),
+      { short: true },
+    ),
   );
   fill(
     slot("recent"),
-    matchList(snapshot, pick(snapshot, snapshot.recent).slice(0, 2), t.plan.noResults, {
-      short: true,
-    }),
+    matchList(
+      snapshot,
+      pick(snapshot, snapshot.recent).slice(0, 2),
+      emptyText(snapshot, "noResults", t.plan),
+      {
+        short: true,
+      },
+    ),
   );
 }
 

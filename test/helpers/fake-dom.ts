@@ -1,0 +1,187 @@
+/**
+ * The least of a DOM that the page modules in `public/js` need to run in a test: elements with
+ * children, text, attributes and flags, and a document that serves the data blocks of a page and
+ * one node per `data-slot`. Selectors: `tag`, `.class`, `[data-slot="x"]` and `[data-match="x"]`,
+ * joined by spaces for descendants.
+ */
+
+export class FakeNode {
+  children: FakeNode[] = [];
+  attrs: Record<string, string> = {};
+  dataset: Record<string, string> = {};
+  private storedHidden: boolean | undefined;
+  private storedValue: string | undefined;
+  private storedChecked: boolean | undefined;
+  private readonly listeners = new Map<string, ((event: object) => unknown)[]>();
+  /** The controls of a form by name, as `form.elements`. */
+  elements: Record<string, FakeNode> = {};
+  private own = "";
+  constructor(readonly tag: string) {}
+
+  get textContent(): string {
+    return this.own + this.children.map((child) => child.textContent).join("");
+  }
+  set textContent(text: string) {
+    this.own = text;
+    this.children = [];
+  }
+  /** The text of the node and its descendants. */
+  text(): string {
+    return this.textContent;
+  }
+  get hidden(): boolean {
+    return this.storedHidden ?? "hidden" in this.attrs;
+  }
+  set hidden(value: boolean) {
+    this.storedHidden = value;
+  }
+  /** The value of a control: what was set, else its `value` attribute. */
+  get value(): string {
+    return this.storedValue ?? this.attrs.value ?? "";
+  }
+  set value(value: string) {
+    this.storedValue = String(value);
+  }
+  get checked(): boolean {
+    return this.storedChecked ?? "checked" in this.attrs;
+  }
+  set checked(value: boolean) {
+    this.storedChecked = value;
+  }
+  /** `open` of a details element. */
+  get open(): boolean {
+    return "open" in this.attrs;
+  }
+  get options(): FakeNode[] {
+    return this.children;
+  }
+  get disabled(): boolean {
+    return "disabled" in this.attrs;
+  }
+  set disabled(value: boolean) {
+    if (value) this.attrs.disabled = "";
+    else delete this.attrs.disabled;
+  }
+  get classList() {
+    return { contains: (name: string) => this.classes().includes(name) };
+  }
+  classes(): string[] {
+    return (this.attrs.class ?? "").split(" ").filter(Boolean);
+  }
+  append(...nodes: (FakeNode | undefined)[]): void {
+    this.children.push(...nodes.filter((n): n is FakeNode => n !== undefined));
+  }
+  replaceChildren(...nodes: (FakeNode | undefined)[]): void {
+    this.own = "";
+    this.children = [];
+    this.append(...nodes);
+  }
+  setAttribute(name: string, value: string): void {
+    this.attrs[name] = value;
+  }
+  removeAttribute(name: string): void {
+    delete this.attrs[name];
+  }
+  addEventListener(type: string, listener: (event: object) => unknown): void {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+  /** Runs the listeners of an event, as the browser would, and waits for async ones. */
+  async fire(type: string, event: object = {}): Promise<void> {
+    const target = { target: this, preventDefault: () => {}, ...event };
+    for (const listener of this.listeners.get(type) ?? []) await listener(target);
+  }
+  /** Every node below this one that the predicate accepts. */
+  find(predicate: (node: FakeNode) => boolean): FakeNode[] {
+    return this.children.flatMap((child) => [
+      ...(predicate(child) ? [child] : []),
+      ...child.find(predicate),
+    ]);
+  }
+  closest(): null {
+    return null;
+  }
+  focus(): void {}
+
+  /** One compound selector: `tag`, `.class` and `[name="value"]` parts, in any mix: `input[name="x"]`. */
+  private is(part: string): boolean {
+    const [, tag = "", rest = ""] = /^([a-z0-9]*)(.*)$/.exec(part) ?? [];
+    if (tag && this.tag !== tag) return false;
+    for (const [, className] of rest.matchAll(/\.([\w-]+)/g)) {
+      if (!this.classes().includes(className as string)) return false;
+    }
+    for (const [, name, value] of rest.matchAll(/\[([\w-]+)="([^"]*)"\]/g)) {
+      if (this.attrs[name as string] !== value) return false;
+    }
+    return true;
+  }
+
+  querySelectorAll(selector: string): FakeNode[] {
+    const parts = selector.trim().split(/\s+/);
+    const found: FakeNode[] = [];
+    const walk = (node: FakeNode, ancestors: FakeNode[]) => {
+      for (const child of node.children) {
+        let part = parts.length - 2;
+        for (const ancestor of ancestors.toReversed()) {
+          if (part >= 0 && ancestor.is(parts[part] as string)) part -= 1;
+        }
+        if (child.is(parts.at(-1) as string) && part < 0) found.push(child);
+        walk(child, [...ancestors, child]);
+      }
+    };
+    walk(this, []);
+    return found;
+  }
+  querySelector(selector: string): FakeNode | null {
+    return this.querySelectorAll(selector)[0] ?? null;
+  }
+}
+
+interface PageData {
+  /** The page text block: `{ locale, ui }`. */
+  ui: unknown;
+  /** JSON data blocks of the page by element id. */
+  data?: Record<string, unknown>;
+  /** Children a slot has before the page code runs, e.g. the first option of a select. */
+  slotChildren?: Record<string, FakeNode[]>;
+}
+
+export class FakeDocument {
+  readonly documentElement = { lang: "de" };
+  readonly activeElement = null;
+  readonly body = new FakeNode("body");
+  private readonly slots = new Map<string, FakeNode>();
+
+  constructor(private readonly page: PageData) {}
+
+  /** The node of `data-slot="name"`, made on first use. */
+  slot(name: string): FakeNode {
+    let node = this.slots.get(name);
+    if (!node) {
+      node = new FakeNode("div");
+      node.attrs["data-slot"] = name;
+      node.hidden = true;
+      node.append(...(this.page.slotChildren?.[name] ?? []));
+      this.slots.set(name, node);
+    }
+    return node;
+  }
+
+  getElementById = (id: string): { textContent: string } | null => {
+    if (id === "turnierwand-ui") return { textContent: JSON.stringify(this.page.ui) };
+    const data = this.page.data?.[id];
+    return data === undefined ? null : { textContent: JSON.stringify(data) };
+  };
+  querySelector = (selector: string): FakeNode | null => {
+    const slot = /^\[data-slot="(.+)"\]$/.exec(selector);
+    return slot ? this.slot(slot[1] as string) : this.body.querySelector(selector);
+  };
+  querySelectorAll = (selector: string): FakeNode[] => this.body.querySelectorAll(selector);
+  createElement = (tag: string): FakeNode => new FakeNode(tag);
+  createElementNS = (_namespace: string, tag: string): FakeNode => new FakeNode(tag);
+  createTextNode = (text: string): FakeNode => {
+    const node = new FakeNode("#text");
+    node.textContent = text;
+    return node;
+  };
+  addEventListener(): void {}
+}

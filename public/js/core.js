@@ -3,6 +3,7 @@
 
 import { errorMessage } from "./error-text.js";
 import { requestJson } from "./net.js";
+import { knockoutRound } from "./round-name.js";
 import { scoreParts } from "./score.js";
 
 const uiData = JSON.parse(document.getElementById("turnierwand-ui")?.textContent ?? "{}");
@@ -165,7 +166,8 @@ export function matchContext(snapshot, match) {
       ? t.plan.final
       : fmt(t.plan.placeMatch, { place: match.decides.winner });
   }
-  return t.common.bracketStage;
+  const round = knockoutRound(match, snapshot.matches);
+  return round ? t.plan[round] : t.common.bracketStage;
 }
 
 /**

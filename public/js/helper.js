@@ -20,6 +20,7 @@ import {
   t,
   timeOf,
 } from "./core.js";
+import { planPending } from "./empty-states.js";
 import { connectLive } from "./live.js";
 import { COMMAND_TIMEOUT_MS } from "./net.js";
 import {
@@ -249,6 +250,20 @@ function showDropped(entries) {
       : null,
   );
   node.hidden = false;
+}
+
+/** Slots with buttons that send something to the room. */
+const ACTION_SLOTS = ["matches", "stuck", "not-sent"];
+
+/**
+ * The room ended the link for good: every button is off, so no tap fails, and the notice says
+ * why. A list of entries that were not sent (`showDropped`) stays as it is.
+ */
+function lockPage() {
+  for (const name of ACTION_SLOTS) {
+    for (const button of slot(name).querySelectorAll("button")) button.disabled = true;
+  }
+  if (slot("notice")?.hidden) notice(t.errors.linkRevoked);
 }
 
 /**
@@ -726,7 +741,10 @@ function render() {
   if (running.length) sections.push(h("h2", { text: t.helper.running }), running.map(liveCard));
   if (next.length) sections.push(h("h2", { text: t.helper.upcoming }), next.map(scheduledCard));
   if (done.length) sections.push(h("h2", { text: t.helper.done }), done.map(doneCard));
-  if (sections.length === 0) sections.push(h("p", { class: "muted", text: t.helper.noMatches }));
+  if (sections.length === 0) {
+    const none = planPending(snapshot) ? t.plan.planPending : t.helper.noMatches;
+    sections.push(h("p", { class: "muted", text: none }));
+  }
   // Keep the focus on the button that was pressed across the re-render.
   const active = document.activeElement;
   const focusKey =
@@ -745,6 +763,7 @@ function render() {
     );
     again?.focus();
   }
+  if (liveStatus === "linkRevoked") lockPage();
 }
 
 slot("field-filter").addEventListener("change", (event) => {
@@ -784,6 +803,7 @@ live = connectLive({
     if (state === "online") void flush();
     // The room closed the socket for good: list what still waits, the next send says why.
     if (state === "linkRevoked") {
+      render();
       if (loadQueue().length > 0) void flush();
       else showDropped([]);
     }

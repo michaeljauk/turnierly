@@ -14,6 +14,8 @@ import {
   teamName,
   timeOf,
 } from "./core.js";
+import { emptyText } from "./empty-states.js";
+import { hasSeveralFields } from "./field-chip.js";
 import { qrPath } from "./qr.js";
 import { scoreParts } from "./score.js";
 
@@ -166,7 +168,9 @@ export function groupTables(snapshot, options = {}) {
   const groups = snapshot.groups
     .filter((g) => !options.group || g.id === options.group)
     .filter((g) => (g.liveTable?.rows ?? g.table.rows).length > 0);
-  if (groups.length === 0) return h("p", { class: "muted empty", text: t.plan.noResults });
+  if (groups.length === 0) {
+    return h("p", { class: "muted empty", text: emptyText(snapshot, "noResults", t.plan) });
+  }
   return h(
     "div",
     { class: "tables" },
@@ -228,14 +232,19 @@ const clamped = (text, extraClass = "") =>
 const SHORT_LABEL_LENGTH = 8;
 
 /** The group or stage cell: a longer label ("Finalrunde") gets a class that shrinks its type. */
-function contextCell(snapshot, match) {
+function contextCell(snapshot, match, withFieldChip) {
   const label = matchContext(snapshot, match);
   return h(
     "td",
     { title: label },
     clamped(label, label.length > SHORT_LABEL_LENGTH ? "long-label" : ""),
+    withFieldChip ? fieldChip(match) : null,
   );
 }
+
+/** "Feld 1" as a small chip. The style sheet shows it where the field column is hidden. */
+export const fieldChip = (match) =>
+  h("span", { class: "field-chip", text: fmt(t.common.field, { n: match.field }) });
 
 function nameCell(snapshot, participant, options) {
   const name = participantName(snapshot, participant, options.short);
@@ -262,7 +271,10 @@ export function scheduleTable(snapshot, filter = {}, options = {}) {
     snapshot.matches.map((m) => m.id),
     filter,
   );
-  if (matches.length === 0) return h("p", { class: "muted empty", text: t.plan.noMatches });
+  if (matches.length === 0) {
+    return h("p", { class: "muted empty", text: emptyText(snapshot, "noMatches", t.plan) });
+  }
+  const withFieldChip = hasSeveralFields(snapshot.matches);
   const wrap = h(
     "div",
     { class: "table-wrap" },
@@ -298,7 +310,7 @@ export function scheduleTable(snapshot, filter = {}, options = {}) {
             h("td", {
               text: options.fieldShort ? fmt(t.plan.fieldShort, { n: m.field }) : m.field,
             }),
-            contextCell(snapshot, m),
+            contextCell(snapshot, m, withFieldChip),
             nameCell(snapshot, m.home, options),
             nameCell(snapshot, m.away, options),
             h(

@@ -4,10 +4,10 @@ import { sha256Hex } from "../auth/crypto";
 import { groupGoverned, inviteNeedsOidc, oidcConfig } from "../auth/oidc";
 import { readSession, recentSignIn, SESSION_COOKIE, type SessionUser } from "../auth/session";
 import { type AppEnv, room } from "../http";
-import { findInvite } from "./auth";
 import {
   Document,
   formatDate,
+  helperLinkEnded,
   notFound,
   type PageContext,
   pageContext,
@@ -15,6 +15,7 @@ import {
 } from "../pages/layout";
 import { Lockup } from "../pages/brand";
 import { HomeBoard } from "../pages/home-board";
+import { dateIn, DEFAULT_TIME_ZONE } from "../pages/today";
 
 /**
  * Server-rendered pages. Each page is a frame plus the room's snapshot as JSON; the modules in
@@ -73,8 +74,14 @@ async function organiser(c: Context<AppEnv>): Promise<SessionUser | Response> {
   return c.redirect(`/login?next=${next}${lang}`, 302);
 }
 
-pages.get("/", (c) => {
+/** True once the first admin exists. */
+async function setupIsDone(env: Env): Promise<boolean> {
+  return (await env.DB.prepare("SELECT 1 AS done FROM setup WHERE id = 1").first()) !== null;
+}
+
+pages.get("/", async (c) => {
   const ctx = pageContext(c);
+  const setupOpen = !(await setupIsDone(c.env));
   return renderPage(
     c,
     <Document ctx={ctx} title="turnierwand" bodyClass="home" langSwitch path={pathOf(c)}>
@@ -91,10 +98,13 @@ pages.get("/", (c) => {
               <a class="button" href={href(ctx, "/login")}>
                 {ctx.t.home.organiserLogin}
               </a>
-              <a class="button ghost" href={href(ctx, "/setup")}>
-                {ctx.t.home.setupLink}
-              </a>
+              {setupOpen ? (
+                <a class="button ghost" href={href(ctx, "/setup")}>
+                  {ctx.t.home.setupLink}
+                </a>
+              ) : null}
             </p>
+            {setupOpen ? null : <p class="hint">{ctx.t.home.parentsLine}</p>}
           </div>
         </div>
       </main>
@@ -105,8 +115,7 @@ pages.get("/", (c) => {
 
 pages.get("/setup", async (c) => {
   const ctx = pageContext(c);
-  const done = await c.env.DB.prepare("SELECT 1 AS done FROM setup WHERE id = 1").first();
-  const open = Boolean(c.env.SETUP_TOKEN) && done === null;
+  const open = Boolean(c.env.SETUP_TOKEN) && !(await setupIsDone(c.env));
   return renderPage(
     c,
     <Document ctx={ctx} title={ctx.t.auth.setupTitle} script="auth.js" langSwitch path={pathOf(c)}>
@@ -193,50 +202,84 @@ pages.get("/login", (c) => {
   );
 });
 
+type InviteState =
+  | { kind: "valid"; role: SessionUser["role"] }
+  | { kind: "used" }
+  | { kind: "expired" };
+
+/**
+ * What an invite link can do right now. An unknown token and a used one are the same answer, and
+ * every token takes the same single query, so the page does not say which tokens exist.
+ */
+async function inviteState(env: Env, token: string): Promise<InviteState> {
+  const row = await env.DB.prepare(
+    "SELECT role, used_at, expires_at FROM invites WHERE token_hash = ?",
+  )
+    .bind(await sha256Hex(token))
+    .first<{ role: SessionUser["role"]; used_at: string | null; expires_at: number }>();
+  if (!row || row.used_at !== null) return { kind: "used" };
+  if (row.expires_at <= Math.floor(Date.now() / 1000)) return { kind: "expired" };
+  return { kind: "valid", role: row.role };
+}
+
 pages.get("/invite/:token", async (c) => {
   const ctx = pageContext(c);
   const oidc = oidcConfig(c.env);
   const token = c.req.param("token");
-  // With the group gate on, an organiser invite is accepted through the provider only. The page
-  // looks the invite up only then; an unknown invite keeps the page as it was.
-  const gated = oidc !== null && oidc.allowedGroups !== null;
-  const invite = gated ? await findInvite(c.env, token) : null;
-  const oidcOnly = invite !== null && inviteNeedsOidc(c.env, invite.role);
+  const state = await inviteState(c.env, token);
+  const t = ctx.t.auth;
+  // With the group gate on, an organiser invite is accepted through the provider only.
+  const oidcOnly = state.kind === "valid" && inviteNeedsOidc(c.env, state.role);
   return renderPage(
     c,
-    <Document ctx={ctx} title={ctx.t.auth.inviteTitle} script="auth.js" langSwitch path={pathOf(c)}>
+    <Document
+      ctx={ctx}
+      title={t.inviteTitle}
+      {...(state.kind === "valid" ? { script: "auth.js" } : {})}
+      langSwitch
+      path={pathOf(c)}
+    >
       <main id="main" class="page narrow auth">
         <div class="auth-panel">
           <Brand ctx={ctx} to="/" />
-          <h1>{ctx.t.auth.inviteTitle}</h1>
-          {oidcOnly ? null : (
-            <form class="card form" data-auth="invite">
-              <p>{ctx.t.auth.inviteIntro}</p>
-              <label>
-                {ctx.t.auth.displayName}
-                <input name="displayName" required maxlength={80} autocomplete="name" />
-              </label>
-              <button class="button" type="submit">
-                {ctx.t.auth.inviteSubmit}
-              </button>
-              <p class="form-status" role="status" aria-live="polite" />
-            </form>
+          <h1>{t.inviteTitle}</h1>
+          {state.kind === "valid" ? (
+            <>
+              {oidcOnly ? null : (
+                <form class="card form" data-auth="invite">
+                  <p>{state.role === "admin" ? t.inviteRoleAdmin : t.inviteRoleOrganiser}</p>
+                  <p>{t.inviteIntro}</p>
+                  <label>
+                    {t.displayName}
+                    <input name="displayName" required maxlength={80} autocomplete="name" />
+                  </label>
+                  <button class="button" type="submit">
+                    {t.inviteSubmit}
+                  </button>
+                  <p class="form-status" role="status" aria-live="polite" />
+                </form>
+              )}
+              {oidc ? (
+                <div class="card form" data-oidc="invite">
+                  {oidcOnly ? <p>{t.inviteRoleOrganiser}</p> : null}
+                  <p>{oidcOnly ? t.oidcInviteOnlyIntro : t.oidcInviteIntro}</p>
+                  <a
+                    class={oidcOnly ? "button" : "button ghost"}
+                    href={href(ctx, `/auth/oidc/start?invite=${encodeURIComponent(token)}`)}
+                  >
+                    {oidcButton(ctx, oidc.label)}
+                  </a>
+                </div>
+              ) : null}
+            </>
+          ) : (
+            <p class="card">{state.kind === "expired" ? t.inviteExpired : t.inviteUsed}</p>
           )}
-          {oidc ? (
-            <div class="card form" data-oidc="invite">
-              <p>{oidcOnly ? ctx.t.auth.oidcInviteOnlyIntro : ctx.t.auth.oidcInviteIntro}</p>
-              <a
-                class={oidcOnly ? "button" : "button ghost"}
-                href={href(ctx, `/auth/oidc/start?invite=${encodeURIComponent(token)}`)}
-              >
-                {oidcButton(ctx, oidc.label)}
-              </a>
-            </div>
-          ) : null}
         </div>
         <HomeBoard ctx={ctx} sample />
       </main>
     </Document>,
+    { status: state.kind === "valid" ? 200 : 404 },
   );
 });
 
@@ -455,72 +498,71 @@ pages.get("/admin", async (c) => {
         {rows.results.length === 0 ? (
           <p class="muted">{t.empty}</p>
         ) : (
-          <div class="table-wrap card">
-            <table class="data">
-              <thead>
-                <tr>
-                  <th scope="col">{t.name}</th>
-                  <th scope="col">{t.date}</th>
-                  <th scope="col">{t.venue}</th>
-                  <th scope="col">{t.visibility}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.results.map((r) => (
-                  <tr>
-                    <td>
-                      <a href={href(ctx, `/admin/t/${r.slug}`)}>{r.name}</a>
-                    </td>
-                    <td>{formatDate(ctx.locale, r.date)}</td>
-                    <td>{r.venue ?? ""}</td>
-                    <td>
-                      <span class={`badge ${r.visibility}`}>
-                        {r.visibility === "public" ? t.public : t.draft}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ul class="tournament-cards">
+            {rows.results.map((r) => (
+              <li class="card">
+                <div class="card-head">
+                  <h2>{r.name}</h2>
+                  <span class={`badge ${r.visibility}`}>
+                    {r.visibility === "public" ? t.public : t.draft}
+                  </span>
+                </div>
+                <p class="muted">
+                  {formatDate(ctx.locale, r.date)}
+                  {r.venue ? ` · ${r.venue}` : ""}
+                </p>
+                <a
+                  class="button ghost"
+                  href={href(ctx, `/admin/t/${r.slug}`)}
+                  aria-label={ctx.f(t.openNamed, { name: r.name })}
+                >
+                  {t.open}
+                </a>
+              </li>
+            ))}
+          </ul>
         )}
-        <section class="card form" aria-labelledby="new-title">
-          <h2 id="new-title">{t.newTitle}</h2>
-          <form data-form="create" class="grid-form">
-            <label>
-              {t.name}
-              <input name="name" required maxlength={120} />
-            </label>
-            <label>
-              {t.slug}
-              <input
-                name="slug"
-                required
-                pattern="[a-z0-9](?:[a-z0-9\-]{0,62}[a-z0-9])?"
-                maxlength={64}
-              />
-              <small class="hint">{t.slugHint}</small>
-            </label>
-            <label>
-              {t.date}
-              <input name="date" type="date" required />
-            </label>
-            <label>
-              {t.startTime}
-              <input name="time" type="time" required value="09:00" />
-            </label>
-            <label>
-              {t.venue}
-              <input name="venue" maxlength={120} />
-            </label>
-            <div class="form-actions">
-              <button class="button" type="submit">
-                {t.create}
-              </button>
-              <p class="form-status" role="status" aria-live="polite" />
-            </div>
-          </form>
-        </section>
+        <details class="new-tournament" open={rows.results.length === 0}>
+          <summary class="button">{t.newButton}</summary>
+          <section class="card form" aria-labelledby="new-title">
+            <h2 id="new-title">{t.newTitle}</h2>
+            <form data-form="create" class="grid-form" novalidate>
+              <label>
+                {t.name}
+                <input name="name" required maxlength={120} autocomplete="off" />
+              </label>
+              <div class="slug-field">
+                <p class="slug-preview" data-slot="slug-preview" />
+                <button type="button" class="link-button" data-action="slug-change">
+                  {t.slugChange}
+                </button>
+                <label class="slug-input" hidden>
+                  {t.slug}
+                  <input name="slug" maxlength={64} autocomplete="off" spellcheck={false} />
+                </label>
+                <p class="hint" data-slot="slug-problem" role="alert" />
+              </div>
+              <label>
+                {t.date}
+                <input name="date" type="date" required value={dateIn(DEFAULT_TIME_ZONE)} />
+              </label>
+              <label>
+                {t.startTime}
+                <input name="time" type="time" required value="09:00" />
+              </label>
+              <label>
+                {t.venue}
+                <input name="venue" maxlength={120} />
+              </label>
+              <div class="form-actions">
+                <button class="button" type="submit">
+                  {t.create}
+                </button>
+                <p class="form-status" role="status" aria-live="polite" />
+              </div>
+            </form>
+          </section>
+        </details>
         {user.role === "admin" ? (
           <section class="card form" aria-labelledby="invite-title">
             <h2 id="invite-title">{t.inviteTitle}</h2>
@@ -631,13 +673,13 @@ pages.get("/admin/t/:slug", async (c) => {
 pages.get("/h/:token", async (c) => {
   const ctx = pageContext(c);
   const token = c.req.param("token");
-  if (!HELPER_TOKEN.test(token)) return notFound(c, ctx);
+  if (!HELPER_TOKEN.test(token)) return helperLinkEnded(c, ctx);
   const link = await c.env.DB.prepare(
     "SELECT tournament_id FROM helper_links WHERE token_hash = ? AND revoked_at IS NULL",
   )
     .bind(await sha256Hex(token))
     .first<{ tournament_id: string }>();
-  if (!link) return notFound(c, ctx);
+  if (!link) return helperLinkEnded(c, ctx);
   const snapshot = await room(c.env, link.tournament_id).publicSnapshot();
   if (snapshot.status !== 200) return notFound(c, ctx);
   const t = ctx.t.helper;

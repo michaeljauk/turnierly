@@ -17,6 +17,7 @@ import type {
   TiebreakCriterion,
   TournamentState,
 } from "../core/types";
+import { type PublishBlocker, publishBlockers } from "./publish";
 import type { HelperLinkInfo, RoomMeta, Sponsor } from "./types";
 
 /**
@@ -133,6 +134,8 @@ export interface AdminSnapshot extends PublicSnapshot {
   issues: Issue[];
   conflicts: Conflict[];
   helperLinks: HelperLinkInfo[];
+  /** What the tournament still needs before it can go public (`publishBlockers`). */
+  publishMissing: PublishBlocker[];
 }
 
 const LIST_LIMIT = 8;
@@ -329,5 +332,6 @@ export function buildAdminSnapshot(
     issues: validateTournament(state),
     conflicts: scheduleConflicts(state),
     helperLinks: meta.helperLinks,
+    publishMissing: publishBlockers(state),
   };
 }

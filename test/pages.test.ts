@@ -170,7 +170,7 @@ describe("helper page", () => {
     });
     const revoked = await page(`/h/${token}`);
     expect(revoked.res.status).toBe(404);
-    expect(revoked.html).toContain("Nicht gefunden");
+    expect(revoked.html).toContain("Dieser Helferlink ist beendet.");
     // A dead link still shows whose page this is and the way home.
     expect(revoked.html).toContain('<a class="brand" href="/">');
   });

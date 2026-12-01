@@ -2,6 +2,7 @@
 // empty score boxes for unplayed matches, the group tables and a QR code to the live plan.
 
 import { dateText, fill, fmt, h, readData, slot, t } from "./core.js";
+import { emptyText } from "./empty-states.js";
 import { groupTables, qrCode, renderHeader, scheduleTable } from "./views.js";
 
 const snapshot = readData("turnierwand-snapshot");
@@ -45,7 +46,12 @@ function render() {
       ),
     );
   }
-  fill(slot("schedule"), parts.length ? parts : h("p", { class: "muted", text: t.plan.noMatches }));
+  fill(
+    slot("schedule"),
+    parts.length
+      ? parts
+      : h("p", { class: "muted", text: emptyText(snapshot, "noMatches", t.plan) }),
+  );
   const tables = slot("tables");
   if (tables && !snapshot.tournament.hideRanking) fill(tables, groupTables(snapshot));
   const url = new URL(location.pathname.replace(/\/print$/, ""), location.origin);

@@ -8,6 +8,8 @@
  */
 import type { IssueCode } from "../core/issues";
 import type { ErrorCode } from "../errors";
+import type { AuditSentenceKey } from "../room/audit";
+import type { PublishBlocker } from "../room/publish";
 
 const ordinal = (n: number): string => {
   const tens = n % 100;
@@ -46,7 +48,7 @@ export const en = {
       online: "Live",
       connecting: "Connecting …",
       offline: "Offline",
-      linkGone: "Link no longer valid",
+      linkGone: "Helper link ended",
       notPublic: "Tournament not public",
       asOfLabel: "As of {time}",
       updatedAt: "Updated {time}",
@@ -74,6 +76,8 @@ export const en = {
       intro: "Build the schedule, enter goals on a phone, show the table on the hall TV at once.",
       organiserLogin: "Organiser login",
       setupLink: "First setup",
+      parentsLine:
+        "Looking for a schedule? Scan the QR code of the organisers or open the link they sent you.",
     },
     auth: {
       setupTitle: "First setup",
@@ -90,6 +94,12 @@ export const en = {
       inviteTitle: "Accept invite",
       inviteIntro: "Create a passkey to join as an organiser.",
       inviteSubmit: "Create passkey and join",
+      inviteRoleOrganiser:
+        "You are invited as an organiser: you create tournaments and enter results.",
+      inviteRoleAdmin:
+        "You are invited as an admin: you manage tournaments and can invite more people.",
+      inviteUsed: "This invite was already used. Ask the person who invited you for a new invite.",
+      inviteExpired: "This invite has expired. Ask the person who invited you for a new invite.",
       noPasskey: "This browser cannot use passkeys.",
       working: "Waiting for the passkey …",
       logout: "Sign out",
@@ -154,7 +164,7 @@ export const en = {
     },
     admin: {
       title: "Tournaments",
-      empty: "No tournaments yet.",
+      empty: 'No tournaments yet. Create the first one with "New tournament".',
       name: "Name",
       date: "Date",
       venue: "Venue",
@@ -162,15 +172,25 @@ export const en = {
       draft: "Draft",
       public: "Public",
       open: "Open",
+      openNamed: "Open: {name}",
       newTitle: "New tournament",
       slug: "Address name",
-      slugHint: "Lowercase letters, digits and hyphens. The public plan is at /t/<name>.",
+      slugPreview: "Address of the plan: {path}",
+      slugChange: "change",
+      slugProblems: {
+        empty: "The address is missing. Give the tournament a name.",
+        characters:
+          "The address may only have lowercase letters, digits and hyphens, for example hall-cup-2027.",
+        edges: "The address must not start or end with a hyphen. Remove it.",
+        tooLong: "The address is too long. Shorten it to 64 characters at most.",
+      },
       startTime: "Start time",
       create: "Create",
       inviteTitle: "Invite organisers",
       inviteRole: "Role",
-      roleAdmin: "Admin",
-      roleOrganiser: "Organiser",
+      roleAdmin: "Admin: also invites people",
+      roleOrganiser: "Organiser: tournaments and results",
+      newButton: "New tournament",
       inviteCreate: "Create invite link",
       inviteHint: "The link works once and for 7 days. Send it to one person.",
       allTournaments: "All tournaments",
@@ -190,6 +210,18 @@ export const en = {
     },
     settings: {
       timezone: "Time zone",
+      zones: {
+        "Europe/Vienna": "Vienna",
+        "Europe/Berlin": "Berlin",
+        "Europe/Zurich": "Zurich",
+        "Europe/Rome": "Rome",
+        "Europe/Ljubljana": "Ljubljana",
+        "Europe/Prague": "Prague",
+        "Europe/Budapest": "Budapest",
+        "Europe/London": "London",
+      },
+      advanced: "Advanced",
+      advancedHint: "Time zone, tiebreak order, sponsor and ranking.",
       points: "Points",
       win: "Win",
       draw: "Draw",
@@ -201,8 +233,7 @@ export const en = {
       sponsorName: "Sponsor name",
       sponsorLogo: "Sponsor logo (https address)",
       hideRanking: "Hide ranking",
-      hideRankingHint:
-        "For youth tournaments: group tables, live tables, the shoot-out order and the final ranking are not public. Results stay visible, and so does who plays whom in later rounds: the plan must tell every team where to play.",
+      hideRankingHint: "For youth tournaments: tables and the final ranking are not public.",
       saveDetails: "Save details",
       saveRules: "Save rules",
     },
@@ -218,7 +249,7 @@ export const en = {
     },
     teams: {
       count: "{n} teams",
-      empty: "No teams yet.",
+      empty: "No teams yet. Add the first teams below.",
       editHint: "Tap a name to change it. Matches and results stay.",
       name: "Name of {team}",
       shortName: "Short name of {team}",
@@ -239,7 +270,9 @@ export const en = {
     },
     groups: {
       stage: "Group stage",
-      count: "Number of groups",
+      count: "How many groups?",
+      summary: "{teams} teams in {groups} groups: {sizes}.",
+      settingsTitle: "Match time, break and fields",
       matchMinutes: "Match time (minutes)",
       pauseMinutes: "Break (minutes)",
       fields: "Fields",
@@ -256,7 +289,7 @@ export const en = {
     schedule: {
       generate: "Generate schedule",
       replaces: "A new schedule replaces the current one. Continue?",
-      empty: "No schedule yet.",
+      empty: "No schedule yet. Add teams and groups first, then create the schedule.",
       time: "Time",
       match: "No.",
       field: "Field",
@@ -290,6 +323,17 @@ export const en = {
       needsFour: "Needs exactly 4 groups.",
       stage: "Final stage",
       current: "Current final round: {n} matches.",
+      previewTitle: "This makes these matches:",
+      previewNone: "No more matches follow the group stage.",
+      previewPlacement: "Placement matches: 1st against 1st, 2nd against 2nd and so on.",
+      previewQuarterfinals:
+        "Quarterfinals: 4 matches from the first two places of the four groups.",
+      previewSemifinals: "Semifinals: 1st {a} against 2nd {b} and 1st {b} against 2nd {a}.",
+      previewSemifinalsFromQuarters: "Semifinals: 2 matches.",
+      previewThirdPlace: "Match for third place.",
+      previewFinal: "Final.",
+      previewPlacementsBelow: "Placement matches for fifth place and lower.",
+      previewFollowUp: "Another group round: {groups} groups with the group places {ranks}.",
     },
     helpers: {
       intro:
@@ -302,7 +346,7 @@ export const en = {
       revoked: "revoked",
       active: "active",
       createdAt: "created {time}",
-      none: "No helper links yet.",
+      none: "No helper links yet. Create one link for each field above.",
     },
     results: {
       intro: "Enter or correct results. Helpers do the same on the helper link.",
@@ -334,6 +378,11 @@ export const en = {
       publicText: "The tournament is public. Anyone with the address sees the plan.",
       makePublic: "Publish",
       makeDraft: "Back to draft",
+      notReadyTitle: "Before you publish, this is missing:",
+      missing: {
+        teams: "Teams: Add the teams in the Teams step.",
+        plan: "Schedule: Add the groups in the Groups step and create the plan in the Schedule step.",
+      } satisfies Record<PublishBlocker, string>,
       links: "Public pages",
       plan: "Plan",
       tv: "TV",
@@ -342,13 +391,44 @@ export const en = {
       embed: "Embed",
     },
     audit: {
-      at: "Time",
-      who: "Who",
-      what: "What",
       organiser: "Organiser",
       helper: "Helper {label}",
+      helperUnnamed: "Helper",
+      line: "{who}: {what}",
+      now: ", now {score}",
+      penaltiesCleared: "cleared",
+      unknown: "A change was saved.",
       more: "Load older entries",
-      empty: "No entries.",
+      empty: "No entries yet.",
+      sentences: {
+        create: "Tournament created",
+        updateSettings: "Settings changed",
+        setTeams: "Team list changed",
+        renameTeam: "Team renamed to {name}",
+        setStages: "Match length, breaks and fields saved",
+        setGroups: "Groups saved",
+        generateGroupSchedule: "Group stage schedule created",
+        addBracket: "Final matches added to the schedule",
+        reorderMatches: "Order of the matches changed",
+        setRankOverride: "Place in a table set by hand",
+        setShootout: "Result of the shoot-out after the group entered",
+        setFollowUpGroups: "Further group round created",
+        clearStage: "Schedule of a stage deleted",
+        replaceFinalRound: "Final round created again",
+        drawLots: "Lots drawn",
+        updateDetails: "Tournament details changed",
+        published: "Tournament published",
+        unpublished: "Tournament set back to draft",
+        rotateHelperLink: "Helper link {label} created",
+        revokeHelperLink: "Helper link {label} ended",
+        startMatch: "Kick-off match {match}: {home} against {away}",
+        goal: "Goal for {team}, match {match}{now}",
+        goalTaken: "Goal for {team} taken back, match {match}{now}",
+        setScore: "Score of match {match} set to {score}",
+        setPenalties: "Shoot-out of match {match}: {penalties}",
+        finishMatch: "Full time match {match}: {home} {score} {away}",
+        undo: "Last entry of match {match} taken back{now}",
+      } satisfies Record<AuditSentenceKey, string>,
     },
     issues: {
       title: "Problems",
@@ -402,8 +482,8 @@ export const en = {
         "The teams of this match are not decided yet. Wait for the matches before it or ask the organisers.",
       dependentStarted:
         "A match that depends on this result has already started. Ask the organisers.",
-      linkInvalid: "This helper link does not work anymore. Ask the organisers for a new link.",
-      linkRevoked: "This helper link does not work anymore. Ask the organisers for a new link.",
+      linkInvalid: "This helper link has ended. Ask the organisers for the new QR code.",
+      linkRevoked: "This helper link has ended. Ask the organisers for the new QR code.",
       forbidden: "You cannot do this here. Ask the organisers.",
       slugTaken: "This address name is taken. Choose another one.",
       stageStarted:
@@ -419,6 +499,8 @@ export const en = {
       passkeyExists: "This passkey is registered already. Sign in with it.",
       scoreOutOfRange: "A score must be between 0 and 99. Enter a number in that range.",
       notLevel: "Penalties need a level score. Check the score.",
+      notReady:
+        "The tournament is not ready to be published. Add first what the list says is missing.",
       alreadyDrawn: "The lots are drawn and stand. Ask the organisers if it is wrong.",
       reasonRequired: "A place by hand needs a reason. Enter a reason.",
       cannotSchedule:
@@ -477,6 +559,7 @@ export const en = {
       team: "Team",
       allGroups: "All groups",
       allTeams: "All teams",
+      planPending: "The schedule is coming.",
       noLive: "Break. No match on right now.",
       noNext: "No match left to play.",
       noResults: "No results yet.",
@@ -496,6 +579,8 @@ export const en = {
       waitsFor: "waits for {criterion}",
       afterPenalties: "{home}:{away} on penalties",
       final: "Final",
+      semifinal: "Semifinal",
+      quarterfinal: "Quarterfinal",
       placeMatch: "Match for place {place}",
       sponsoredBy: "Presented by",
       rankingHidden: "The ranking is hidden for this tournament.",
@@ -516,6 +601,7 @@ export const en = {
     },
     helper: {
       title: "Enter goals",
+      endedTitle: "Helper link ended",
       intro: "Goal? Tap +1. Every goal counts once, even with two helpers.",
       field: "Field",
       allFields: "All fields",
@@ -547,8 +633,8 @@ export const en = {
       upcoming: "Up next",
       done: "Full time",
       dropped: "Not accepted ({entry}): {message}",
-      droppedAll: "The helper link no longer works. {n} entries were not sent:",
-      droppedAllOne: "The helper link no longer works. 1 entry was not sent:",
+      droppedAll: "This helper link has ended. {n} entries were not sent:",
+      droppedAllOne: "This helper link has ended. 1 entry was not sent:",
       retrying: "Sending again: {message}",
       waitingRepair:
         "Entries are waiting: the tournament does not load right now. They are sent once the organisers have repaired it.",
