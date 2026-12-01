@@ -3,3 +3,12 @@ packages:
 
 # Supply-chain cooldown: install only versions older than three days.
 minimumReleaseAge: 4320
+
+# dependency-cruiser parses TypeScript through the TypeScript API. The root `typescript` 7.0
+# package has no API yet (it arrives in 7.1), so the boundary check gets its own TypeScript 6.
+# The exact version is a pin that Dependabot does not update: re-check it with the triggers in the ADR.
+# Remove this when `typescript` is 7.1 or later. See docs/adr/0001-toolchain-deviations.md.
+packageExtensions:
+  dependency-cruiser:
+    dependencies:
+      typescript: "npm:typescript@6.0.3"
