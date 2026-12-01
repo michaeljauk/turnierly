@@ -9,7 +9,7 @@ import { FakeDocument, FakeNode } from "./helpers/fake-dom";
  */
 
 const plan = messagesFor("de").ui.plan;
-const KEYS = ["noLive", "noNext", "noResults", "noMatches"] as const;
+const KEYS = ["noLive", "noNext", "noResults", "noMatches", "rankingPending"] as const;
 
 describe("empty text", () => {
   it("names the next step for every list while there are no matches", () => {
@@ -25,7 +25,10 @@ describe("empty text", () => {
 const live = vi.hoisted(() => ({}));
 vi.mock("../public/js/live.js", () => ({ connectLive: () => live }));
 
-const snapshotWith = (matches: unknown[]) => ({
+/** Before a plan exists the room still lists every team as a shared first place. */
+const SHARED_FIRST = [{ place: 1, teamId: "a", decidedBy: "points", shared: true }];
+
+const snapshotWith = (matches: unknown[], rows: unknown[] = []) => ({
   version: 1,
   updatedAt: "2027-01-09T09:00:00Z",
   tournament: {
@@ -43,7 +46,7 @@ const snapshotWith = (matches: unknown[]) => ({
   live: [],
   next: [],
   recent: [],
-  finalRanking: { rows: [], complete: false },
+  finalRanking: { rows, complete: false },
 });
 
 async function openPublicPlan(snapshot: unknown): Promise<FakeDocument> {
@@ -81,6 +84,11 @@ describe("public plan without a plan", () => {
       expect(page.slot(name).text(), name).toBe("Der Spielplan folgt.");
     }
     expect(page.slot("tables").text()).toBe("Der Spielplan folgt.");
+  });
+
+  it("does not show a final ranking of shared first places before there is a plan", async () => {
+    const page = await openPublicPlan(snapshotWith([], SHARED_FIRST));
+    expect(page.slot("ranking").text()).toBe("Der Spielplan folgt.");
   });
 
   it("keeps the break text for a tournament that has a plan but no live match", async () => {

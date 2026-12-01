@@ -11,7 +11,7 @@ export const planPending = (snapshot) => snapshot.matches.length === 0;
 /**
  * The text of an empty list.
  * @param {{ matches: unknown[] }} snapshot
- * @param {"noLive" | "noNext" | "noResults" | "noMatches"} key The text for a tournament with a plan.
+ * @param {"noLive" | "noNext" | "noResults" | "noMatches" | "rankingPending"} key The text for a tournament with a plan.
  * @param {Record<string, string>} plan The `plan` texts of the page.
  */
 export const emptyText = (snapshot, key, plan) =>

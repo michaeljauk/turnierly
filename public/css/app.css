@@ -2737,6 +2737,12 @@ details.advanced {
   padding: 4px 16px 12px;
 }
 
+@media (width <= 600px) {
+  details.advanced {
+    padding-inline: 10px;
+  }
+}
+
 details.advanced > summary {
   cursor: pointer;
   font-weight: 700;

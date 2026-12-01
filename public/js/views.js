@@ -14,7 +14,7 @@ import {
   teamName,
   timeOf,
 } from "./core.js";
-import { emptyText } from "./empty-states.js";
+import { emptyText, planPending } from "./empty-states.js";
 import { hasSeveralFields } from "./field-chip.js";
 import { qrPath } from "./qr.js";
 import { scoreParts } from "./score.js";
@@ -183,8 +183,8 @@ export function rankingTable(snapshot) {
   const rows = snapshot.finalRanking.rows;
   // Before any place is decided by a match or a final group, every row is a shared group rank.
   const decided = snapshot.finalRanking.complete || rows.some((r) => r.decidedBy !== "groupRank");
-  if (rows.length === 0 || !decided) {
-    return h("p", { class: "muted empty", text: t.plan.rankingPending });
+  if (rows.length === 0 || !decided || planPending(snapshot)) {
+    return h("p", { class: "muted empty", text: emptyText(snapshot, "rankingPending", t.plan) });
   }
   return h(
     "div",
