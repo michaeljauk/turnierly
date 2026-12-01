@@ -37,32 +37,59 @@ export const usesOneField = (matches) => new Set(matches.map((m) => m.field)).si
 const MATCHES_BEFORE_ANCHOR = 4;
 
 /**
- * Index of the match that the plan is laid out around: the first live match, else the first match
- * that is not final, else the match count (every match is final). A match that is still open
- * before a live one is left out of the view once it lies more than a few matches before.
+ * The matches that the plan is laid out around, as indexes: `first` and `last` are the first and
+ * the last live match (two fields can have two live matches). Without a live match both are the
+ * first match that is not final, else the match count (every match is final). A match that is
+ * still open before a live one is left out of the view once it lies more than a few matches
+ * before; `earlierOpen` names it.
  *
  * @param {{ status: string }[]} matches
+ * @returns {{ first: number, last: number }}
  */
-export function anchorIndex(matches) {
-  const live = matches.findIndex((m) => m.status === "live");
-  if (live >= 0) return live;
+export function anchorSpan(matches) {
+  const first = matches.findIndex((m) => m.status === "live");
+  if (first >= 0) {
+    const last = matches.reduce((at, m, i) => (m.status === "live" ? i : at), first);
+    return { first, last };
+  }
   const open = matches.findIndex((m) => m.status !== "final");
-  return open < 0 ? matches.length : open;
+  const anchor = open < 0 ? matches.length : open;
+  return { first: anchor, last: anchor };
 }
 
 /**
- * Index of the first match of the window. The anchor match stays inside the window at any column
- * height: a window of `perColumn` rows holds `perColumn * 2` matches.
+ * Index of the first match of the window. A window of `perColumn` rows holds `perColumn * 2`
+ * matches. The first anchor match stays inside it at any column height, and so does the last one
+ * when the window is long enough: it then shows fewer matches before the first anchor.
  *
- * @param {number} anchor Index from `anchorIndex`.
+ * @param {{ first: number, last: number }} span From `anchorSpan`.
  * @param {number | "all"} perColumn
  */
-export function windowStart(anchor, perColumn) {
-  const before =
-    perColumn === "all"
-      ? MATCHES_BEFORE_ANCHOR
-      : Math.min(MATCHES_BEFORE_ANCHOR, perColumn * 2 - 1);
-  return Math.max(0, anchor - before);
+export function windowStart({ first, last }, perColumn) {
+  if (perColumn === "all") return Math.max(0, first - MATCHES_BEFORE_ANCHOR);
+  const size = perColumn * 2;
+  const before = Math.min(MATCHES_BEFORE_ANCHOR, size - 1);
+  return Math.max(0, Math.min(first, Math.max(first - before, last - size + 1)));
+}
+
+/** Most match numbers that the hint on open matches before the window names. */
+const HINT_NUMBERS = 3;
+
+/**
+ * The open matches (neither final nor live) before the window that starts at `from`: the numbers
+ * of the first three and how many more there are. Null when there is none.
+ *
+ * @param {{ status: string, number: number }[]} matches
+ * @param {number} from
+ * @returns {{ numbers: number[], more: number } | null}
+ */
+export function earlierOpen(matches, from) {
+  const open = matches.slice(0, from).filter((m) => m.status !== "final" && m.status !== "live");
+  if (open.length === 0) return null;
+  return {
+    numbers: open.slice(0, HINT_NUMBERS).map((m) => m.number),
+    more: Math.max(0, open.length - HINT_NUMBERS),
+  };
 }
 
 /**
@@ -132,46 +159,59 @@ export const columnOptions = (matches) => ({
 });
 
 /**
- * Lays the full plan out. Draws once at the row height the card allows, below `limit` rows per
- * column. If the tables then overflow (names on two lines make rows taller), the rows that fit are
- * estimated from the measured height and the plan is drawn again, until it fits. Returns the rows
- * per column of the last draw.
+ * Lays the full plan out. Draws once at the row height the card allows. If the tables then
+ * overflow, it draws again until they fit: when a line above the tables (the hint on earlier open
+ * matches) took room, the rows share the card height less that line; when rows are taller than
+ * planned (names on two lines), the rows that fit are estimated from the measured height.
  *
- * `measure({ limit, matchCount })` gives the row maths, `draw(from, layout)` replaces the tables,
- * and `used()` returns `{ used, room, header, tallest }` in pixels for what was drawn.
+ * `measure({ limit, matchCount, lead })` gives the row maths for at most `limit` rows per column
+ * in the card less `lead` pixels, `draw(from, layout)` replaces the tables, and `used()` returns
+ * `{ used, room, lead, header, tallest }` in pixels for what was drawn.
  *
  * @param {{
  *   matchCount: number,
- *   anchor: number,
- *   limit: number,
- *   measure: (input: { limit: number, matchCount: number }) => ReturnType<typeof fullLayout>,
+ *   span: ReturnType<typeof anchorSpan>,
+ *   measure: (input: { limit: number, matchCount: number, lead: number }) => ReturnType<typeof fullLayout>,
  *   draw: (from: number, layout: ReturnType<typeof fullLayout>) => void,
- *   used: () => { used: number, room: number, header: number, tallest: number },
+ *   used: () => ReturnType<typeof tableUse>,
  * }} input
- * @returns {number | "all"}
  */
-export function settleFull({ matchCount, anchor, limit, measure, draw, used }) {
-  const remaining = matchCount - windowStart(anchor, "all");
-  let cap = limit;
+export function settleFull({ matchCount, span, measure, draw, used }) {
+  const remaining = matchCount - windowStart(span, "all");
+  let cap = Infinity;
+  let lead = 0;
   for (;;) {
-    const layout = measure({ limit: cap, matchCount: remaining });
-    draw(windowStart(anchor, layout.perColumn), layout);
-    if (layout.perColumn === "all" || layout.perColumn <= 1) return layout.perColumn;
+    const layout = measure({ limit: cap, matchCount: remaining, lead });
+    draw(windowStart(span, layout.perColumn), layout);
+    if (layout.perColumn === "all" || layout.perColumn <= 1) return;
     const pass = used();
-    if (pass.used <= pass.room + 1) return layout.perColumn;
-    cap = Math.min(layout.perColumn - 1, rowsThatFit({ rows: layout.rows, ...pass }));
+    if (pass.used <= pass.room + 1) return;
+    if (pass.lead > lead + 1) {
+      lead = pass.lead;
+      continue;
+    }
+    cap = Math.min(
+      layout.perColumn - 1,
+      rowsThatFit({
+        rows: layout.rows,
+        room: pass.room - pass.lead,
+        header: pass.header,
+        tallest: pass.tallest,
+      }),
+    );
   }
 }
 
 /**
  * What the drawn tables use of the card, in pixels: `used` from the top of the card content to the
- * lowest table edge, `room` the height of the card content, `header` the height of the header row
- * and `tallest` the height of the tallest body row. The plan fits when `used <= room`.
+ * lowest table edge, `room` the height of the card content, `lead` the height above the highest
+ * table (0 without a line above the tables), `header` the height of the header row and `tallest`
+ * the height of the tallest body row. The plan fits when `used <= room`.
  *
  * `room` is measured on the border box of the card, the row maths on its inner box: the
  * difference is the border width, which the one pixel of slack in `settleFull` covers.
  *
- * @param {{ bottom: number }[]} tables Rects of the drawn tables.
+ * @param {{ top: number, bottom: number }[]} tables Rects of the drawn tables.
  * @param {{ top: number, bottom: number }} card Rect of the card.
  * @param {{ top: number, bottom: number }} padding Padding of the card.
  * @param {{ header: { height: number }[], body: { height: number }[] }} rows Rects of the rows.
@@ -179,9 +219,11 @@ export function settleFull({ matchCount, anchor, limit, measure, draw, used }) {
 export function tableUse(tables, card, padding, rows) {
   const top = card.top + padding.top;
   const tallestOf = (rects) => rects.reduce((max, rect) => Math.max(max, rect.height), 0);
+  const highest = tables.reduce((min, rect) => Math.min(min, rect.top), Infinity);
   return {
     used: tables.reduce((max, rect) => Math.max(max, rect.bottom), top) - top,
     room: card.bottom - padding.bottom - top,
+    lead: tables.length > 0 ? highest - top : 0,
     header: tallestOf(rows.header),
     tallest: tallestOf(rows.body),
   };
@@ -204,33 +246,28 @@ export function afterFonts(fonts, run) {
  *
  * @param {() => void} run
  * @param {number} delay
- * @param {{ setTimeout: (f: () => void, ms: number) => unknown, clearTimeout: (id: unknown) => void }} timers
  */
-export function debounce(run, delay, timers = globalThis) {
+export function debounce(run, delay) {
   let id;
   return () => {
-    timers.clearTimeout(id);
-    id = timers.setTimeout(run, delay);
+    clearTimeout(id);
+    id = setTimeout(run, delay);
   };
 }
 
 /**
- * Remembers the layout key and the rows per column of the plan as drawn. A render draws again only
- * when the key changed or the caller forces it (late fonts). A forced render starts from the rows
- * of the last draw, any other from no cap.
+ * Remembers the layout key of the plan as drawn. A render draws again only when the key changed or
+ * the caller forces it (late fonts). Every draw starts from the estimate, so rows that got shorter
+ * after late fonts give more rows again; that costs at most one more pass.
  */
 export function layoutGate() {
   let drawnKey = null;
-  let drawnLimit = Infinity;
   return {
     /** @param {string} key @param {boolean} force */
     needsDraw: (key, force) => force || key !== drawnKey,
-    /** @param {boolean} force */
-    startLimit: (force) => (force ? drawnLimit : Infinity),
-    /** @param {string} key @param {number | "all"} perColumn */
-    drawn: (key, perColumn) => {
+    /** @param {string} key */
+    drawn: (key) => {
       drawnKey = key;
-      drawnLimit = perColumn === "all" ? Infinity : perColumn;
     },
   };
 }
@@ -250,7 +287,7 @@ export function layoutGate() {
  *     screen: () => number,
  *     portrait: () => boolean,
  *     draw: (from: number, layout: ReturnType<typeof fullLayout>) => void,
- *     readRows: () => { tables: { bottom: number }[], header: { height: number }[], body: { height: number }[] },
+ *     readRows: () => { tables: { top: number, bottom: number }[], header: { height: number }[], body: { height: number }[] },
  *   },
  * }} input
  */
@@ -263,13 +300,12 @@ export function layoutFull({ gate, snapshot, force, page }) {
       portrait: page.portrait(),
     });
   if (!gate.needsDraw(key(), force)) return;
-  const perColumn = settleFull({
+  settleFull({
     matchCount: snapshot.matches.length,
-    anchor: anchorIndex(snapshot.matches),
-    limit: gate.startLimit(force),
-    measure: ({ limit, matchCount }) =>
+    span: anchorSpan(snapshot.matches),
+    measure: ({ limit, matchCount, lead }) =>
       fullLayout({
-        room: cardBox(page.readCard()).room,
+        room: cardBox(page.readCard()).room - lead,
         screen: page.screen(),
         matchCount,
         portrait: page.portrait(),
@@ -282,7 +318,7 @@ export function layoutFull({ gate, snapshot, force, page }) {
       return tableUse(rows.tables, card.rect, card.padding, rows);
     },
   });
-  gate.drawn(key(), perColumn);
+  gate.drawn(key());
 }
 
 /**
@@ -293,10 +329,9 @@ export function layoutFull({ gate, snapshot, force, page }) {
  *   fonts: Parameters<typeof afterFonts>[0],
  *   render: (force?: boolean) => void,
  *   delay: number,
- *   timers?: Parameters<typeof debounce>[2],
  * }} input
  */
-export function listenFull({ target, fonts, render, delay, timers }) {
-  target.addEventListener("resize", debounce(render, delay, timers));
+export function listenFull({ target, fonts, render, delay }) {
+  target.addEventListener("resize", debounce(render, delay));
   afterFonts(fonts, () => render(true));
 }

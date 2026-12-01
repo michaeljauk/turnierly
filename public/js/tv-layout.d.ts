@@ -4,12 +4,9 @@ type Layout = {
   rows: number;
   rowHeight: number | null;
 };
-type Use = { used: number; room: number; header: number; tallest: number };
+type Use = { used: number; room: number; lead: number; header: number; tallest: number };
 type Rect = { top: number; bottom: number };
-type Timers = {
-  setTimeout: (run: () => void, ms: number) => unknown;
-  clearTimeout: (id: unknown) => void;
-};
+type Span = { first: number; last: number };
 type PlanSnapshot = {
   version: number;
   matches: { status: string; field: number | string }[];
@@ -22,7 +19,7 @@ type RawCard = {
   paddingBottom: string;
 };
 type RowRects = {
-  tables: { bottom: number }[];
+  tables: Rect[];
   header: { height: number }[];
   body: { height: number }[];
 };
@@ -37,8 +34,12 @@ export function fullLayout(input: {
   limit: number;
 }): Layout;
 export function usesOneField(matches: { field: number | string }[]): boolean;
-export function anchorIndex(matches: { status: string }[]): number;
-export function windowStart(anchor: number, perColumn: number | "all"): number;
+export function anchorSpan(matches: { status: string }[]): Span;
+export function windowStart(span: Span, perColumn: number | "all"): number;
+export function earlierOpen(
+  matches: { status: string; number: number }[],
+  from: number,
+): { numbers: number[]; more: number } | null;
 export function rowsThatFit(pass: {
   rows: number;
   room: number;
@@ -70,14 +71,13 @@ export function columnOptions(matches: { field: number | string }[]): {
 };
 export function settleFull(input: {
   matchCount: number;
-  anchor: number;
-  limit: number;
-  measure: (input: { limit: number; matchCount: number }) => Layout;
+  span: Span;
+  measure: (input: { limit: number; matchCount: number; lead: number }) => Layout;
   draw: (from: number, layout: Layout) => void;
   used: () => Use;
-}): number | "all";
+}): void;
 export function tableUse(
-  tables: { bottom: number }[],
+  tables: Rect[],
   card: Rect,
   padding: Rect,
   rows: { header: { height: number }[]; body: { height: number }[] },
@@ -86,11 +86,10 @@ export function afterFonts(
   fonts: { status: string; ready: Promise<unknown> } | undefined,
   run: () => void,
 ): void;
-export function debounce(run: () => void, delay: number, timers?: Timers): () => void;
+export function debounce(run: () => void, delay: number): () => void;
 export function layoutGate(): {
   needsDraw: (key: string, force: boolean) => boolean;
-  startLimit: (force: boolean) => number;
-  drawn: (key: string, perColumn: number | "all") => void;
+  drawn: (key: string) => void;
 };
 export function layoutFull(input: {
   gate: ReturnType<typeof layoutGate>;
@@ -109,5 +108,4 @@ export function listenFull(input: {
   fonts: { status: string; ready: Promise<unknown> } | undefined;
   render: (force?: boolean) => void;
   delay: number;
-  timers?: Timers;
 }): void;

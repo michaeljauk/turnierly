@@ -381,6 +381,8 @@ export const en = {
       kickoff: "{time}",
       printTitle: "Schedule",
       fieldShort: "F{n}",
+      openEarlier: "Still open: match {numbers}",
+      openEarlierMany: "Still open: matches {numbers}",
     },
     helper: {
       title: "Enter goals",

@@ -371,6 +371,8 @@ export const de: Messages = {
       kickoff: "{time}",
       printTitle: "Spielplan",
       fieldShort: "F{n}",
+      openEarlier: "Noch offen: Spiel {numbers}",
+      openEarlierMany: "Noch offen: Spiele {numbers}",
     },
     helper: {
       title: "Tore eintragen",

@@ -76,19 +76,27 @@ describe("schedule score cell", () => {
     vi.unstubAllGlobals();
   });
 
-  /** The class of each element in the score cell, in order. */
+  /** The score cell in order: the text of each text node and of each element with its class. */
   const cellOrder = (options: object) => {
     const table = scheduleTable(snapshot, {}, options) as FakeNode;
     const cell = table.find((node) => node.attrs.class === "num score-cell")[0]!;
-    return cell.children.filter((child) => child.tag === "span").map((child) => child.attrs.class);
+    return cell.children.map((child) =>
+      child.tag === "#text" ? child.textContent : `${child.attrs.class}: ${child.textContent}`,
+    );
   };
 
-  it("puts the penalty text before the live badge outside the full TV view", () => {
-    expect(cellOrder({})).toEqual(["score-pen", "live-badge"]);
-    expect(cellOrder({ short: true })).toEqual(["score-pen", "live-badge"]);
+  it("shows the score, then the penalty text and the live badge outside the full TV view", () => {
+    const order = ["2:2", " ", "score-pen: (4:3 n. N.)", "live-badge: live"];
+    expect(cellOrder({})).toEqual(order);
+    expect(cellOrder({ short: true })).toEqual(order);
   });
 
-  it("puts the live badge before the penalty text where the penalty text sits below", () => {
-    expect(cellOrder({ penaltyBelow: true })).toEqual(["live-badge", "score-pen"]);
+  it("shows the score, then the live badge and the penalty text where the penalty text sits below", () => {
+    expect(cellOrder({ penaltyBelow: true })).toEqual([
+      "2:2",
+      "live-badge: live",
+      " ",
+      "score-pen: (4:3 n. N.)",
+    ]);
   });
 });

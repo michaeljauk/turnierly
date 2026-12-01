@@ -318,6 +318,23 @@ body.tv .page-footer {
   font-weight: var(--num-weight);
 }
 
+/* Open matches before the shown part of the plan: one calm line above the columns. */
+.tv-open-hint {
+  margin: 0 0 0.5em;
+  color: var(--ink-2);
+  font-size: min(2.2vh, 1.2vw);
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (aspect-ratio < 1) {
+  .tv-open-hint {
+    font-size: 1em;
+  }
+}
+
 .tv-columns {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

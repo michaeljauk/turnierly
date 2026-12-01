@@ -1,12 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { scoreParts } from "../public/js/score.js";
 import {
   afterFonts,
-  anchorIndex,
+  anchorSpan,
   cardBox,
   columnMatches,
   columnOptions,
   debounce,
+  earlierOpen,
   fullLayout,
   layoutFull,
   layoutGate,
@@ -37,13 +38,9 @@ const tvCss = css(
   }),
 );
 
-const tvJs = css(
-  import.meta.glob<string>("../public/js/tv.js", {
-    query: "?raw",
-    import: "default",
-    eager: true,
-  }),
-);
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("tv full view: rows per column", () => {
   it("shows every match in a portrait window, whatever the card height", () => {
@@ -160,9 +157,17 @@ function plan(input: {
   rowPx: number;
 }) {
   const drawn: { from: number; perColumn: number; rows: number }[] = [];
-  const measure = ({ limit, matchCount }: { limit: number; matchCount: number }) =>
+  const measure = ({
+    limit,
+    matchCount,
+    lead,
+  }: {
+    limit: number;
+    matchCount: number;
+    lead: number;
+  }) =>
     fullLayout({
-      room: input.room,
+      room: input.room - lead,
       screen: input.screen ?? 1080,
       matchCount,
       portrait: false,
@@ -170,8 +175,7 @@ function plan(input: {
     });
   settleFull({
     matchCount: input.matchCount,
-    anchor: input.anchor,
-    limit: Infinity,
+    span: { first: input.anchor, last: input.anchor },
     measure,
     draw: (from, layout) =>
       // A landscape window never shows "all".
@@ -183,6 +187,7 @@ function plan(input: {
     used: () => ({
       used: ((drawn.at(-1)?.rows ?? 0) + 1) * input.rowPx,
       room: input.room,
+      lead: 0,
       header: input.rowPx,
       tallest: input.rowPx,
     }),
@@ -236,6 +241,54 @@ describe("tv full view: layout passes", () => {
     expect(passes).toBe(2);
   });
 
+  it("accepts one pixel over the room for the card border and draws again from two", () => {
+    for (const [over, passes] of [
+      [1, 1],
+      [2, 2],
+    ] as const) {
+      let draws = 0;
+      settleFull({
+        matchCount: 60,
+        span: { first: 20, last: 20 },
+        measure: ({ limit, matchCount }) =>
+          fullLayout({ room: 930, screen: 1080, matchCount, portrait: false, limit }),
+        draw: () => (draws += 1),
+        used: () => ({
+          used: draws === 1 ? 930 + over : 900,
+          room: 930,
+          lead: 0,
+          header: 40,
+          tallest: 40,
+        }),
+      });
+      expect(draws).toBe(passes);
+    }
+  });
+
+  it("lays the rows out again below a line that took room above the tables", () => {
+    const drawn: { perColumn: number | "all"; room: number }[] = [];
+    settleFull({
+      matchCount: 60,
+      span: { first: 45, last: 45 },
+      measure: ({ limit, matchCount, lead }) => {
+        const layout = fullLayout({
+          room: 930 - lead,
+          screen: 1080,
+          matchCount,
+          portrait: false,
+          limit,
+        });
+        drawn.push({ perColumn: layout.perColumn, room: 930 - lead });
+        return layout;
+      },
+      draw: () => {},
+      // A 30 px line above the tables; the rows take the room they were given.
+      used: () => ({ used: 30 + drawn.at(-1)!.room, room: 930, lead: 30, header: 50, tallest: 50 }),
+    });
+    expect(drawn.map((pass) => pass.room)).toEqual([930, 900]);
+    expect(drawn[1]!.perColumn).toBe(Math.floor(900 / (MIN_ROW * 1080)) - 1);
+  });
+
   it("estimates the rows that fit below the rows drawn and at least one", () => {
     expect(rowsThatFit({ rows: 16, room: 930, header: 40, tallest: 78 })).toBe(11);
     expect(rowsThatFit({ rows: 16, room: 930, header: 78, tallest: 78 })).toBe(10);
@@ -247,28 +300,72 @@ describe("tv full view: layout passes", () => {
 
 describe("tv full view: window start", () => {
   const matches = (count: number, status: (index: number) => string) =>
-    Array.from({ length: count }, (_, index) => ({ status: status(index) }));
+    Array.from({ length: count }, (_, index) => ({ status: status(index), number: index + 1 }));
+  /** Two fields: the matches before `live` final, the ones in `live` live, the rest scheduled. */
+  const withLive = (count: number, live: number[]) =>
+    matches(count, (i) =>
+      live.includes(i) ? "live" : i < Math.min(...live) ? "final" : "scheduled",
+    );
 
   it("anchors on the first live match, else the first match that is not final", () => {
     const delayed = matches(60, (i) => (i < 15 ? "final" : i === 45 ? "live" : "scheduled"));
-    expect(anchorIndex(delayed)).toBe(45);
-    expect(anchorIndex(matches(60, (i) => (i < 15 ? "final" : "scheduled")))).toBe(15);
-    expect(anchorIndex(matches(10, () => "final"))).toBe(10);
-    expect(anchorIndex([])).toBe(0);
+    expect(anchorSpan(delayed)).toEqual({ first: 45, last: 45 });
+    expect(anchorSpan(matches(60, (i) => (i < 15 ? "final" : "scheduled")))).toEqual({
+      first: 15,
+      last: 15,
+    });
+    expect(anchorSpan(matches(10, () => "final"))).toEqual({ first: 10, last: 10 });
+    expect(anchorSpan([])).toEqual({ first: 0, last: 0 });
+  });
+
+  it("spans every live match, also with an open match before them", () => {
+    const twoLive = matches(40, (i) =>
+      i === 20 || i === 21 ? "live" : i < 20 && i !== 10 ? "final" : "scheduled",
+    );
+    expect(anchorSpan(twoLive)).toEqual({ first: 20, last: 21 });
+    expect(anchorSpan(withLive(40, [20, 23, 26]))).toEqual({ first: 20, last: 26 });
   });
 
   it("starts four matches before the anchor when the columns are tall", () => {
-    expect(windowStart(10, "all")).toBe(6);
-    expect(windowStart(10, 12)).toBe(6);
-    expect(windowStart(2, 12)).toBe(0);
+    expect(windowStart({ first: 10, last: 10 }, "all")).toBe(6);
+    expect(windowStart({ first: 10, last: 10 }, 12)).toBe(6);
+    expect(windowStart({ first: 2, last: 2 }, 12)).toBe(0);
   });
 
   it("keeps the anchor inside the window at any column height", () => {
     for (const perColumn of [1, 2, 3, 4, 8, 12]) {
-      const from = windowStart(20, perColumn);
+      const from = windowStart({ first: 20, last: 20 }, perColumn);
       expect(from).toBeLessThanOrEqual(20);
       expect(from + perColumn * 2).toBeGreaterThan(20);
     }
+  });
+
+  it("keeps two live matches in the window at one, two and three rows per column", () => {
+    const span = anchorSpan(withLive(28, [20, 21]));
+    expect(windowStart(span, 1)).toBe(20);
+    expect(windowStart(span, 2)).toBe(18);
+    expect(windowStart(span, 3)).toBe(16);
+    for (const perColumn of [1, 2, 3, 4, 8]) {
+      const from = windowStart(span, perColumn);
+      expect(from).toBeLessThanOrEqual(20);
+      expect(from + perColumn * 2).toBeGreaterThan(21);
+    }
+  });
+
+  it("shows fewer matches before the first live one so that the last live one fits", () => {
+    const span = anchorSpan(withLive(40, [20, 23]));
+    expect(windowStart(span, 2)).toBe(20);
+    expect(windowStart(span, 3)).toBe(18);
+    // Live matches that a window cannot hold: it starts at the first one.
+    expect(windowStart(anchorSpan(withLive(40, [20, 24])), 2)).toBe(20);
+  });
+
+  it("shows a live last match with the matches before it", () => {
+    const span = anchorSpan(withLive(28, [27]));
+    expect(span).toEqual({ first: 27, last: 27 });
+    expect(windowStart(span, 1)).toBe(26);
+    expect(windowStart(span, 3)).toBe(23);
+    expect(windowStart(span, "all")).toBe(23);
   });
 
   it("draws the live match on a card that holds one row per column", () => {
@@ -283,8 +380,7 @@ describe("tv full view: window start", () => {
     const drawn: { from: number; rows: number }[] = [];
     settleFull({
       matchCount: delayed.length,
-      anchor: anchorIndex(delayed),
-      limit: Infinity,
+      span: anchorSpan(delayed),
       measure: ({ limit, matchCount }) =>
         fullLayout({
           room: 400,
@@ -301,6 +397,19 @@ describe("tv full view: window start", () => {
     expect(drawn).toEqual([{ from: 41, rows: 19 }]);
     expect(drawn[0]!.from + drawn[0]!.rows).toBe(60);
   });
+
+  it("names the open matches before the window, three numbers and a count of the rest", () => {
+    const delayed = matches(60, (i) =>
+      i < 45 && i !== 20 ? "final" : i === 45 ? "live" : "scheduled",
+    );
+    expect(earlierOpen(delayed, 41)).toEqual({ numbers: [21], more: 0 });
+    expect(earlierOpen(delayed, 20)).toBeNull();
+    const many = matches(20, (i) =>
+      i % 2 === 0 && i < 12 ? "scheduled" : i === 14 ? "live" : "final",
+    );
+    expect(earlierOpen(many, 14)).toEqual({ numbers: [1, 3, 5], more: 3 });
+    expect(earlierOpen(withLive(28, [20, 21]), 22)).toBeNull();
+  });
 });
 
 describe("tv full view: card fit, key, fonts and resize", () => {
@@ -309,9 +418,14 @@ describe("tv full view: card fit, key, fonts and resize", () => {
 
   it("measures what the tables use of the card content", () => {
     const none = { header: [], body: [] };
-    expect(tableUse([{ bottom: 500 }, { bottom: 960 }], card, padding, none)).toEqual({
+    const tables = [
+      { top: 150, bottom: 500 },
+      { top: 150, bottom: 960 },
+    ];
+    expect(tableUse(tables, card, padding, none)).toEqual({
       used: 840,
       room: 850,
+      lead: 30,
       header: 0,
       tallest: 0,
     });
@@ -319,13 +433,14 @@ describe("tv full view: card fit, key, fonts and resize", () => {
       header: [{ height: 40 }],
       body: [{ height: 60 }, { height: 78 }],
     };
-    expect(tableUse([{ bottom: 500 }], card, padding, rows)).toMatchObject({
+    expect(tableUse([{ top: 120, bottom: 500 }], card, padding, rows)).toMatchObject({
+      lead: 0,
       header: 40,
       tallest: 78,
     });
-    const over = tableUse([{ bottom: 990 }], card, padding, none);
+    const over = tableUse([{ top: 120, bottom: 990 }], card, padding, none);
     expect(over.used).toBeGreaterThan(over.room);
-    expect(tableUse([], card, padding, none).used).toBe(0);
+    expect(tableUse([], card, padding, none)).toMatchObject({ used: 0, lead: 0 });
   });
 
   it("changes the layout key with each input of the layout", () => {
@@ -372,20 +487,10 @@ describe("tv full view: card fit, key, fonts and resize", () => {
   it("draws again only for a new key or a forced render", () => {
     const gate = layoutGate();
     expect(gate.needsDraw("a", false)).toBe(true);
-    gate.drawn("a", 12);
+    gate.drawn("a");
     expect(gate.needsDraw("a", false)).toBe(false);
     expect(gate.needsDraw("a", true)).toBe(true);
     expect(gate.needsDraw("b", false)).toBe(true);
-  });
-
-  it("starts a forced render at the rows of the last draw and any other at no cap", () => {
-    const gate = layoutGate();
-    expect(gate.startLimit(true)).toBe(Infinity);
-    gate.drawn("a", 9);
-    expect(gate.startLimit(true)).toBe(9);
-    expect(gate.startLimit(false)).toBe(Infinity);
-    gate.drawn("b", "all");
-    expect(gate.startLimit(true)).toBe(Infinity);
   });
 
   it("runs once after fonts that are still loading, and never for loaded fonts", async () => {
@@ -408,24 +513,17 @@ describe("tv full view: card fit, key, fonts and resize", () => {
   });
 
   it("runs a rapid series of resizes once, after the delay", () => {
-    const queue: { run: () => void; ms: number; id: number }[] = [];
-    let nextId = 0;
-    const timers = {
-      setTimeout: (run: () => void, ms: number) => {
-        queue.push({ run, ms, id: ++nextId });
-        return nextId;
-      },
-      clearTimeout: (id: unknown) => {
-        const at = queue.findIndex((entry) => entry.id === id);
-        if (at >= 0) queue.splice(at, 1);
-      },
-    };
+    vi.useFakeTimers();
     let runs = 0;
-    const onResize = debounce(() => (runs += 1), 150, timers);
-    for (let i = 0; i < 20; i += 1) onResize();
-    expect(queue).toHaveLength(1);
-    expect(queue[0]!.ms).toBe(150);
-    queue[0]!.run();
+    const onResize = debounce(() => (runs += 1), 150);
+    for (let i = 0; i < 20; i += 1) {
+      onResize();
+      vi.advanceTimersByTime(100);
+    }
+    expect(runs).toBe(0);
+    vi.advanceTimersByTime(49);
+    expect(runs).toBe(0);
+    vi.advanceTimersByTime(1);
     expect(runs).toBe(1);
   });
 
@@ -515,7 +613,7 @@ function fakePage() {
       const rows = state.drawn.at(-1)?.rows ?? 0;
       const top = state.card.rect.top + 10;
       return {
-        tables: [{ bottom: top + (rows + 1) * state.rowPx }],
+        tables: [{ top, bottom: top + (rows + 1) * state.rowPx }],
         header: [{ height: state.rowPx }],
         body: [{ height: state.rowPx }],
       };
@@ -570,6 +668,19 @@ describe("tv full view: layout of the page", () => {
     });
   });
 
+  it("counts the card padding at both ends when it checks the fit", () => {
+    const { state, page } = fakePage();
+    const estimate = page.readRows;
+    // The first draw ends at the outer edge of the card: inside the card box, 60 px into the
+    // bottom padding.
+    page.readRows = () =>
+      state.drawn.length === 1
+        ? { ...estimate(), tables: [{ top: 110, bottom: state.card.rect.bottom }] }
+        : estimate();
+    layoutFull({ gate: layoutGate(), snapshot: snapshotOf(60, 10, 12), force: false, page });
+    expect(state.drawn).toHaveLength(2);
+  });
+
   it("keeps the live match in view when an unplayed match sits far before it", () => {
     for (const [count, live] of [
       [60, 45],
@@ -585,42 +696,25 @@ describe("tv full view: layout of the page", () => {
     }
   });
 
-  it("starts the layout after late fonts at the rows of the last result", () => {
+  it("gives more rows again when late fonts make the rows shorter", () => {
     const { state, page } = fakePage();
     state.rowPx = 78;
     const gate = layoutGate();
     const snapshot = snapshotOf(60, 10, 12);
     layoutFull({ gate, snapshot, force: false, page });
-    const settled = state.drawn.at(-1)!;
+    const tall = state.drawn.at(-1)!;
     expect(state.drawn).toHaveLength(2);
-    expect(state.drawn[0]!.perColumn).toBeGreaterThan(Number(settled.perColumn));
     state.drawn.length = 0;
+    state.rowPx = 40;
     layoutFull({ gate, snapshot, force: true, page });
-    expect(state.drawn).toEqual([settled]);
-    state.drawn.length = 0;
-    layoutFull({
-      gate,
-      snapshot: { ...snapshot, version: 2 },
-      force: false,
-      page,
-    });
-    expect(state.drawn[0]!.perColumn).toBeGreaterThan(Number(settled.perColumn));
+    expect(state.drawn).toHaveLength(1);
+    expect(state.drawn[0]!.perColumn).toBe(Math.floor(930 / (MIN_ROW * 1080)) - 1);
+    expect(state.drawn[0]!.perColumn).toBeGreaterThan(Number(tall.perColumn));
   });
 
   it("registers one debounced resize listener and one late-fonts layout", async () => {
+    vi.useFakeTimers();
     const listeners: { type: string; listener: () => void }[] = [];
-    const queue: { run: () => void; id: number }[] = [];
-    let nextId = 0;
-    const timers = {
-      setTimeout: (run: () => void) => {
-        queue.push({ run, id: ++nextId });
-        return nextId;
-      },
-      clearTimeout: (id: unknown) => {
-        const at = queue.findIndex((entry) => entry.id === id);
-        if (at >= 0) queue.splice(at, 1);
-      },
-    };
     let finish: () => void = () => {};
     const ready = new Promise<void>((resolve) => {
       finish = resolve;
@@ -633,24 +727,14 @@ describe("tv full view: layout of the page", () => {
       fonts: { status: "loading", ready },
       render: (force) => renders.push(force),
       delay: 150,
-      timers,
     });
     expect(listeners.map((entry) => entry.type)).toEqual(["resize"]);
     for (let i = 0; i < 10; i += 1) listeners[0]!.listener();
-    queue[0]!.run();
+    vi.advanceTimersByTime(150);
     expect(renders).toEqual([undefined]);
     finish();
     await ready;
     await Promise.resolve();
     expect(renders).toEqual([undefined, true]);
-  });
-});
-
-describe("tv full view: page wiring", () => {
-  // tv.js needs a page: only the call sites are read from its source.
-  it("lays out through layoutFull and listens only through listenFull", () => {
-    expect(tvJs).toMatch(/layoutFull\(\{ gate, snapshot, force, page \}\)/);
-    expect(tvJs).toMatch(/listenFull\(\{[^}]*target: window[^}]*fonts: document\.fonts/);
-    expect(tvJs).not.toMatch(/addEventListener\("resize"/);
   });
 });

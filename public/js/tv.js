@@ -2,9 +2,16 @@
 // right) or the full plan with ?ansicht=voll. Runs for hours: one socket, reconnect, polling
 // fallback, and a screen wake lock where the browser has one.
 
-import { dateText, fill, h, readData, showConnection, slot, t } from "./core.js";
+import { dateText, fill, fmt, h, readData, showConnection, slot, t } from "./core.js";
 import { connectLive } from "./live.js";
-import { columnMatches, columnOptions, layoutFull, layoutGate, listenFull } from "./tv-layout.js";
+import {
+  columnMatches,
+  columnOptions,
+  earlierOpen,
+  layoutFull,
+  layoutGate,
+  listenFull,
+} from "./tv-layout.js";
 import { groupTables, matchList, pick, renderHeader, scheduleTable } from "./views.js";
 
 let snapshot = readData("turnierwand-snapshot");
@@ -39,7 +46,16 @@ function readRows() {
   };
 }
 
-/** Replaces the schedule with the two columns that start at match `from`. */
+/** "Noch offen: Spiele 3, 5, 7 +2" for the open matches before the window (`earlierOpen`). */
+function openText({ numbers, more }) {
+  const template = numbers.length + more === 1 ? t.plan.openEarlier : t.plan.openEarlierMany;
+  return fmt(template, { numbers: `${numbers.join(", ")}${more > 0 ? ` +${more}` : ""}` });
+}
+
+/**
+ * Replaces the schedule with the two columns that start at match `from`, below a line that names
+ * the open matches before them.
+ */
 function drawColumns(from, layout) {
   const { perColumn, rows, rowHeight } = layout;
   const { left, right } = columnMatches(snapshot.matches, from, perColumn);
@@ -54,7 +70,12 @@ function drawColumns(from, layout) {
     columns.style.setProperty("--tv-rows", String(rows));
     columns.style.setProperty("--tv-row", `${Math.floor(rowHeight)}px`);
   }
-  fill(slot("schedule"), columns);
+  const open = earlierOpen(snapshot.matches, from);
+  fill(
+    slot("schedule"),
+    open ? h("p", { class: "tv-open-hint", text: openText(open) }) : null,
+    columns,
+  );
 }
 
 const gate = layoutGate();
