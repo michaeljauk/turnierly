@@ -31,6 +31,20 @@ request. The pre-commit hook runs the fast part of it.
 
 Agents and humans follow the same project rules; they are in [AGENTS.md](AGENTS.md).
 
+## CI checks
+
+CI runs these checks for every pull request:
+
+- **Module boundaries.** `pnpm boundaries` runs dependency-cruiser with the rules in
+  `.dependency-cruiser.mjs`. Dependencies point downwards only, and `src/` and `public/js/` do not
+  import each other. The check warns until 2026-12-15. After that date it blocks a pull request.
+- **CI duration.** The `duration` job compares the wall time of the run, and the median of the last
+  20 successful runs, with a budget of 5 minutes. It writes both numbers to the job summary and
+  warns when a number is over the budget. It never blocks.
+- **Formatting.** `pnpm format:check` runs oxfmt, not Prettier, and `typescript` is version 7.
+  Both differ from the maintainer's default toolchain.
+  [ADR 0001](docs/adr/0001-toolchain-deviations.md) gives the reasons and when to re-check them.
+
 ## Commits and pull requests
 
 - Use [Conventional Commits](https://www.conventionalcommits.org/): `fix(plan): order groups by
