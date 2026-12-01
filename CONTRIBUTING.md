@@ -37,10 +37,12 @@ CI runs these checks for every pull request:
 
 - **Module boundaries.** `pnpm boundaries` runs dependency-cruiser with the rules in
   `.dependency-cruiser.mjs`. Dependencies point downwards only, and `src/` and `public/js/` do not
-  import each other. The check warns until 2026-12-15. After that date it blocks a pull request.
+  import each other. Rule violations only warn until 2026-12-15, then they block a pull request. A broken
+  check (config or parse error) fails the job from the start.
 - **CI duration.** The `duration` job compares the wall time of the run, and the median of the last
-  20 successful runs, with a budget of 5 minutes. It writes both numbers to the job summary and
-  warns when a number is over the budget. It never blocks.
+  20 successful `pull_request` runs of the CI workflow, with a budget of 5 minutes. It writes both
+  numbers and the sample size to the job summary and warns when a number is over the budget. It
+  never blocks, also when the GitHub API fails.
 - **Formatting.** `pnpm format:check` runs oxfmt, not Prettier, and `typescript` is version 7.
   Both differ from the maintainer's default toolchain.
   [ADR 0001](docs/adr/0001-toolchain-deviations.md) gives the reasons and when to re-check them.

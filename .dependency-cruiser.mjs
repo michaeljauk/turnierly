@@ -12,7 +12,8 @@
 // public/js/ holds the browser modules. The browser loads them without a bundler, so they
 // share no code with src/ in either direction.
 
-const SRC_OUTSIDE_CORE = "^src/(?!core/|i18n/)";
+/** Matches every file under src/ except the listed directories. */
+const srcOutside = (...directories) => `^src/(?!${directories.join("|")})`;
 
 /** @type {import("dependency-cruiser").IConfiguration} */
 export default {
@@ -43,28 +44,28 @@ export default {
       comment: "Tournament logic depends on nothing but itself and the message types.",
       severity: "error",
       from: { path: "^src/core/" },
-      to: { path: SRC_OUTSIDE_CORE },
+      to: { path: srcOutside("core/", "i18n/") },
     },
     {
       name: "i18n-is-a-leaf",
       comment: "Message catalogs import no application code.",
       severity: "error",
       from: { path: "^src/i18n/" },
-      to: { path: "^src/(?!i18n/)" },
+      to: { path: srcOutside("i18n/") },
     },
     {
       name: "auth-is-a-leaf",
       comment: "Credential code knows no routes, pages, rooms or tournament logic.",
       severity: "error",
       from: { path: "^src/auth/" },
-      to: { path: "^src/(?!auth/)" },
+      to: { path: srcOutside("auth/") },
     },
     {
       name: "room-only-uses-core",
       comment: "Room commands and snapshots build on the tournament logic only.",
       severity: "error",
       from: { path: "^src/room/" },
-      to: { path: "^src/(?!room/|core/|i18n/)" },
+      to: { path: srcOutside("room/", "core/", "i18n/") },
     },
     {
       name: "durable-object-below-http",

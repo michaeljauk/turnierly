@@ -52,7 +52,16 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Check module boundaries
         run: |
-          if pnpm boundaries; then exit 0; fi
+          status=0
+          # --silent keeps the pnpm banner out of the JSON report.
+          pnpm --silent boundaries --output-type json > "$RUNNER_TEMP/boundaries.json" || status=$?
+          verdict=0
+          node scripts/boundaries-gate.ts "$RUNNER_TEMP/boundaries.json" "$status" || verdict=$?
+          if [ "$verdict" = "0" ]; then exit 0; fi
+          if [ "$verdict" != "1" ]; then
+            echo "::error title=Module boundaries::The check is broken (exit $status). Warn mode does not cover a broken check."
+            exit 1
+          fi
           if [ "$BOUNDARIES_BLOCKING" = "true" ]; then exit 1; fi
           echo "::warning title=Module boundaries::pnpm boundaries found violations. The check is in warn mode until 2026-12-15."
 
@@ -65,14 +74,19 @@ jobs:
       contents: read
       actions: read
     steps:
+      # The checkout provides scripts/ci-duration.ts. The job installs no dependencies.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      # A failed request leaves an error body or an empty file. The script turns both into a warning.
       - name: Fetch run timings
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/this-run.json"
-          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?status=success&per_page=20" > "$RUNNER_TEMP/recent-runs.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/this-run.json" || echo "::warning title=CI duration::Could not fetch this run."
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=pull_request&status=success&per_page=20" > "$RUNNER_TEMP/recent-runs.json" || echo "::warning title=CI duration::Could not fetch recent runs."
       - name: Compare with the CI duration budget
-        run: node scripts/ci-duration.mjs "$RUNNER_TEMP/this-run.json" "$RUNNER_TEMP/recent-runs.json"
+        run: node scripts/ci-duration.ts "$RUNNER_TEMP/this-run.json" "$RUNNER_TEMP/recent-runs.json"

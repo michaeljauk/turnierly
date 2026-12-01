@@ -21,7 +21,7 @@ A deviation from the default needs a record with its reason. This is that record
 
 ## Measurements
 
-All numbers come from `main` at 256b08f on 2026-12-01, unless a line says otherwise.
+As of 2026-12-01, `main` was at 256b08f. All numbers come from that commit, unless a line says otherwise.
 
 Formatter:
 
@@ -34,9 +34,9 @@ Formatter:
   `src/room/snapshot.ts`. In the two TypeScript files, Prettier puts short union types on one line.
   In the two Markdown files, Prettier removes the list indent from a line that continues inline
   code. The rendered Markdown does not change, but the source is harder to read.
-- On the heads of the open pull requests #11, #12 and #13, Prettier flags the same 4 files and no
+- On 2026-12-01, on the heads of the then open pull requests #11, #12 and #13, Prettier flags the same 4 files and no
   other file. The new code in those pull requests already matches Prettier.
-- `docs/api.md` is also changed by #11 and #12, so a reformat of it can conflict with them.
+- On the same date, `docs/api.md` was also changed by #11 and #12, so a reformat of it could conflict with them.
 - The Dependabot update from oxfmt 0.75.0 to 0.80.0 (five minor releases, 2026-11-30) changed no
   formatted file.
 - In CI, the `pnpm format:check` step takes 0 s at the median of 21 successful runs.
@@ -82,7 +82,7 @@ Recommendation: **A** and **C**. The maintainer decides; until then this record 
 - **C.** One tool needs the API, and one `packageExtensions` entry covers it. Option D changes how
   every tool resolves `typescript` to serve that one tool.
 
-If the maintainer chooses B, the switch is a separate pull request after #11, #12 and #13 merge.
+If the maintainer chooses B, the switch is a separate pull request after the pull requests that were open on 2026-12-01 (#11, #12 and #13) merge.
 It adds Prettier, removes oxfmt, reformats the 4 files and changes `format` and `format:check` in
 `package.json`.
 
@@ -101,6 +101,8 @@ Re-open this record when one of these happens:
 - oxfmt releases 1.0.
 - The repository needs a Prettier plugin or a file type that oxfmt does not format.
 - An oxfmt update changes the formatting of more than 10 files, or changes code behavior.
-- TypeScript 7.1 ships its API. Then remove the `packageExtensions` entry and run
-  `pnpm boundaries` against the root TypeScript.
+- TypeScript 7.1 ships its API. Then remove the `packageExtensions` entry and run `pnpm boundaries`
+  against the root TypeScript.
+- A new TypeScript 6.0 release appears. The exact pin `typescript@6.0.3` in `pnpm-workspace.yaml`
+  gets no Dependabot update, so a person checks it. Raise it if a fix matters for dependency-cruiser.
 - A second tool needs the TypeScript API. Then compare C with D again.
