@@ -132,4 +132,28 @@ describe("page ground and edges", () => {
       expect(ratio(edge, token(css, ground))).toBeGreaterThanOrEqual(3);
     }
   });
+
+  it("keeps the border of every button and field at 3:1, with and without a club colour", () => {
+    const rules = appCss.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g);
+    const used = new Set<string>();
+    for (const [, selector = "", body = ""] of rules) {
+      const control = /button|input|select|textarea/.test(selector);
+      if (!control || /:hover|:disabled/.test(selector)) continue;
+      for (const m of body.matchAll(/border(?:-color)?:[^;]*var\(--([a-z0-9-]+)\)/g))
+        used.add(m[1] ?? "");
+    }
+    expect(used).toContain("line-strong");
+    for (const theme of ["", themeCss("4169e1")]) {
+      for (const name of used) {
+        const edge = token(theme + appCss, name);
+        for (const ground of ["ffffff", token(appCss, "paper")]) {
+          expect({ name, theme: theme !== "", ok: ratio(edge, ground) >= 3 }).toEqual({
+            name,
+            theme: theme !== "",
+            ok: true,
+          });
+        }
+      }
+    }
+  });
 });

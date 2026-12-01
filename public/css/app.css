@@ -1491,6 +1491,40 @@ body:has(> main.page.narrow) > .page-footer {
   }
 }
 
+/* On wide screens the sign-in pages put the form beside the sample scoreboard. */
+@media (width >= 1100px) {
+  body:has(> main.page.narrow) > main.auth {
+    max-width: var(--page-width);
+    display: grid;
+    grid-template-columns: minmax(360px, 520px) minmax(0, 1fr);
+    align-items: center;
+    gap: clamp(48px, 6vw, 120px);
+  }
+
+  body:has(> main.page.narrow) > .page-footer {
+    max-width: var(--page-width);
+  }
+
+  .auth > .board {
+    padding: clamp(24px, 2vw, 40px);
+    gap: clamp(20px, 3vh, 36px);
+  }
+
+  .auth > .board .board-team {
+    font-size: clamp(1.2rem, 1.6vw, 2rem);
+  }
+
+  .auth > .board .board-cell {
+    font-size: clamp(5rem, 8vw, 10rem);
+  }
+}
+
+@media (width < 1100px) {
+  .auth > .board {
+    display: none;
+  }
+}
+
 .auth {
   padding-top: clamp(24px, 8vh, 96px);
 }
@@ -1661,6 +1695,17 @@ body:has(> main.page.narrow) > .page-footer {
     grid-template-areas:
       "live live"
       "next results"
+      "tables tables"
+      "schedule schedule";
+  }
+
+  /* Before the first places are decided the ranking is one line: it takes its own row. */
+  .plan-grid:has(.block-ranking .empty) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      "live live"
+      "next results"
+      "ranking ranking"
       "tables tables"
       "schedule schedule";
   }
@@ -2118,7 +2163,7 @@ button.big:disabled {
 .helper-card:not(.live, .done) button.big.primary {
   background: var(--surface);
   color: var(--primary-strong);
-  border-color: var(--primary-line);
+  border-color: var(--primary-strong);
   min-height: 48px;
 }
 

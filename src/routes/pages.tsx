@@ -12,6 +12,7 @@ import {
   renderPage,
 } from "../pages/layout";
 import { Lockup } from "../pages/brand";
+import { HomeBoard } from "../pages/home-board";
 
 /**
  * Server-rendered pages. Each page is a frame plus the room's snapshot as JSON; the modules in
@@ -65,68 +66,6 @@ async function organiser(c: Context<AppEnv>): Promise<SessionUser | Response> {
   return c.redirect(`/login?next=${next}${lang}`, 302);
 }
 
-/** Sample standings on the start page board. Placeholder names only. */
-const SAMPLE_TABLE = [
-  ["FC Example", 7],
-  ["SV Sample", 6],
-  ["Union Demo", 3],
-  ["SC Muster", 1],
-] as const;
-
-/**
- * The hall scoreboard of the start page: a sample match, decorative only (`aria-hidden`). The
- * home digit turns from 1 to 2 once after load (app.css, off for reduced motion).
- */
-function HomeBoard(props: { ctx: PageContext }) {
-  const { ctx } = props;
-  const p = ctx.t.plan;
-  return (
-    <figure class="board" aria-hidden="true">
-      <div class="board-top">
-        <span class="live-badge">{p.statusLive}</span>
-        <span>{ctx.f(ctx.t.common.field, { n: 1 })}</span>
-        <span>{ctx.f(ctx.t.groups.groupName, { letter: "A" })}</span>
-        <span class="board-clock">08:12</span>
-      </div>
-      <div class="board-score">
-        <span class="board-team home">FC Example</span>
-        <span class="board-team away">SV Sample</span>
-        <span class="board-cell home board-goal">
-          <span class="digit-old">1</span>
-          <span class="digit-new">2</span>
-        </span>
-        <span class="board-colon">
-          <span />
-          <span />
-        </span>
-        <span class="board-cell away">1</span>
-      </div>
-      <div class="board-foot">
-        <div class="board-table">
-          <p class="board-label">{ctx.f(ctx.t.groups.groupName, { letter: "A" })}</p>
-          <ol>
-            {SAMPLE_TABLE.map(([name, pts], i) => (
-              <li>
-                <span class="board-rank">{i + 1}</span>
-                <span class="board-name">{name}</span>
-                <span class="board-pts">{pts}</span>
-              </li>
-            ))}
-          </ol>
-        </div>
-        <div class="board-next">
-          <p class="board-label">{p.next}</p>
-          <p class="board-next-teams">Union Demo - SC Muster</p>
-          <p class="board-next-meta">
-            <span>10:24</span>
-            <span>{ctx.f(ctx.t.common.field, { n: 2 })}</span>
-          </p>
-        </div>
-      </div>
-    </figure>
-  );
-}
-
 pages.get("/", (c) => {
   const ctx = pageContext(c);
   return renderPage(
@@ -165,33 +104,36 @@ pages.get("/setup", async (c) => {
     c,
     <Document ctx={ctx} title={ctx.t.auth.setupTitle} script="auth.js" langSwitch path={pathOf(c)}>
       <main id="main" class="page narrow auth">
-        <Brand ctx={ctx} to="/" />
-        <h1>{ctx.t.auth.setupTitle}</h1>
-        {open ? (
-          <form class="card form" data-auth="setup">
-            <p>{ctx.t.auth.setupIntro}</p>
-            <label>
-              {ctx.t.auth.setupToken}
-              <input name="token" type="password" required autocomplete="off" />
-            </label>
-            <label>
-              {ctx.t.auth.displayName}
-              <input name="displayName" required maxlength={80} autocomplete="name" />
-            </label>
-            <label>
-              {ctx.t.auth.orgName}
-              <input name="orgName" required maxlength={120} />
-            </label>
-            <button class="button" type="submit">
-              {ctx.t.auth.setupSubmit}
-            </button>
-            <p class="form-status" role="status" aria-live="polite" />
-          </form>
-        ) : (
-          <p class="card">
-            {ctx.t.auth.setupClosed} <a href={href(ctx, "/login")}>{ctx.t.auth.loginTitle}</a>
-          </p>
-        )}
+        <div class="auth-panel">
+          <Brand ctx={ctx} to="/" />
+          <h1>{ctx.t.auth.setupTitle}</h1>
+          {open ? (
+            <form class="card form" data-auth="setup">
+              <p>{ctx.t.auth.setupIntro}</p>
+              <label>
+                {ctx.t.auth.setupToken}
+                <input name="token" type="password" required autocomplete="off" />
+              </label>
+              <label>
+                {ctx.t.auth.displayName}
+                <input name="displayName" required maxlength={80} autocomplete="name" />
+              </label>
+              <label>
+                {ctx.t.auth.orgName}
+                <input name="orgName" required maxlength={120} />
+              </label>
+              <button class="button" type="submit">
+                {ctx.t.auth.setupSubmit}
+              </button>
+              <p class="form-status" role="status" aria-live="polite" />
+            </form>
+          ) : (
+            <p class="card">
+              {ctx.t.auth.setupClosed} <a href={href(ctx, "/login")}>{ctx.t.auth.loginTitle}</a>
+            </p>
+          )}
+        </div>
+        <HomeBoard ctx={ctx} />
       </main>
     </Document>,
   );
@@ -203,15 +145,18 @@ pages.get("/login", (c) => {
     c,
     <Document ctx={ctx} title={ctx.t.auth.loginTitle} script="auth.js" langSwitch path={pathOf(c)}>
       <main id="main" class="page narrow auth">
-        <Brand ctx={ctx} to="/" />
-        <h1>{ctx.t.auth.loginTitle}</h1>
-        <form class="card form" data-auth="login">
-          <p>{ctx.t.auth.loginIntro}</p>
-          <button class="button" type="submit">
-            {ctx.t.auth.loginSubmit}
-          </button>
-          <p class="form-status" role="status" aria-live="polite" />
-        </form>
+        <div class="auth-panel">
+          <Brand ctx={ctx} to="/" />
+          <h1>{ctx.t.auth.loginTitle}</h1>
+          <form class="card form" data-auth="login">
+            <p>{ctx.t.auth.loginIntro}</p>
+            <button class="button" type="submit">
+              {ctx.t.auth.loginSubmit}
+            </button>
+            <p class="form-status" role="status" aria-live="polite" />
+          </form>
+        </div>
+        <HomeBoard ctx={ctx} />
       </main>
     </Document>,
   );
@@ -223,19 +168,22 @@ pages.get("/invite/:token", (c) => {
     c,
     <Document ctx={ctx} title={ctx.t.auth.inviteTitle} script="auth.js" langSwitch path={pathOf(c)}>
       <main id="main" class="page narrow auth">
-        <Brand ctx={ctx} to="/" />
-        <h1>{ctx.t.auth.inviteTitle}</h1>
-        <form class="card form" data-auth="invite">
-          <p>{ctx.t.auth.inviteIntro}</p>
-          <label>
-            {ctx.t.auth.displayName}
-            <input name="displayName" required maxlength={80} autocomplete="name" />
-          </label>
-          <button class="button" type="submit">
-            {ctx.t.auth.inviteSubmit}
-          </button>
-          <p class="form-status" role="status" aria-live="polite" />
-        </form>
+        <div class="auth-panel">
+          <Brand ctx={ctx} to="/" />
+          <h1>{ctx.t.auth.inviteTitle}</h1>
+          <form class="card form" data-auth="invite">
+            <p>{ctx.t.auth.inviteIntro}</p>
+            <label>
+              {ctx.t.auth.displayName}
+              <input name="displayName" required maxlength={80} autocomplete="name" />
+            </label>
+            <button class="button" type="submit">
+              {ctx.t.auth.inviteSubmit}
+            </button>
+            <p class="form-status" role="status" aria-live="polite" />
+          </form>
+        </div>
+        <HomeBoard ctx={ctx} />
       </main>
     </Document>,
   );
@@ -396,7 +344,10 @@ pages.get("/admin/t/:slug", async (c) => {
       script="admin.js"
       data={{
         "turnierwand-snapshot": snapshot.body,
-        "turnierwand-page": JSON.stringify({ slug: c.req.param("slug"), role: user.role }),
+        "turnierwand-page": JSON.stringify({
+          slug: c.req.param("slug"),
+          role: user.role,
+        }),
       }}
       langSwitch
       path={pathOf(c)}
