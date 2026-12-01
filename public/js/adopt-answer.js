@@ -21,13 +21,16 @@ export function adoptAnswer(snap, answer, sentVersion) {
 }
 
 /**
- * The page takes every live update as it is. `changed` is true when it holds a new version.
+ * The page takes a live update or a fresh read unless it is older than what the page holds. The
+ * room's version only grows, so an older snapshot is a late socket frame or a slow read that a
+ * reload or a command answer already passed. `changed` is true when the page holds a new version.
  *
  * @template {{ version: number }} Snap
- * @param {{ version: number }} held What the page holds.
+ * @param {Snap} held What the page holds.
  * @param {Snap} next
  * @returns {{ snap: Snap, changed: boolean }}
  */
 export function takeLiveSnapshot(held, next) {
+  if (next.version < held.version) return { snap: held, changed: false };
   return { snap: next, changed: next.version !== held.version };
 }

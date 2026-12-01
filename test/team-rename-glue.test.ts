@@ -152,6 +152,14 @@ describe("live update", () => {
     });
     expect(takeLiveSnapshot({ version: 6 }, { version: 6 }).changed).toBe(false);
   });
+
+  it("keeps a newer page state when a late live frame or a slow read is older", () => {
+    const held = { version: 9, name: "FC Nordberg" };
+    expect(takeLiveSnapshot(held, { version: 6, name: "FC Nordhang" })).toEqual({
+      snap: held,
+      changed: false,
+    });
+  });
 });
 
 describe("toast action", () => {

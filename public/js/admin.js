@@ -89,7 +89,7 @@ function notice(text, kind = "error") {
 
 async function reload() {
   const res = await api(`${base}/state`);
-  if (res.status === 200) snap = res.body;
+  if (res.status === 200) snap = takeLiveSnapshot(snap, res.body).snap;
   else if (res.status === 401)
     location.href = withLang(
       `/login?next=${encodeURIComponent(location.pathname + location.search)}`,
