@@ -133,7 +133,7 @@ pages.get("/setup", async (c) => {
             </p>
           )}
         </div>
-        <HomeBoard ctx={ctx} />
+        <HomeBoard ctx={ctx} sample />
       </main>
     </Document>,
   );
@@ -156,7 +156,7 @@ pages.get("/login", (c) => {
             <p class="form-status" role="status" aria-live="polite" />
           </form>
         </div>
-        <HomeBoard ctx={ctx} />
+        <HomeBoard ctx={ctx} sample />
       </main>
     </Document>,
   );
@@ -183,7 +183,7 @@ pages.get("/invite/:token", (c) => {
             <p class="form-status" role="status" aria-live="polite" />
           </form>
         </div>
-        <HomeBoard ctx={ctx} />
+        <HomeBoard ctx={ctx} sample />
       </main>
     </Document>,
   );

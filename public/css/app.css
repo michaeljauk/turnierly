@@ -996,7 +996,7 @@ thead th.visually-hidden-text {
   align-items: center;
   gap: 8px;
   padding: 6px 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-s);
   background: var(--surface);
   margin: 4px 0;
@@ -1056,7 +1056,7 @@ tr.sortable {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   background: var(--surface);
   border-radius: var(--radius-s);
   padding: 6px 8px;
@@ -1233,6 +1233,16 @@ body.home {
 .board-top .live-badge {
   margin: 0;
   font-size: 0.9em;
+}
+
+.board-sample {
+  background: var(--board-cell);
+  color: var(--board-muted);
+  border-radius: var(--radius-s);
+  padding: 0.1em 0.6em;
+  font-size: 0.9em;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .board-clock {
@@ -1522,6 +1532,22 @@ body:has(> main.page.narrow) > .page-footer {
 @media (width < 1100px) {
   .auth > .board {
     display: none;
+  }
+}
+
+/* On a 2560 or 4K screen the whole sign-in composition grows with the screen. The height is
+   divided by the zoom, so the footer stays at the bottom. */
+@media (width >= 2300px) {
+  body:has(> main.page.narrow.auth) {
+    --zoom: 1.33;
+    zoom: var(--zoom);
+    min-height: calc(100svh / var(--zoom));
+  }
+}
+
+@media (width >= 3200px) {
+  body:has(> main.page.narrow.auth) {
+    --zoom: 2;
   }
 }
 

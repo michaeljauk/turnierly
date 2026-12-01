@@ -9,8 +9,25 @@ import { groupTables, matchList, pick, renderHeader, scheduleTable } from "./vie
 let snapshot = readData("turnierwand-snapshot");
 const slug = location.pathname.split("/")[2];
 const full = document.body.classList.contains("tv-full");
-/** Matches per column in the full view at 1080p. */
-const FULL_ROWS = 18;
+/** Smallest row height of the full view, the header row included, as a share of the screen height. */
+const MIN_ROW = 0.049;
+/** Largest row height, so that a short plan does not become a few giant rows. */
+const MAX_ROW = 0.12;
+
+/**
+ * The room for the schedule in the full view: how many rows fit per column at the smallest row
+ * height, and the row height that lets `rows` rows (header included) fill the card. Read once per
+ * render.
+ */
+function fullLayout(matchCount) {
+  const screen = window.innerHeight;
+  const card = document.querySelector(".tv-plan");
+  const style = getComputedStyle(card);
+  const room = card.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+  const perColumn = Math.max(1, Math.floor(room / (MIN_ROW * screen)) - 1);
+  const rows = Math.max(1, Math.min(perColumn, Math.ceil(matchCount / 2)));
+  return { perColumn, rows, rowHeight: Math.min(MAX_ROW * screen, room / (rows + 1)) };
+}
 
 function render() {
   if (!snapshot) return;
@@ -19,7 +36,8 @@ function render() {
     // Two columns of the plan, starting a few matches before the first open one.
     const open = snapshot.matches.findIndex((m) => m.status !== "final");
     const from = Math.max(0, (open < 0 ? snapshot.matches.length : open) - 4);
-    const shown = snapshot.matches.slice(from, from + FULL_ROWS * 2);
+    const { perColumn, rows, rowHeight } = fullLayout(snapshot.matches.length - from);
+    const shown = snapshot.matches.slice(from, from + perColumn * 2);
     const half = Math.ceil(shown.length / 2);
     const columns = h(
       "div",
@@ -29,10 +47,8 @@ function render() {
         ? scheduleTable({ ...snapshot, matches: shown.slice(half) }, {}, { short: true })
         : null,
     );
-    // Both tables share the card height with the same row height: the second one is shorter
-    // by its missing rows. The header row counts as one row.
-    columns.style.setProperty("--tv-rows", String(half));
-    columns.style.setProperty("--tv-share", String((shown.length - half + 1) / (half + 1)));
+    columns.style.setProperty("--tv-rows", String(rows));
+    columns.style.setProperty("--tv-row", `${Math.floor(rowHeight)}px`);
     fill(slot("schedule"), columns);
     return;
   }

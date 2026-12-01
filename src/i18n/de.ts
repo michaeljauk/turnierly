@@ -36,6 +36,7 @@ export const de: Messages = {
       updatedAt: "Aktualisiert {time}",
       notFoundTitle: "Nicht gefunden",
       notFoundText: "Diese Seite gibt es nicht oder sie ist nicht öffentlich.",
+      sample: "Beispiel",
       backHome: "Zur Startseite",
       noScript: "Diese Seite braucht JavaScript.",
       errorGeneric: "Das hat nicht geklappt: {message}",

@@ -9,27 +9,36 @@ const SAMPLE_TABLE = [
 ] as const;
 
 /**
- * The hall scoreboard of the start page: a sample match, decorative only (`aria-hidden`). The
- * home digit turns from 1 to 2 once after load (app.css, off for reduced motion).
+ * The hall scoreboard: a sample match, decorative only (`aria-hidden`). On the start page the
+ * home digit turns from 1 to 2 once after load (app.css, off for reduced motion). With `sample`
+ * the board is still: no live badge, no clock, no animation, and a visible "Example" label.
  */
-export function HomeBoard(props: { ctx: PageContext }) {
-  const { ctx } = props;
+export function HomeBoard(props: { ctx: PageContext; sample?: boolean }) {
+  const { ctx, sample = false } = props;
   const p = ctx.t.plan;
   return (
     <figure class="board" aria-hidden="true">
       <div class="board-top">
-        <span class="live-badge">{p.statusLive}</span>
+        {sample ? (
+          <span class="board-sample">{ctx.t.common.sample}</span>
+        ) : (
+          <span class="live-badge">{p.statusLive}</span>
+        )}
         <span>{ctx.f(ctx.t.common.field, { n: 1 })}</span>
         <span>{ctx.f(ctx.t.groups.groupName, { letter: "A" })}</span>
-        <span class="board-clock">08:12</span>
+        {sample ? null : <span class="board-clock">08:12</span>}
       </div>
       <div class="board-score">
         <span class="board-team home">FC Example</span>
         <span class="board-team away">SV Sample</span>
-        <span class="board-cell home board-goal">
-          <span class="digit-old">1</span>
-          <span class="digit-new">2</span>
-        </span>
+        {sample ? (
+          <span class="board-cell home">1</span>
+        ) : (
+          <span class="board-cell home board-goal">
+            <span class="digit-old">1</span>
+            <span class="digit-new">2</span>
+          </span>
+        )}
         <span class="board-colon">
           <span />
           <span />

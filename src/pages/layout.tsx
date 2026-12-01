@@ -170,7 +170,7 @@ export function notFound(c: Context<AppEnv>, ctx: PageContext): Response | Promi
             <a href={ctx.locale === "de" ? "/" : "/?lang=en"}>{ctx.t.common.backHome}</a>
           </p>
         </div>
-        <HomeBoard ctx={ctx} />
+        <HomeBoard ctx={ctx} sample />
       </main>
     </Document>,
     { status: 404 },

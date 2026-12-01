@@ -49,6 +49,7 @@ export const en = {
       updatedAt: "Updated {time}",
       notFoundTitle: "Not found",
       notFoundText: "This page does not exist or is not public.",
+      sample: "Example",
       backHome: "To the start page",
       noScript: "This page needs JavaScript.",
       errorGeneric: "That did not work: {message}",

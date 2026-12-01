@@ -137,7 +137,7 @@ describe("page ground and edges", () => {
     const rules = appCss.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g);
     const used = new Set<string>();
     for (const [, selector = "", body = ""] of rules) {
-      const control = /button|input|select|textarea/.test(selector);
+      const control = /button|input|select|textarea|\.chip|\.sortable/.test(selector);
       if (!control || /:hover|:disabled/.test(selector)) continue;
       for (const m of body.matchAll(/border(?:-color)?:[^;]*var\(--([a-z0-9-]+)\)/g))
         used.add(m[1] ?? "");
