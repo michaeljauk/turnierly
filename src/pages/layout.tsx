@@ -167,6 +167,32 @@ export function notFound(c: Context<AppEnv>, ctx: PageContext): Response | Promi
   );
 }
 
+/**
+ * The page of a helper link that does not work: revoked, replaced or never made. One page and one
+ * status for all three, so that an address says nothing about which links exist.
+ */
+export function helperLinkEnded(
+  c: Context<AppEnv>,
+  ctx: PageContext,
+): Response | Promise<Response> {
+  const home = ctx.locale === "de" ? "/" : "/?lang=en";
+  return renderPage(
+    c,
+    <Document ctx={ctx} title={ctx.t.helper.endedTitle}>
+      <main id="main" class="page narrow auth">
+        <div class="auth-panel">
+          <a class="brand" href={home}>
+            <Lockup />
+          </a>
+          <h1>{ctx.t.helper.endedTitle}</h1>
+          <p>{ctx.t.errors.linkRevoked}</p>
+        </div>
+      </main>
+    </Document>,
+    { status: 404 },
+  );
+}
+
 /** "Sa., 9. Jänner 2027" from "2027-01-09". Austrian German month names for German. */
 export function formatDate(locale: Locale, date: string): string {
   const [y, m, d] = date.split("-").map(Number);

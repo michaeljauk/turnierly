@@ -23,6 +23,7 @@ import {
   settingsInputSchema,
   UNDOABLE,
 } from "./room/commands";
+import { publishBlockers } from "./room/publish";
 import { buildAdminSnapshot, buildPublicSnapshot, withoutSeed } from "./room/snapshot";
 import type { Actor, RoomMeta } from "./room/types";
 
@@ -664,6 +665,12 @@ export class TournamentRoom extends DurableObject<Env> {
     switch (cmd.type) {
       case "setVisibility": {
         if (meta.visibility === cmd.visibility) return this.answer(false, []);
+        const missing = cmd.visibility === "public" ? publishBlockers(doc.state) : [];
+        if (missing.length > 0) {
+          return failure(422, "notReady", "the tournament is not ready to be published", {
+            missing,
+          });
+        }
         await this.env.DB.prepare("UPDATE tournaments SET visibility = ? WHERE id = ?")
           .bind(cmd.visibility, meta.tournamentId)
           .run();

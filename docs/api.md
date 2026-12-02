@@ -223,7 +223,8 @@ The `oidc/*` routes answer 404 while OIDC is off.
 
 The **admin snapshot** is the public snapshot plus `visibility`, `state` (the editable
 `TournamentState` without the lot seed), `issues` (from `validateTournament`), `conflicts`
-(schedule conflicts) and `helperLinks` (`{ id, label, createdAt, revokedAt }`).
+(schedule conflicts), `helperLinks` (`{ id, label, createdAt, revokedAt }`) and `publishMissing`
+(what the tournament still needs before it can go public: `"teams"` and `"plan"`, empty when ready).
 
 Audit entries with a `before` or `after` value over 2000 characters show
 `{ "truncated": true, "length": n }` in its place.
@@ -276,7 +277,7 @@ Entries that the sender names in `after` (see "Client ids") do not count. A chan
 | `setRankOverride`       | `groupId`, `teamId`, `rank` (null removes), `reason`                                       |
 | `setShootout`           | `groupId`, `teamIds` (best first, null removes)                                            |
 | `drawLots`              | draws the lot seed once, from a cryptographic source                                       |
-| `setVisibility`         | `visibility`: `draft` / `public`; the same value again changes nothing                     |
+| `setVisibility`         | `visibility`: `draft` / `public`; no teams or plan: `422 notReady` with `missing`          |
 | `rotateHelperLink`      | `label`, `replaces?`; answers `data.token` and `data.linkId` once                          |
 | `revokeHelperLink`      | `linkId`                                                                                   |
 

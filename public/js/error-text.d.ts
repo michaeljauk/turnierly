@@ -14,3 +14,8 @@ export function issueLines(
   ui: Pick<ErrorUi, "issueTexts">,
   label?: (subject: string) => string | null,
 ): string[];
+export function issueItems(
+  issues: { code: string; severity: string; subject?: string }[],
+  ui: Pick<ErrorUi, "issueTexts"> & { issues: { unknown: string } },
+  label?: (subject: string) => string | null,
+): { severity: string; line: string }[];

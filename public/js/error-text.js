@@ -19,6 +19,27 @@ export function errorMessage(body, ui, label = () => null) {
 }
 
 /**
+ * The list items for a set of issues: one per line of `issueLines` (with the severity of its
+ * issue) and, when an issue has no text in the catalog (a newer server), one last item with the
+ * generic sentence, so that no issue disappears.
+ *
+ * @param {{ code: string, severity: string, subject?: string }[]} issues
+ * @param {{ issueTexts: Record<string, string>, issues: { unknown: string } }} ui
+ * @param {(subject: string) => string | null} [label]
+ * @returns {{ severity: string, line: string }[]}
+ */
+export function issueItems(issues, ui, label = () => null) {
+  const known = issues.flatMap((issue) =>
+    issueLines([issue], ui, label).map((line) => ({
+      severity: issue.severity,
+      line,
+    })),
+  );
+  const unknown = issues.find((issue) => !Object.hasOwn(ui.issueTexts, issue.code));
+  return unknown ? [...known, { severity: unknown.severity, line: ui.issues.unknown }] : known;
+}
+
+/**
  * One line per issue, without repeats: the catalog text of its code and, when the subject has a
  * readable name, that name. Issues of an unknown code are left out.
  *

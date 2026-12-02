@@ -154,6 +154,8 @@ describe("helper page", () => {
     const ok = await page(`/h/${token}`);
     expect(ok.res.status).toBe(200);
     expect(ok.html).toContain("Tore eintragen");
+    expect(ok.html).toContain('data-slot="intro"');
+    expect(ok.html).toContain('id="notice"');
     expect(ok.html).toContain('src="/js/helper.js"');
     expect(embeddedSnapshot(ok.html).matches.length).toBeGreaterThan(0);
     expect(ok.res.headers.get("referrer-policy")).toBe("no-referrer");
@@ -170,7 +172,7 @@ describe("helper page", () => {
     });
     const revoked = await page(`/h/${token}`);
     expect(revoked.res.status).toBe(404);
-    expect(revoked.html).toContain("Nicht gefunden");
+    expect(revoked.html).toContain("Dieser Helferlink ist beendet.");
     // A dead link still shows whose page this is and the way home.
     expect(revoked.html).toContain('<a class="brand" href="/">');
   });
