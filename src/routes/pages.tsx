@@ -382,6 +382,7 @@ pages.get("/admin/account", async (c) => {
       ctx={ctx}
       title={t.title}
       script="account.js"
+      styles={["/css/palette.css"]}
       route="/admin/account"
       langSwitch
       path={pathOf(c)}
@@ -487,6 +488,7 @@ pages.get("/admin/account/link/:id", async (c) => {
       ctx={ctx}
       title={t.confirmTitle}
       script="account.js"
+      styles={["/css/palette.css"]}
       route="/admin/account/link/:id"
       langSwitch
       path={pathOf(c)}

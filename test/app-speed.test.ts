@@ -116,6 +116,32 @@ describe("versioned assets", () => {
     }
   });
 
+  it("links palette.css on every page that loads palette.js, so a page change keeps it", () => {
+    const source = Object.entries(
+      import.meta.glob<string>("../src/routes/pages.tsx", {
+        query: "?raw",
+        import: "default",
+        eager: true,
+      }),
+    )[0]?.[1];
+    const documents = (source ?? "").split("<Document").slice(1);
+    const seen: string[] = [];
+    for (const chunk of documents) {
+      const opening = chunk.slice(0, chunk.indexOf("\n    >"));
+      const script = /script="([^"]+)"/.exec(opening)?.[1];
+      if (!script || !closure(script).includes("palette.js")) continue;
+      seen.push(script);
+      expect({ script, styles: opening }).toEqual({
+        script,
+        styles: expect.stringContaining("/css/palette.css"),
+      });
+    }
+    // Control: the extraction finds the organiser pages; an empty list would pass anything.
+    expect(seen).toEqual(
+      expect.arrayContaining(["account.js", "account.js", "admin-list.js", "admin.js"]),
+    );
+  });
+
   it("serves the current build for a year and another version without caching", async () => {
     const current = await call("/v/a1b2c3d4e5f6/js/core.js");
     expect(current.status).toBe(200);
