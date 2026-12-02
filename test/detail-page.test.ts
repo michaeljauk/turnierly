@@ -5,7 +5,7 @@ import {
   type OverviewSnapshot,
   setupChecklist,
 } from "../public/js/detail/overview-model.js";
-import { resolveStep, stepHref } from "../public/js/detail/structure.js";
+import { matchParam, resolveStep, stepHref } from "../public/js/detail/structure.js";
 import { MARK_INK, markIcon } from "../src/pages/brand-icon";
 import { tabTitle } from "../src/pages/tab-title";
 import { call, setUpCup, signInAs } from "./helpers/api";
@@ -57,6 +57,13 @@ describe("step addresses", () => {
     }
     expect(resolveStep("results")).toBe("results");
     expect(resolveStep("settings")).toBe("settings");
+  });
+
+  it("takes a match id from the address and nothing that could break a selector", () => {
+    expect(matchParam("?step=results&match=ga-r2-2")).toBe("ga-r2-2");
+    for (const search of ["", "?match=", '?match=m2"]', "?match=a%20b", "?match=x,tr"]) {
+      expect(matchParam(search)).toBeNull();
+    }
   });
 
   it("opens the share step under its new name too", () => {

@@ -109,7 +109,12 @@ class FakeFormData {
 
 type Sent = Record<string, unknown> & { type: string };
 
-async function openAdmin(options: { step?: string; teams?: number; day?: boolean }) {
+async function openAdmin(options: {
+  step?: string;
+  match?: string;
+  teams?: number;
+  day?: boolean;
+}) {
   vi.resetModules();
   let version = 10;
   const sent: Sent[] = [];
@@ -132,6 +137,7 @@ async function openAdmin(options: { step?: string; teams?: number; day?: boolean
   });
   const search = new URLSearchParams();
   if (options.step) search.set("step", options.step);
+  if (options.match) search.set("match", options.match);
   const pushed: string[] = [];
   vi.stubGlobal("Node", FakeNode);
   vi.stubGlobal("FormData", FakeFormData);
@@ -249,6 +255,11 @@ describe("overview on the tournament day", () => {
     expect(row?.attrs.class).toBe("live focus");
     expect(page.focused()?.attrs.name).toBe("s-home");
     expect(page.focused()?.parent?.parent?.parent).toBe(row);
+  });
+
+  it("opens the results on the match of the address", async () => {
+    const page = await openAdmin({ day: true, step: "results", match: "m2" });
+    expect(page.focused()?.attrs.name).toBe("s-home");
   });
 
   it("opens a scheduled match on its kick-off button", async () => {

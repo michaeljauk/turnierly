@@ -40,6 +40,18 @@ export function resolveStep(requested) {
 }
 
 /**
+ * The match an address opens the results on: the `match` parameter when it has the shape of a
+ * match id. Anything else opens no match, so the value is safe inside a selector.
+ *
+ * @param {string} search
+ * @returns {string | null}
+ */
+export function matchParam(search) {
+  const value = new URLSearchParams(search).get("match");
+  return value && /^[\w-]+$/.test(value) ? value : null;
+}
+
+/**
  * The address of a step: the same page with `step` set, other parameters (language, colour
  * preview) kept. The overview has no `step`. `match` opens the step on one match; without it
  * the address names no match.

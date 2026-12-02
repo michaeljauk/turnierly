@@ -50,7 +50,7 @@ import {
   stepLabel,
   statusBadge,
 } from "./detail/parts.js";
-import { HOME, resolveStep, stepHref } from "./detail/structure.js";
+import { HOME, matchParam, resolveStep, stepHref } from "./detail/structure.js";
 
 const page = readData("turnierwand-page");
 /**
@@ -89,7 +89,7 @@ function stepFromUrl() {
 }
 
 function matchFromUrl() {
-  return new URLSearchParams(location.search).get("match");
+  return matchParam(location.search);
 }
 
 // ---------------------------------------------------------------------------------------------
