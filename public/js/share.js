@@ -129,6 +129,6 @@ export function websiteCode({ url, title }) {
     value.replace(/[&"<>]/g, (char) => ATTRIBUTE_ESCAPES[/** @type {"&"} */ (char)]);
   return [
     `<iframe src="${escape(url)}" title="${escape(title)}"`,
-    '  width="100%" height="480" loading="lazy" style="border: 0"></iframe>',
+    '  width="100%" height="420" loading="lazy" style="border: 0" data-turnierwand></iframe>',
   ].join("\n");
 }

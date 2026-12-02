@@ -134,7 +134,20 @@ describe("copyText", () => {
   });
 });
 
+const embedDocs = Object.values(
+  import.meta.glob<string>("../docs/embed.md", { query: "?raw", import: "default", eager: true }),
+)[0] as string;
+
 describe("websiteCode", () => {
+  it("carries the marker and the height that docs/embed.md uses, so its resize script finds it", () => {
+    const code = websiteCode({ url: "https://cup.example/t/a/embed", title: "Cup" });
+    const documented = /<iframe[^]*?><\/iframe>/.exec(embedDocs)?.[0] ?? "";
+    expect(documented).toContain("data-turnierwand");
+    const heightOf = (html: string) => /height="(\d+)"/.exec(html)?.[1];
+    expect(heightOf(code)).toBe(heightOf(documented));
+    expect(code).toMatch(/\sdata-turnierwand><\/iframe>$/);
+  });
+
   it("frames the widget and escapes the tournament name", () => {
     const code = websiteCode({ url: "https://cup.example/t/a/embed", title: 'Cup "Halle" <1>' });
     expect(code).toContain('src="https://cup.example/t/a/embed"');

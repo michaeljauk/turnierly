@@ -139,14 +139,23 @@ async function openShare(options: Open = {}) {
   const asked: string[] = [];
   const statuses = [...(options.shareStatuses ?? [])];
   // The wait before a new try is held back, so a test decides when it runs.
-  const retries: { run: () => void; ms: number }[] = [];
+  // A wait that the page cancels is gone from the list, as in a browser.
+  const retries: { id: number; run: () => void; ms: number }[] = [];
   const realSetTimeout = globalThis.setTimeout;
+  const realClearTimeout = globalThis.clearTimeout;
+  let waits = 0;
   vi.stubGlobal("setTimeout", (run: () => void, ms?: number) => {
     if (ms !== undefined && [1, 2, 3, 4].some((n) => retryDelay(n) === ms)) {
-      retries.push({ run, ms });
-      return 0;
+      waits += 1;
+      retries.push({ id: waits, run, ms });
+      return waits;
     }
     return realSetTimeout(run, ms);
+  });
+  vi.stubGlobal("clearTimeout", (id: ReturnType<typeof setTimeout>) => {
+    const at = retries.findIndex((r) => r.id === Number(id));
+    if (at >= 0) retries.splice(at, 1);
+    else realClearTimeout(id);
   });
   vi.stubGlobal("fetch", async (path: string, init: { body?: string }) => {
     requests.push(path);
@@ -176,7 +185,11 @@ async function openShare(options: Open = {}) {
     search: `?step=${options.step ?? "share"}`,
   });
   vi.stubGlobal("history", { pushState: () => {} });
-  vi.stubGlobal("window", { addEventListener: () => {} });
+  const windowListeners = new Map<string, () => void>();
+  vi.stubGlobal("window", {
+    addEventListener: (type: string, listener: () => void) =>
+      void windowListeners.set(type, listener),
+  });
   vi.stubGlobal("navigator", options.navigator ?? {});
   vi.stubGlobal("confirm", (text: string) => {
     asked.push(text);
@@ -204,6 +217,11 @@ async function openShare(options: Open = {}) {
     toast: () => page.body.text(),
     notice: () => page.slot("notice").text(),
     retries,
+    /** The organiser goes to another step with the back button. */
+    goTo: (name: string) => {
+      vi.stubGlobal("location", { pathname: `/admin/t/${SLUG}`, search: `?step=${name}` });
+      windowListeners.get("popstate")?.();
+    },
     settle: () => new Promise((resolve) => setTimeout(resolve, 0)),
   };
 }
@@ -330,7 +348,7 @@ describe("share step", () => {
     ]);
   });
 
-  it("gives the revoke tap the full button height of 44 px, not the small button", async () => {
+  it("gives the revoke tap the full button height of 44 px", async () => {
     const page = await openShare({ setUp: (room) => void room.addLink("Feld 1", 1, "tok1") });
     const [revoke] = page.byText("button", "Widerrufen", page.row("Feld 1"));
     expect(revoke?.attrs.class).toBe("button ghost");
@@ -409,6 +427,34 @@ describe("share step", () => {
     await page.settle();
     expect(page.requests.filter((r) => r.endsWith("/share"))).toHaveLength(2);
     expect(page.notice()).toBe("");
+    expect(inputsOf(page.row("Feld 1")).map((n) => n.value)).toEqual([`${ORIGIN}/h/tok1?field=1`]);
+  });
+
+  it("stops asking, and leaves the notice of another step alone, once the organiser leaves the step", async () => {
+    const page = await openShare({
+      embedded: false,
+      shareStatuses: [503, 503],
+      setUp: (room) => void room.addLink("Feld 1", 1, "tok1"),
+    });
+    expect(page.notice()).toContain("Die Links konnten nicht geladen werden");
+    page.goTo("results");
+    expect(page.notice()).toBe("");
+    expect(page.retries).toEqual([]);
+    await page.settle();
+    expect(page.requests.filter((r) => r.endsWith("/share"))).toHaveLength(1);
+    expect(page.notice()).toBe("");
+  });
+
+  it("asks again when the organiser comes back to the step", async () => {
+    const page = await openShare({
+      embedded: false,
+      shareStatuses: [503],
+      setUp: (room) => void room.addLink("Feld 1", 1, "tok1"),
+    });
+    page.goTo("results");
+    page.goTo("share");
+    await page.settle();
+    expect(page.requests.filter((r) => r.endsWith("/share"))).toHaveLength(2);
     expect(inputsOf(page.row("Feld 1")).map((n) => n.value)).toEqual([`${ORIGIN}/h/tok1?field=1`]);
   });
 

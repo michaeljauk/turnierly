@@ -50,4 +50,22 @@ describe("the share loader", () => {
     expect(onFailed).not.toHaveBeenCalled();
     expect(fetchTargets).toHaveBeenCalledTimes(1);
   });
+
+  it("loads again when the addresses are needed again while a dropped load is still under way", async () => {
+    const answers: Array<(answer: { status: 200; body: object }) => void> = [];
+    const fetchTargets = vi.fn(
+      () => new Promise<{ status: 200; body: object }>((resolve) => answers.push(resolve)),
+    );
+    const onLoaded = vi.fn();
+    const loader = createShareLoader({ fetchTargets, onLoaded, onFailed: vi.fn() });
+    loader.ensure(1);
+    loader.stop();
+    loader.ensure(1);
+    answers[0]?.({ status: 200, body: { stale: true } });
+    await vi.advanceTimersByTimeAsync(0);
+    answers[1]?.({ status: 200, body: { fresh: true } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchTargets).toHaveBeenCalledTimes(2);
+    expect(onLoaded.mock.calls).toEqual([[{ fresh: true }]]);
+  });
 });

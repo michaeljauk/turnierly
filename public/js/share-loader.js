@@ -23,7 +23,7 @@ export function createShareLoader({ fetchTargets, onLoaded, onFailed }) {
   /** A reload was asked for while a load ran: that answer may predate the change. */
   let again = false;
   let timer = /** @type {ReturnType<typeof setTimeout> | null} */ (null);
-  /** The page went away: a load that is still under way must not report. */
+  /** The addresses are not needed: a load that is still under way must not report. */
   let stopped = false;
 
   async function load() {
@@ -60,9 +60,9 @@ export function createShareLoader({ fetchTargets, onLoaded, onFailed }) {
   }
 
   return {
-    /** Loads once per snapshot version, and not while a load or a retry is under way. */
+    /** Loads once per snapshot version, and not while a retry is waiting. */
     ensure(/** @type {number} */ version) {
-      if (askedFor === version || running || timer !== null) return;
+      if (askedFor === version || timer !== null) return;
       askedFor = version;
       stopped = false;
       void load();
@@ -73,7 +73,7 @@ export function createShareLoader({ fetchTargets, onLoaded, onFailed }) {
       stopped = false;
       return load();
     },
-    /** The page goes away: ends the retries and drops the answer of a load under way. */
+    /** The addresses are not needed now: ends the retries and drops the answer of a load under way. */
     stop() {
       stopped = true;
       if (timer !== null) clearTimeout(timer);

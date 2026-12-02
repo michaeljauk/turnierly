@@ -1300,7 +1300,13 @@ const shareLoader = createShareLoader({
   },
 });
 if (shareTargets) shareLoader.loaded(snap.version);
-window.addEventListener("pagehide", () => shareLoader.stop());
+
+/** Leaving the share step ends its loads and takes its own notice off the page. */
+function leaveShareStep() {
+  shareLoader.stop();
+  if (shareFailureShown) notice("");
+  shareFailureShown = false;
+}
 
 const linkActions = {
   async createLink(command) {
@@ -1826,6 +1832,7 @@ function renderStatus() {
 }
 
 function render() {
+  if (step !== "share") leaveShareStep();
   renderStatus();
   const container = slot("step");
   container.dataset.stepCurrent = step;

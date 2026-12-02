@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { uiCatalogJson } from "../src/i18n";
-import { call, json, setUpCup, signInAs } from "./helpers/api";
+import { call, command, json, setUpCup, signInAs } from "./helpers/api";
 import { adminState, helperCommand, levelKnockout, playGroups } from "./helpers/cup";
 import { FakeDocument, FakeNode } from "./helpers/fake-dom";
 
@@ -529,5 +529,31 @@ describe("the shoot-out field of a result", () => {
     await playGroups(cookie, slug, token);
     await levelKnockout(token, "finals-sf1");
     expect(await offers(cookie, slug, "finals-sf1")).toEqual({ field: true, button: true });
+  });
+});
+
+describe("the share step of the organiser page", () => {
+  it("shows the link of a field at an address that opens that field", async () => {
+    const { cookie } = await signInAs();
+    const slug = address("share-field");
+    const { version } = await setUpCup(cookie, slug);
+    const made = await command(cookie, slug, {
+      type: "rotateHelperLink",
+      label: "Feld 2",
+      field: 2,
+      expectedVersion: version,
+    });
+    expect(made.status).toBe(200);
+    const step = await openAdmin(cookie, slug, "share");
+    const fieldTwo = () =>
+      step
+        .find(
+          (n) =>
+            n.attrs.class === "share-row" && n.find((c) => c.tag === "h4")[0]?.text() === "Feld 2",
+        )
+        .flatMap((row) => row.find((n) => n.tag === "input"))
+        .map((input) => input.value);
+    await vi.waitFor(() => expect(fieldTwo()).toHaveLength(1));
+    expect(fieldTwo()[0]).toMatch(/^https:\/\/turnierwand\.example\/h\/[^/?]+\?field=2$/);
   });
 });
