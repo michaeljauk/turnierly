@@ -18,7 +18,8 @@ function toastRegion() {
   return region;
 }
 
-function dismiss() {
+/** Removes the toast on screen, if any. */
+export function dismiss() {
   clearTimeout(timer);
   toastRegion().replaceChildren();
 }
