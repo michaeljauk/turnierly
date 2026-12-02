@@ -268,6 +268,7 @@
 }
 
 .next-list {
+  flex: 1 1 100%;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -277,10 +278,8 @@
   border-top: 1px solid var(--line);
 }
 
-/* On a wide screen the action stays near the match it opens. */
 .next-match,
 .next-decision {
-  max-width: 1040px;
   display: grid;
   grid-template-columns: 8.5rem minmax(0, 1fr) auto;
   grid-template-areas:
