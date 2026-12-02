@@ -128,13 +128,19 @@ async function openAdmin(options: Options, room = new StoredRoom(options)) {
   vi.resetModules();
   const snapshot = room.snapshot();
   const sent: Sent[] = [];
+  const requests: string[] = [];
   vi.stubGlobal("fetch", async (path: string, init: { method?: string; body?: string }) => {
     const reply = (status: number, body: unknown) => ({ status, json: async () => body });
+    requests.push(`${init?.method ?? "GET"} ${path}`);
     if (path.split("?")[0]?.endsWith("/commands")) {
       const command = JSON.parse(init.body ?? "{}") as Sent & { expectedVersion: number };
       sent.push(command);
       const answer = room.apply(command);
-      return reply(answer.status, answer.body);
+      // As the server does: the admin snapshot after the command, only when the page asks for it.
+      const adminSnapshot = path.includes("include=adminSnapshot")
+        ? { adminSnapshot: room.snapshot() }
+        : {};
+      return reply(answer.status, { ...answer.body, ...adminSnapshot });
     }
     if (path.includes("/audit")) return reply(200, { entries: options.auditEntries ?? [] });
     return reply(200, room.snapshot());
@@ -157,6 +163,7 @@ async function openAdmin(options: Options, room = new StoredRoom(options)) {
   const step = page.slot("step");
   return {
     sent,
+    requests,
     room,
     step,
     button: (text: string) => step.find((n) => n.tag === "button" && n.text() === text)[0],
@@ -216,6 +223,17 @@ describe("groups step against a room that keeps what it is sent", () => {
     expect(page.sent.map((c) => c.type)).toEqual(["setStages", "setGroups"]);
     expect(page.room.stages).toHaveLength(1);
     expect(chipCounts(page).slice(0, roomCounts(page.room).length)).toEqual(roomCounts(page.room));
+  });
+
+  it("takes the snapshot of each answer and reads no state after a command that succeeded", async () => {
+    const page = await openAdmin({ step: "groups", teams: 4 });
+    await page.button("Gruppen speichern")?.fire("click");
+    expect(page.sent).toHaveLength(2);
+    expect(page.requests.filter((r) => r.includes("/commands"))).toEqual([
+      `POST /api/v1/admin/tournaments/${SLUG}/commands?include=adminSnapshot`,
+      `POST /api/v1/admin/tournaments/${SLUG}/commands?include=adminSnapshot`,
+    ]);
+    expect(page.requests.filter((r) => r.startsWith("GET") && r.includes("/state"))).toEqual([]);
   });
 
   it("keeps one stage when the groups are refused, and the retry ends with the room's groups", async () => {
