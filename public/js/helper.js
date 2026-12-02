@@ -45,7 +45,7 @@ import {
 import { resultLine } from "./score.js";
 import { prepareSend, takeAnswer } from "./send-step.js";
 import { shownResult } from "./shown-result.js";
-import { toast } from "./toast.js";
+import { dismiss as dismissToast, toast } from "./toast.js";
 
 const token = location.pathname.split("/")[2];
 const commandPath = `/api/v1/helper/${token}/commands`;
@@ -233,7 +233,7 @@ const actions = createHelperActions({
     render();
     void flush();
   },
-  toast,
+  toast: showToast,
   ask: (question) => confirm(question),
   texts: {
     entered: (command) =>
@@ -354,8 +354,14 @@ function reportDropped(entries) {
 /** Slots with buttons that send something to the room. */
 const ACTION_SLOTS = ["matches", "stuck"];
 
+/** A locked page shows no toast: its undo would queue an entry that nothing sends. */
+function showToast(spec) {
+  if (!linkEnded) toast(spec);
+}
+
 /** Every button that sends something is off, so no tap fails. */
 function lockPage() {
+  dismissToast();
   for (const name of ACTION_SLOTS) {
     for (const button of slot(name).querySelectorAll("button")) button.disabled = true;
   }
@@ -526,7 +532,7 @@ function bigButton(label, onClick, options = {}) {
  * toast is gone. Without an own entry of the match there is no link.
  */
 function lastEntryLink(match) {
-  const entry = actions.lastEntry(match.id);
+  const entry = linkEnded ? null : actions.lastEntry(match.id);
   if (!entry) return null;
   const name = entryName(entry.command);
   return h("button", {

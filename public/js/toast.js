@@ -24,7 +24,7 @@ function toastRegion() {
 /**
  * Shows `text`. With `action`, a button runs `action.run` once and closes the toast.
  *
- * @type {(toast: { text: string, action?: { label: string, run: () => void } }) => void}
+ * @type {((toast: { text: string, action?: { label: string, run: () => void } }) => void) & { dismiss: () => void }}
  */
 export const toast = createToaster({
   show: ({ text, action }, dismiss) => {
@@ -43,3 +43,6 @@ export const toast = createToaster({
   stopTimer: (timer) => clearTimeout(timer),
   onLeave,
 });
+
+/** Removes the toast on screen, if any. */
+export const dismiss = toast.dismiss;
