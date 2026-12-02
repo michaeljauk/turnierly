@@ -137,6 +137,15 @@ describe("an answer that carries the admin snapshot", () => {
     expect(page.effects).toEqual(["conflict"]);
   });
 
+  it("takes the snapshot of an answer that skipped a version of a kept view, and reads no state", async () => {
+    const page = settlingPage([
+      { status: 200, body: { version: 8, adminSnapshot: { version: 8, marker: "answer" } } },
+    ]);
+    await page.send({ type: "renameTeam" }, { reload: false, quiet: true });
+    expect(page.state.snap).toEqual({ version: 8, marker: "answer" });
+    expect(page.effects).toEqual(["drawn"]);
+  });
+
   it("still reloads the state after the answer skipped a version of a kept view", async () => {
     const page = settlingPage([{ status: 200, body: { version: 8 } }]);
     await page.send({ type: "renameTeam" }, { reload: false, quiet: true });

@@ -59,7 +59,7 @@ export function createSender({
       const kept = options.reload === false ? adoptAnswer(getSnap(), res.body, sentVersion) : null;
       if (kept) setSnap(kept.snap);
       if (!kept) await settle(res.body);
-      else if (kept.reload) await reload();
+      else if (kept.reload) await settle(res.body);
       if (kept?.reload) showReloaded();
       if (!options.quiet) showSaved();
       return res.body;
