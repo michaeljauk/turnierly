@@ -324,6 +324,7 @@ describe("sending and copying a link", () => {
     const page = await openShare();
     const [card] = page.step.find((n) => n.attrs["aria-labelledby"] === "share-public");
     const [link] = page.byText("a", "Per WhatsApp senden", card);
+    expect(link?.attrs.href ?? "no WhatsApp link").toMatch(/^https:\/\/wa\.me\/\?text=/);
     const href = new URL(link?.attrs.href ?? "");
     expect(href.origin).toBe("https://wa.me");
     expect(href.searchParams.get("text")).toBe(
