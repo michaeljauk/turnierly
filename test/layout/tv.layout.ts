@@ -1,8 +1,8 @@
 import { chromium, type Browser, type Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PANEL_MS } from "../../public/js/tv-panels.js";
-import { FIXTURES, tvSnapshot } from "./fixtures";
-import { inspectScreen, type Limits } from "./inspect-screen";
+import { FIXTURES, liveMatches, tvSnapshot } from "./fixtures";
+import { inspectScreen, type Inspection, type Limits } from "./inspect-screen";
 import { startTvSite, TV_PATH } from "./tv-site";
 
 // Renders the TV page with the real style sheets and scripts in headless Chrome and checks what a
@@ -60,10 +60,41 @@ async function openTv(
   return page;
 }
 
+/** Every state of the rotation on screen now: the panel shown first, then one per cycle. */
+async function inspectCycle(
+  page: Page,
+  viewport: { width: number; height: number },
+  live: ReturnType<typeof liveMatches>,
+): Promise<Inspection[]> {
+  const input = { limits: limitsAt(viewport), live, scrolls: false };
+  const first = await page.evaluate(inspectScreen, input);
+  const reports = [first];
+  for (let panel = 1; panel < first.rotation; panel++) {
+    await page.clock.runFor(PANEL_MS);
+    reports.push(await page.evaluate(inspectScreen, input));
+  }
+  return reports;
+}
+
+function expectReadable(reports: Inspection[], size: string): void {
+  for (const report of reports) {
+    const where = `${size}: ${report.panels.join("+")}`;
+    if (report.violations.length > 0) expect.fail(`${where}\n${report.violations.join("\n")}`);
+    expect(report.liveMissing, `live matches not shown on ${where}`).toEqual([]);
+    expect(
+      report.emptyBand,
+      `${where}, empty from y ${report.emptyBandAt.join(" to ")}`,
+    ).toBeLessThanOrEqual(MAX_EMPTY_BAND);
+  }
+}
+
 describe.each(Object.entries(FIXTURES))("TV page: %s", (_name, spec) => {
   let site: Awaited<ReturnType<typeof startTvSite>>;
+  let live: ReturnType<typeof liveMatches>;
   beforeAll(async () => {
-    site = await startTvSite(tvSnapshot(spec));
+    const snapshot = tvSnapshot(spec);
+    live = liveMatches(snapshot);
+    site = await startTvSite(snapshot);
   });
   afterAll(async () => {
     await site.stop();
@@ -71,23 +102,57 @@ describe.each(Object.entries(FIXTURES))("TV page: %s", (_name, spec) => {
 
   it.each(VIEWPORTS)("keeps every panel readable at $width x $height", async (viewport) => {
     const page = await openTv(site.origin, viewport);
-    const limits = limitsAt(viewport);
-    const first = await page.evaluate(inspectScreen, limits);
-    const reports = [first];
-    for (let panel = 1; panel < first.rotation; panel++) {
-      await page.clock.runFor(PANEL_MS);
-      reports.push(await page.evaluate(inspectScreen, limits));
-    }
+    const reports = await inspectCycle(page, viewport, live);
     await page.context().close();
-    for (const report of reports) {
-      const where = report.panels.join("+");
-      expect(report.violations, where).toEqual([]);
-      const showsMatches = report.panels.some((kind) => kind === "now" || kind === "plan");
-      expect(report.liveOnScreen, where).toBe(showsMatches ? spec.live : 0);
-      expect(report.emptyBand, where).toBeLessThanOrEqual(MAX_EMPTY_BAND);
-    }
+    expect(live).toHaveLength(spec.live);
+    expectReadable(reports, `${viewport.width}x${viewport.height}`);
   });
 });
+
+/** The windows one TV browser goes through when someone resizes it, last the phone. */
+const RESIZES = [...VIEWPORTS, { width: 500, height: 900 }];
+const RESIZE_EVENT_MS = 200;
+const RESIZE_SETTLE_MS = 400;
+
+describe.each(["4 fields, long names", "2 live matches, long names"])(
+  "TV page: resized, %s",
+  (name) => {
+    let site: Awaited<ReturnType<typeof startTvSite>>;
+    let live: ReturnType<typeof liveMatches>;
+    beforeAll(async () => {
+      const snapshot = tvSnapshot(FIXTURES[name]!);
+      live = liveMatches(snapshot);
+      site = await startTvSite(snapshot);
+    });
+    afterAll(async () => {
+      await site.stop();
+    });
+
+    it("keeps every live match on screen through five window sizes in a row", async () => {
+      const page = await openTv(site.origin, RESIZES[0]!);
+      for (const viewport of RESIZES) {
+        await page.setViewportSize(viewport);
+        // The browser delivers the resize event after the call returns; then the debounce runs.
+        await page.waitForTimeout(RESIZE_EVENT_MS);
+        await page.clock.runFor(RESIZE_SETTLE_MS);
+        if (viewport.width < 700) {
+          const phone = await page.evaluate(inspectScreen, {
+            limits: limitsAt(viewport),
+            live,
+            scrolls: true,
+          });
+          expect(phone.liveMissing, `phone ${viewport.width}`).toEqual([]);
+        } else {
+          expectReadable(
+            await inspectCycle(page, viewport, live),
+            `${viewport.width}x${viewport.height}`,
+          );
+        }
+      }
+      await page.context().close();
+    });
+  },
+);
 
 describe("TV page: motion", () => {
   let site: Awaited<ReturnType<typeof startTvSite>>;

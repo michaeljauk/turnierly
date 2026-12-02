@@ -24,16 +24,18 @@ const SHORT_NAMES = [
   "SG Modell",
 ];
 const LONG_PARTS = [
+  "Sportverein Example Nord 1920",
   "Spielgemeinschaft Obergrafendorf-Neustift",
   "Sportverein Musterhausen am Stausee",
   "Fußballclub Beispieldorf Junioren",
   "Turn- und Sportunion Probenau",
 ];
 
-const teamName = (index: number, longNames: boolean): string =>
-  longNames
-    ? `${LONG_PARTS[index % LONG_PARTS.length]} ${Math.floor(index / LONG_PARTS.length) + 1}`
-    : `${SHORT_NAMES[index % SHORT_NAMES.length]} ${Math.floor(index / SHORT_NAMES.length) + 1}`;
+const teamName = (index: number, longNames: boolean): string => {
+  const names = longNames ? LONG_PARTS : SHORT_NAMES;
+  const round = Math.floor(index / names.length) + 1;
+  return `${names[index % names.length]} ${round}`;
+};
 
 /** Round-robin pairs of team ids, round by round. */
 function roundRobin(ids: string[]): [string, string][][] {
@@ -142,4 +144,26 @@ export const FIXTURES: Record<string, PlanSpec> = {
   "36 matches": { groups: [4, 4, 4, 4, 4, 4], matches: 36, live: 1, fields: 2, longNames: false },
   "long names": { groups: [4, 4], matches: 8, live: 1, fields: 2, longNames: true },
   "2 live matches": { groups: [4, 4], matches: 8, live: 2, fields: 2, longNames: false },
+  "2 live matches, long names": {
+    groups: [4, 4],
+    matches: 8,
+    live: 2,
+    fields: 2,
+    longNames: true,
+  },
+  "3 fields": { groups: [4, 4, 4], matches: 18, live: 3, fields: 3, longNames: false },
+  "4 fields": { groups: [4, 4, 4, 4], matches: 24, live: 4, fields: 4, longNames: false },
+  "4 fields, long names": {
+    groups: [4, 4, 4, 4],
+    matches: 24,
+    live: 4,
+    fields: 4,
+    longNames: true,
+  },
 };
+
+/** The matches that run in `snapshot`, as the layout check names them. */
+export const liveMatches = (snapshot: PublicSnapshot): { id: string; number: number }[] =>
+  snapshot.matches
+    .filter((match) => match.status === "live")
+    .map(({ id, number }) => ({ id, number }));

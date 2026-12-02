@@ -3,8 +3,13 @@
  * Runs inside the page. Collects what a person in the stands would miss: text too small, boxes
  * that leave their panel, text that a box cuts off, rows too low, a live match off screen and an
  * empty band. Selectors name the markup of the TV page.
+ *
+ * `live` names the matches that run (`id` and plan `number`). Each one must be fully shown on every
+ * panel: in a lane, in a plan row or in the ticker. A name may end in an ellipsis in the ticker and
+ * in a plan row; the score never may. `scrolls` is true for a phone, where the page scrolls and
+ * only the cut-off check counts.
  */
-export function inspectScreen(limits) {
+export function inspectScreen({ limits, live, scrolls }) {
   const violations = [];
   const screen = document.querySelector("main.tv-screen");
   const shown = (el) => {
@@ -89,30 +94,73 @@ export function inspectScreen(limits) {
     );
   }
 
-  const inWindow = (el) => {
+  const inWindow = (box) =>
+    box.top >= -1 &&
+    box.bottom <= window.innerHeight + 1 &&
+    box.left >= -1 &&
+    box.right <= window.innerWidth + 1;
+  const inside = (box, frame) =>
+    box.left >= frame.left - 1 &&
+    box.right <= frame.right + 1 &&
+    box.top >= frame.top - 1 &&
+    box.bottom <= frame.bottom + 1;
+  /** True when no ancestor that clips its content hides a part of `el`. */
+  const unclipped = (el) => {
     const box = el.getBoundingClientRect();
-    return (
-      box.top >= -1 &&
-      box.bottom <= window.innerHeight + 1 &&
-      box.left >= -1 &&
-      box.right <= window.innerWidth + 1
+    for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+      if (!inside(box, node.getBoundingClientRect())) return false;
+    }
+    return true;
+  };
+  const whole = (el, nameMayEnd) => {
+    const box = el.getBoundingClientRect();
+    if (!scrolls && !inWindow(box)) return false;
+    if (!unclipped(el)) return false;
+    return nameMayEnd || el.scrollWidth <= el.clientWidth + 1;
+  };
+  /** A live match is shown when one of its places has every part whole. */
+  const matchShown = ({ id, number }) => {
+    const places = [
+      ...all(`[data-match="${id}"]`).map((root) => ({
+        parts: [...root.querySelectorAll(".team")].map((el) => [el, !!el.closest(".tv-ticker")]),
+        score: root.querySelector(".score"),
+      })),
+      ...all(".schedule tr.live")
+        .filter((row) => row.querySelector("td.num")?.textContent === String(number))
+        .map((row) => ({
+          parts: [...row.querySelectorAll(".clamp")].map((el) => [el, true]),
+          score: row.querySelector("td.score-cell"),
+        })),
+    ];
+    return places.some(
+      ({ parts, score }) =>
+        score !== null &&
+        parts.length > 0 &&
+        whole(score, false) &&
+        parts.every((p) => whole(...p)),
     );
   };
-  const liveOnScreen = all(".lane-live .match.live, .schedule tr.live").filter(inWindow).length;
+  const liveMissing = live.filter((match) => !matchShown(match)).map((match) => match.id);
 
   spans.sort((a, b) => a.top - b.top);
   let reached = spans[0]?.bottom ?? 0;
-  let widest = 0;
+  let widest = { from: 0, to: 0 };
+  const gap = (from, to) => {
+    if (to - from > widest.to - widest.from) widest = { from, to };
+  };
   for (const span of spans) {
-    widest = Math.max(widest, span.top - reached);
+    gap(reached, span.top);
     reached = Math.max(reached, span.bottom);
   }
-  widest = Math.max(widest, window.innerHeight - reached);
+  gap(reached, window.innerHeight);
 
   return {
     violations,
-    liveOnScreen,
-    emptyBand: widest / window.innerHeight,
+    liveMissing,
+    emptyBand: (widest.to - widest.from) / window.innerHeight,
+    emptyBandAt: [Math.round(widest.from), Math.round(widest.to)],
     rotation: screen.querySelectorAll(".tv-progress li").length,
     panels: all(".tv-panel").map((panel) => panel.dataset.slot.replace("panel-", "")),
   };

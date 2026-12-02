@@ -14,14 +14,27 @@ export interface Limits {
 
 export interface Inspection {
   violations: string[];
-  /** Live matches that are fully inside the window: scoreboard or plan row. */
-  liveOnScreen: number;
+  /** Ids of live matches that are not fully shown: in a lane, a plan row or the ticker. */
+  liveMissing: string[];
   /** The tallest stretch without text, as a share of the window height. */
   emptyBand: number;
+  /** Where it lies: top and bottom in pixels. */
+  emptyBandAt: [number, number];
   /** Number of panels in the rotation (0 when the page does not rotate). */
   rotation: number;
   /** The panels on screen: "now", "tables" or "plan". */
   panels: string[];
 }
 
-export function inspectScreen(limits: Limits): Inspection;
+/** A match that runs: its id, and its number in the plan rows. */
+export interface LiveMatch {
+  id: string;
+  number: number;
+}
+
+export function inspectScreen(input: {
+  limits: Limits;
+  live: LiveMatch[];
+  /** The page scrolls (a phone): a live match may sit below the window. */
+  scrolls: boolean;
+}): Inspection;
