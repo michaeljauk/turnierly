@@ -8,12 +8,14 @@ export const PREFETCH_TTL_MS = 15_000;
 export const PREFETCH_MAX = 8;
 
 /**
- * Paths that always load as a normal page: the API, versioned assets, files, the helper page (a
- * phone with an offline queue), the TV view (a screen that runs for hours) and the embed.
+ * Paths that always load as a normal page: the API, versioned assets, the sign-in routes (a GET
+ * there starts a flow, so a prefetch must never send it), files, the helper page (a phone with
+ * an offline queue), the TV view (a screen that runs for hours) and the embed.
  */
 const FULL_LOAD = [
   /^\/api\//,
   /^\/v\//,
+  /^\/auth\//,
   /^\/h\//,
   /^\/t\/[^/]+\/(?:tv|embed)\/?$/,
   /\.[a-z0-9]+$/i,

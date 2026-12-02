@@ -658,6 +658,9 @@ describe("page changes without reload (nav-core.js)", () => {
       "B",
       "C",
     ]);
+      "/auth/oidc/start",
+      "/auth/oidc/start?invite=abc",
+      "/auth/oidc/start?link=1",
   });
 
   it("runs a page module again under a new address", () => {
@@ -666,6 +669,8 @@ describe("page changes without reload (nav-core.js)", () => {
     expect(moduleUrl(src, 1)).toBe(`${src}?visit=2`);
     expect(moduleUrl(src, 2)).toBe(`${src}?visit=3`);
   });
+    // Control: an organiser page next to the sign-in routes is still loaded without reload.
+    expect(navTarget("/admin", at)?.pathname).toBe("/admin");
 });
 
 describe("live sockets across page changes (live-pool.js)", () => {
