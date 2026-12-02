@@ -224,6 +224,7 @@ describe("hall view that does not fit", () => {
     hall.hall.render(snapshot());
     vi.advanceTimersByTime(PANEL_MS * 2);
     expect(hall.visible()).toEqual(["plan"]);
+    vi.advanceTimersByTime(PANEL_MS / 2);
     hall.hall.render(snapshot({ goals: 1 }));
     expect(hall.visible()).toEqual(["now"]);
     vi.advanceTimersByTime(PANEL_MS - 1);
