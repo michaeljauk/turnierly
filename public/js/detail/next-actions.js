@@ -3,6 +3,7 @@
 // matches and the next ones, each opening its own result entry. Pure, so that a test can run it
 // without a page.
 
+import { fieldFree } from "../helper-view.js";
 import { nextStep, overviewCounts } from "./overview-model.js";
 
 /**
@@ -22,8 +23,9 @@ const byKickOff = (a, b) => a.scheduledAt.localeCompare(b.scheduledAt) || a.numb
 
 /**
  * The actions "Als Nächstes" shows, in order. On the tournament day: every open decision, then
- * the running matches, then as many upcoming matches as the tournament has fields. A match
- * action opens the result entry of that match. When every match is played and nothing is open,
+ * the running matches, then the first upcoming match of each field without a running match
+ * (a field plays one match at a time; a match whose time has passed stays offered until it
+ * starts). A match action opens the result entry of that match. When every match is played and nothing is open,
  * one action leads to the results.
  *
  * @param {DaySnapshot} snap
@@ -39,9 +41,13 @@ export function nextActions(snap) {
       : [];
   });
   const matches = [...snap.matches].sort(byKickOff);
-  const fields = new Set(matches.map((m) => m.field)).size;
   const live = matches.filter((m) => m.status === "live");
-  const upcoming = matches.filter((m) => m.status === "scheduled").slice(0, Math.max(1, fields));
+  const fields = [...new Set(matches.map((m) => m.field))].filter((field) =>
+    fieldFree(matches, field),
+  );
+  const upcoming = fields
+    .flatMap((field) => matches.find((m) => m.field === field && m.status === "scheduled") ?? [])
+    .sort(byKickOff);
   const matchActions = [...live, ...upcoming].map(
     (match) =>
       /** @type {const} */ ({

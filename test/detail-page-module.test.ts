@@ -55,7 +55,7 @@ function snapshotOf(teams: number) {
 
 /**
  * A public tournament on its day: four teams in one group on two fields, match 1 played,
- * match 2 running at 1:0, matches 3 and 4 next.
+ * match 2 running at 1:0 on field 2, match 3 next on the free field 1, match 4 waits behind match 2.
  */
 function daySnapshot() {
   const base = snapshotOf(4);
@@ -234,13 +234,12 @@ describe("overview first", () => {
 });
 
 describe("overview on the tournament day", () => {
-  it("leads with the running match and the next one per field, each a link to its result entry", async () => {
+  it("leads with the running match and the next one on the free field, each a link to its result entry", async () => {
     const page = await openAdmin({ day: true });
     const links = page.step.find((n) => n.tag === "a" && n.attrs["data-match"] !== undefined);
     expect(links.map((a) => a.attrs.href)).toEqual([
       "/admin/t/cup?step=results&match=m2",
       "/admin/t/cup?step=results&match=m3",
-      "/admin/t/cup?step=results&match=m4",
     ]);
     expect(links[0]?.text()).toContain("FC Team 31:0FC Team 4");
     expect(page.linkIn(page.step, "Ergebnisse eintragen")).toBeUndefined();

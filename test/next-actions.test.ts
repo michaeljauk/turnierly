@@ -53,23 +53,42 @@ describe("next actions", () => {
     ]);
   });
 
-  it("leads with the running match and the next match of each field, each to its result entry", () => {
+  it("leads with the running match and the next match of each free field, each to its result entry", () => {
     const matches = [1, 2, 3, 4, 5, 6].map((n) => match(n, n <= 2 ? "final" : "scheduled"));
     matches[2] = match(3, "live");
-    expect(shown(day(matches))).toEqual([
-      "live 3 -> results",
-      "next 4 -> results",
-      "next 5 -> results",
+    expect(shown(day(matches))).toEqual(["live 3 -> results", "next 4 -> results"]);
+  });
+
+  it("offers no next match on a field where a match is running", () => {
+    expect(shown(day([match(1, "live"), match(2), match(3)]))).toEqual([
+      "live 1 -> results",
+      "next 2 -> results",
     ]);
   });
 
-  it("shows two running matches first, by kick-off, then the next two", () => {
+  it("offers no next match at all when the only field has a running match", () => {
+    const onlyField = (n: number, status: Status = "scheduled") => ({
+      ...match(n, status),
+      field: 1,
+    });
+    expect(shown(day([onlyField(1, "live"), onlyField(2), onlyField(3)]))).toEqual([
+      "live 1 -> results",
+    ]);
+    expect(shown(day([onlyField(1, "final"), onlyField(2), onlyField(3)]))).toEqual([
+      "next 2 -> results",
+    ]);
+  });
+
+  it("shows two running matches first, by kick-off, and no next match while every field is busy", () => {
     const matches = [match(4, "live"), match(3, "live"), match(6), match(5), match(7)];
-    expect(shown(day(matches))).toEqual([
-      "live 3 -> results",
-      "live 4 -> results",
-      "next 5 -> results",
+    expect(shown(day(matches))).toEqual(["live 3 -> results", "live 4 -> results"]);
+  });
+
+  it("offers the first match by kick-off on a free field, also when its time has passed", () => {
+    const late = { ...match(6), scheduledAt: "2027-01-09T08:00" };
+    expect(shown(day([match(5), late, match(4), match(1, "final")]))).toEqual([
       "next 6 -> results",
+      "next 5 -> results",
     ]);
   });
 
