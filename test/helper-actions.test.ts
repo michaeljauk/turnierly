@@ -147,6 +147,19 @@ describe("Abpfiff in a level knockout match", () => {
     expect(p.actions.finishing(M)).toBe(false);
   });
 
+  it("keeps no counts of its own once Abpfiff sent them, also when both entries are taken back", () => {
+    const p = page();
+    p.actions.countPenalty({ matchId: M, counts: { home: 1, away: 0 }, side: "home", delta: 1 });
+    p.actions.finish({ match: knockout, shown: level, version: 30 });
+    for (const type of ["finishMatch", "setPenalties"]) {
+      const last = p.actions.lastEntry(M);
+      expect(last?.command?.type).toBe(type);
+      if (last) p.actions.undoEntry(M, last);
+    }
+    expect(p.queue()).toEqual([]);
+    expect(p.actions.penaltyCounts(knockout, level)).toBeNull();
+  });
+
   it("sends nothing when the helper says no", () => {
     const p = page({ answer: false });
     p.actions.countPenalty({ matchId: M, counts: { home: 3, away: 2 }, side: "home", delta: 1 });
