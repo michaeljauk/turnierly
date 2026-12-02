@@ -113,7 +113,7 @@ describe("organiser pages", () => {
     expect(res.headers.get("location")).toBe("/login?next=%2Fadmin%2Ft%2Fsome-cup%3Fstep%3Dteams");
   });
 
-  it("lists the org's tournaments and opens the wizard", async () => {
+  it("lists the org's tournaments and opens the tournament page", async () => {
     const { cookie } = await signInAs();
     await setUpCup(cookie, "list-cup");
     const list = await page("/admin", cookie);
@@ -123,19 +123,16 @@ describe("organiser pages", () => {
     expect(list.html).toContain("Neues Turnier");
     expect(list.res.headers.get("cache-control")).toBe("no-store");
 
-    const wizard = await page("/admin/t/list-cup?step=schedule", cookie);
-    expect(wizard.res.status).toBe(200);
-    for (const label of ["Einstellungen", "Teams", "Gruppen", "Spielplan", "Helferlinks"]) {
-      expect(wizard.html).toContain(label);
-    }
-    expect(wizard.html).toContain('data-step-current="schedule"');
-    const snapshot = embeddedSnapshot(wizard.html) as AdminSnapshot;
+    const detail = await page("/admin/t/list-cup?step=schedule", cookie);
+    expect(detail.res.status).toBe(200);
+    expect(detail.html).toContain('data-step-current="schedule"');
+    const snapshot = embeddedSnapshot(detail.html) as AdminSnapshot;
     expect(snapshot.visibility).toBe("draft");
     expect(snapshot.state.teams).toHaveLength(6);
 
     const en = await page("/admin/t/list-cup?lang=en", cookie);
-    expect(en.html).toContain("Helper links");
-    expect(en.html).toContain('href="/admin/t/list-cup?step=teams&amp;lang=en"');
+    expect(en.html).toContain("All tournaments");
+    expect(en.html).toContain('href="/admin?lang=en"');
   });
 
   it("does not open another org's tournament", async () => {

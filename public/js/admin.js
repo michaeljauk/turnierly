@@ -1,11 +1,10 @@
-// The organiser wizard for one tournament. It renders from the admin snapshot (docs/api.md) and
+// The organiser page for one tournament. It renders from the admin snapshot (docs/api.md) and
 // writes through the command API. Every organiser command carries the version the organiser
 // saw; on a conflict the view reloads and says so.
 
 import {
   api as request,
   formText,
-  dateText,
   errorText,
   fill,
   fmt,
@@ -43,8 +42,15 @@ import { defaultGroupCount, snakeAssignment, timingChanged } from "./groups-plan
 import { finalsFields, finalsPreview } from "./finals-form.js";
 import { logoValidity, revealInvalid, zoneOptions } from "./settings-form.js";
 import { fieldChip, qrCode } from "./views.js";
-import { layoutFor } from "./detail/directions.js";
-import { resolveStep, stepHref } from "./detail/structure.js";
+import { overviewBack, renderOverview } from "./detail/overview.js";
+import {
+  arrangeSettings,
+  connectionLabels,
+  criterionRow,
+  stepLabel,
+  statusBadge,
+} from "./detail/parts.js";
+import { HOME, resolveStep, stepHref } from "./detail/structure.js";
 
 const page = readData("turnierwand-page");
 /**
@@ -67,13 +73,8 @@ const CRITERIA = [
 ];
 const LETTERS = "ABCDEFGHIJKLMNOP";
 
-/** The layout prototype of this page (`?direction=`, read by the server). */
-const layout = layoutFor(page.direction, {
-  getSnap: () => snap,
-  getStep: () => step,
-  goTo,
-  notice,
-});
+/** How the overview and its links open a step inside the page. */
+const nav = { goTo };
 let step = stepFromUrl();
 /** Unsaved edits of the current step. Reset when the step changes or a save succeeds. */
 let draft = {};
@@ -82,7 +83,7 @@ let freshLink = null;
 let audit = { entries: [], done: false };
 
 function stepFromUrl() {
-  return resolveStep(new URLSearchParams(location.search).get("step"), page.direction);
+  return resolveStep(new URLSearchParams(location.search).get("step"));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -275,50 +276,32 @@ function renderSettings() {
   draft.tiebreak ??= [...settings.tiebreakOrder];
   const order = draft.tiebreak;
   const form = h("form", { class: "form" });
-  const formHooks = layout.bindForm({
-    step: "settings",
-    form,
-    save: () => saveSettings(form, order),
-  });
   const rerenderList = () => {
     fill(listNode, tiebreakItems());
     fill(addNode, addControl());
-    formHooks.changed();
   };
   const remove = (i) => {
     order.splice(i, 1);
     rerenderList();
   };
-  const criterionRow = (c, i) =>
-    layout.polished
-      ? layout.criterionRow({
-          name: t.criteria[c],
-          rank: i + 1,
-          id: c,
-          first: i === 0,
-          last: i === order.length - 1,
-          canRemove: order.length > 1,
-          onMove: (delta) => {
-            const j = i + delta;
-            [order[i], order[j]] = [order[j], order[i]];
-            rerenderList();
-            // Keep the keyboard on the moved criterion.
-            listNode.querySelector(`[data-criterion="${c}"] summary`)?.focus();
-          },
-          onRemove: () => remove(i),
-        })
-      : h(
-          "li",
-          { class: "sortable" },
-          h("span", { class: "handle", "aria-hidden": "true", text: "⋮⋮" }),
-          h("span", { class: "grow", text: t.criteria[c] }),
-          moveButtons(order, i, rerenderList, t.criteria[c]),
-          button(t.common.remove, () => remove(i), "button ghost small", {
-            disabled: order.length === 1,
-          }),
-        );
-  const tiebreakItems = () =>
-    order.map((c, i) => draggable(criterionRow(c, i), order, i, rerenderList));
+  const row = (c, i) =>
+    criterionRow({
+      name: t.criteria[c],
+      rank: i + 1,
+      id: c,
+      first: i === 0,
+      last: i === order.length - 1,
+      canRemove: order.length > 1,
+      onMove: (delta) => {
+        const j = i + delta;
+        [order[i], order[j]] = [order[j], order[i]];
+        rerenderList();
+        // Keep the keyboard on the moved criterion.
+        listNode.querySelector(`[data-criterion="${c}"] summary`)?.focus();
+      },
+      onRemove: () => remove(i),
+    });
+  const tiebreakItems = () => order.map((c, i) => draggable(row(c, i), order, i, rerenderList));
   const listNode = h(
     "ol",
     { class: "sortable-list", "aria-label": t.settings.tiebreak },
@@ -404,7 +387,6 @@ function renderSettings() {
     ],
     timezone: field(t.settings.timezone, zoneSelect),
     tiebreak: [listNode, addNode, issueList(tiebreakProblems)],
-    tiebreakOpen: tiebreakProblems.length > 0,
     sponsor: h(
       "div",
       { class: "grid-form" },
@@ -427,7 +409,7 @@ function renderSettings() {
     ),
     save: h("button", { type: "submit", class: "button", text: t.common.save }),
   };
-  fill(form, layout.polished ? layout.arrangeSettings(parts) : classicSettings(parts));
+  fill(form, arrangeSettings(parts));
   // `invalid` does not bubble: listen in the capture phase.
   form.addEventListener("invalid", (event) => revealInvalid(event.target), true);
   form.addEventListener("submit", async (event) => {
@@ -438,37 +420,6 @@ function renderSettings() {
     notice(t.common.saved, "ok");
   });
   return form;
-}
-
-/** The settings form as the tab row layout shows it: one column, the rest folded away. */
-function classicSettings(parts) {
-  return [
-    parts.title,
-    h(
-      "div",
-      { class: "grid-form" },
-      parts.name,
-      parts.date,
-      parts.time,
-      parts.venue(t.admin.venue),
-    ),
-    h("h3", { text: t.settings.points }),
-    h("div", { class: "grid-form narrow-fields" }, parts.points),
-    h(
-      "details",
-      { class: "advanced", open: parts.tiebreakOpen },
-      h("summary", { text: t.settings.advanced }),
-      h("p", { class: "hint", text: t.settings.advancedHint }),
-      parts.timezone,
-      h("h3", { text: t.settings.tiebreak }),
-      h("p", { class: "hint", text: t.settings.tiebreakHint }),
-      parts.tiebreak,
-      h("h3", { text: t.settings.sponsor }),
-      parts.sponsor,
-      parts.hideRanking,
-    ),
-    h("div", { class: "form-actions" }, parts.save),
-  ];
 }
 
 /**
@@ -1374,7 +1325,7 @@ function renderHelpers() {
   return h(
     "div",
     {},
-    h("h2", { text: layout.stepLabel("helpers") }),
+    h("h2", { text: stepLabel("helpers") }),
     h("p", { class: "hint", text: t.helpers.intro }),
     form,
     freshLink ? linkBox(freshLink.url) : null,
@@ -1911,29 +1862,14 @@ const RENDERERS = {
   decisions: renderDecisions,
   publish: renderPublish,
   audit: renderAudit,
-  ...layout.renderers,
+  [HOME]: () => renderOverview(snap, nav),
 };
 
 function renderStatus() {
   const name = slot("name");
   if (name) name.textContent = snap.tournament.name;
   const vis = slot("visibility");
-  if (vis && layout.polished) fill(vis, layout.statusBadge(snap));
-  else if (vis) {
-    fill(
-      vis,
-      h("span", {
-        class: `badge ${snap.visibility}`,
-        text: snap.visibility === "public" ? t.admin.public : t.admin.draft,
-      }),
-      " ",
-      h("span", { class: "hint", text: dateText(snap.tournament.date) }),
-    );
-  }
-  for (const link of document.querySelectorAll("[data-step]")) {
-    if (link.dataset.step === step) link.setAttribute("aria-current", "step");
-    else link.removeAttribute("aria-current");
-  }
+  if (vis) fill(vis, statusBadge(snap));
 }
 
 function render() {
@@ -1941,7 +1877,7 @@ function render() {
   const container = slot("step");
   container.dataset.stepCurrent = step;
   fill(container, RENDERERS[step]());
-  layout.afterRender(step);
+  fill(slot("detail-nav"), overviewBack(step, nav));
 }
 
 /** Opens a step inside the page, without a reload, and keeps the address in step. */
@@ -2005,5 +1941,5 @@ connectShared({
     renderStatus();
     if (changed) showLiveChange();
   },
-  onStatus: (state) => showConnection(state, snap, layout.connectionLabels),
+  onStatus: (state) => showConnection(state, snap, connectionLabels()),
 });

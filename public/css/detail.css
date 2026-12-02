@@ -1,10 +1,9 @@
 /*
- * Layout prototypes of the organiser page for one tournament (`?direction=a|b|c`). Loaded only
- * there, after app.css, and removed with the directions that are not picked. Light mode only;
- * tokens from app.css, no new colours.
+ * The organiser page for one tournament: header, overview, settings in two columns. Loaded only
+ * there, after app.css. Light mode only; tokens from app.css, no new colours.
  */
 
-/* ---------------------------------------------------------------- shared: header */
+/* ---------------------------------------------------------------- header */
 
 .detail-head {
   margin-bottom: var(--s3);
@@ -32,12 +31,11 @@
   margin-left: auto;
 }
 
-.detail-nav:empty,
-.detail-footer:empty {
+.detail-nav:empty {
   display: none;
 }
 
-/* ---------------------------------------------------------------- shared: settings */
+/* ---------------------------------------------------------------- settings */
 
 .settings-columns {
   display: grid;
@@ -92,12 +90,20 @@
   position: relative;
 }
 
+/* The row has the border; the menu button inside it has none, so no line runs double. */
 .row-menu > summary {
   display: grid;
   place-items: center;
   list-style: none;
+  border-color: transparent;
+  background: none;
   font-size: 1.3rem;
   line-height: 1;
+}
+
+.row-menu > summary:hover,
+.row-menu[open] > summary {
+  background: var(--primary-soft);
 }
 
 .row-menu > summary::-webkit-details-marker {
@@ -135,148 +141,7 @@
   background: var(--primary-soft);
 }
 
-/* ---------------------------------------------------------------- a: two areas */
-
-.areas {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 3px;
-  max-width: 520px;
-  margin: var(--s4) 0 var(--s2);
-  padding: 3px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-
-.area-link {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 48px;
-  border-radius: var(--radius-s);
-  color: var(--ink);
-  font-family: var(--font-display);
-  font-size: var(--t-l);
-  font-weight: 800;
-  text-decoration: none;
-}
-
-.area-link:hover {
-  background: var(--primary-soft);
-  color: var(--ink);
-}
-
-.area-link[aria-current] {
-  background: var(--primary);
-  color: var(--on-primary);
-}
-
-.area-steps {
-  margin: var(--s2) 0 0;
-}
-
-.area-steps.unnumbered a::before {
-  display: none;
-}
-
-.area-steps.unnumbered a {
-  padding-left: 12px;
-}
-
-/* ---------------------------------------------------------------- b: setup assistant */
-
-.wizard-head {
-  margin: var(--s4) 0 var(--s2);
-}
-
-/* The way out of the assistant on the tournament day: a plain link at the right. */
-.wizard-skip {
-  float: right;
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  margin-top: -10px;
-}
-
-.wizard-count {
-  margin: 0 0 var(--s2);
-  font-family: var(--font-display);
-  font-size: var(--t-l);
-  font-weight: 800;
-}
-
-.wizard-bar {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-/* Each step is a segment of the bar (a top band) with its name below; the link is the tap
-   target. The band is a background, so the name stays the first line for text-indent. */
-.wizard-bar a {
-  --band: var(--line);
-  display: block;
-  min-height: 44px;
-  padding-top: 14px;
-  overflow: hidden;
-  background: linear-gradient(var(--band), var(--band)) top / 100% 6px no-repeat;
-  color: var(--ink-2);
-  font-family: var(--font-display);
-  font-size: 1.02rem;
-  font-weight: 600;
-  text-decoration: none;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.wizard-bar li.done a,
-.wizard-bar a[aria-current] {
-  --band: var(--primary);
-}
-
-.wizard-bar a[aria-current] {
-  color: var(--ink);
-  font-weight: 800;
-}
-
-/* On a phone the count line names the step; the segments stay as tap targets. */
-@media (width < 700px) {
-  .wizard-bar a {
-    text-indent: 200%;
-  }
-}
-
-/* The slot is the sticky element: its containing block is the page, so it stays in view. */
-.detail-footer {
-  position: sticky;
-  bottom: 0;
-  z-index: 4;
-}
-
-.wizard-footer {
-  display: flex;
-  align-items: center;
-  gap: var(--s3);
-  margin-top: var(--s3);
-  padding: var(--s3) 0;
-  background: var(--paper);
-  border-top: 1px solid var(--line);
-}
-
-.wizard-footer .autosave-state {
-  flex: 1;
-  margin: 0;
-}
-
-.wizard-footer [data-action="next"] {
-  min-width: 140px;
-}
-
-/* ---------------------------------------------------------------- c: overview first */
+/* ---------------------------------------------------------------- overview */
 
 .step.card[data-step-current="home"] {
   padding: 0;

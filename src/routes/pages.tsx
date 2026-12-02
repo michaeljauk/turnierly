@@ -23,7 +23,7 @@ import { HomeBoard } from "../pages/home-board";
 import { dateIn, DEFAULT_TIME_ZONE } from "../pages/today";
 import { DetailFrame } from "../pages/detail-frame";
 import { tabTitle } from "../pages/tab-title";
-import { parseDirection, resolveStep, STEPS } from "../../public/js/detail/structure.js";
+import { resolveStep } from "../../public/js/detail/structure.js";
 
 /**
  * Server-rendered pages. Each page is a frame plus the room's snapshot as JSON; the modules in
@@ -792,10 +792,7 @@ pages.get("/admin/t/:slug", async (c) => {
   if (!row) return notFound(c, ctx);
   const snapshot = await room(c.env, row.id).adminSnapshot();
   if (snapshot.status !== 200) return notFound(c, ctx);
-  const s = ctx.t.steps;
-  // The layout prototype to compare (design pass); the page module gets the parsed value.
-  const direction = parseDirection(c.req.query("direction"));
-  const current = resolveStep(c.req.query("step"), direction);
+  const current = resolveStep(c.req.query("step"));
   const slug = c.req.param("slug");
   return renderPage(
     c,
@@ -804,62 +801,16 @@ pages.get("/admin/t/:slug", async (c) => {
       title={tabTitle(row.name)}
       script="admin.js"
       route="/admin/t/:slug"
-      styles={["/css/palette.css", ...(direction === "current" ? [] : ["/css/detail.css"])]}
+      styles={["/css/palette.css", "/css/detail.css"]}
       data={{
         "turnierwand-snapshot": snapshot.body,
-        "turnierwand-page": JSON.stringify({ slug, role: user.role, direction }),
+        "turnierwand-page": JSON.stringify({ slug, role: user.role }),
       }}
       langSwitch
       path={pathOf(c)}
     >
       <OrganiserBar ctx={ctx} user={user} />
-      {direction === "current" ? (
-        <main id="main" class="page wizard">
-          <p class="crumbs">
-            <a href={href(ctx, "/admin")}>{ctx.t.admin.allTournaments}</a>
-          </p>
-          <h1 data-slot="name">{row.name}</h1>
-          <p class="status-line">
-            <span data-slot="visibility" />
-            <span data-slot="connection" class="connection" role="status" aria-live="polite" />
-          </p>
-          <nav class="steps" aria-label={s.label}>
-            <ol>
-              {STEPS.map((id) => (
-                <li>
-                  <a
-                    href={href(ctx, `/admin/t/${slug}?step=${id}`)}
-                    data-step={id}
-                    aria-current={id === current ? "step" : undefined}
-                  >
-                    {s[id]}
-                  </a>
-                </li>
-              ))}
-            </ol>
-          </nav>
-          <div class="notice" data-slot="notice" role="alert" hidden />
-          <section
-            class="step card"
-            data-slot="step"
-            data-step-current={current}
-            aria-live="polite"
-          >
-            <p class="muted">{ctx.t.common.loading}</p>
-          </section>
-          <noscript>
-            <p>{ctx.t.common.noScript}</p>
-          </noscript>
-        </main>
-      ) : (
-        <DetailFrame
-          ctx={ctx}
-          name={row.name}
-          step={current}
-          direction={direction}
-          allHref={href(ctx, "/admin")}
-        />
-      )}
+      <DetailFrame ctx={ctx} name={row.name} step={current} allHref={href(ctx, "/admin")} />
     </Document>,
   );
 });

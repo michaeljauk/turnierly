@@ -1,15 +1,8 @@
-// The steps of the organiser page for one tournament, and the layout prototypes ("directions")
-// it can show for a design comparison. The server reads `?direction=` once with
-// `parseDirection` and hands the result to the page; nothing else reads the parameter.
+// The steps of the organiser page for one tournament and their addresses. The page opens on the
+// overview; each step is a page of its own with `?step=` in the address.
 
 /** The steps that prepare the tournament, in the order an organiser does them. */
-export const SETUP_STEPS = /** @type {const} */ ([
-  "settings",
-  "teams",
-  "groups",
-  "schedule",
-  "finals",
-]);
+const SETUP_STEPS = /** @type {const} */ (["settings", "teams", "groups", "schedule", "finals"]);
 
 /** The steps of the tournament day. */
 export const DAY_STEPS = /** @type {const} */ ([
@@ -20,61 +13,27 @@ export const DAY_STEPS = /** @type {const} */ ([
   "audit",
 ]);
 
-/** Every step, in the order of the classic tab row. */
+/** Every step, setup first. */
 export const STEPS = /** @type {const} */ ([...SETUP_STEPS, ...DAY_STEPS]);
 
-/** The overview of direction c: a page of its own, not a step of the tab row. */
+/** The overview: the page the organiser opens first, not a step. */
 export const HOME = "home";
 
 /** @typedef {(typeof STEPS)[number]} Step */
-/** @typedef {"current" | "a" | "b" | "c"} Direction */
-
-const PROTOTYPES = /** @type {const} */ (["a", "b", "c"]);
 
 /**
- * The direction a request asks for. Anything else, and no value, is the current layout.
+ * The page a request shows: a known step, else the overview.
  *
- * @param {string | undefined | null} value The `direction` query parameter.
- * @returns {Direction}
- */
-export function parseDirection(value) {
-  return PROTOTYPES.find((name) => name === value) ?? "current";
-}
-
-/**
- * The page a direction opens without a `step` parameter.
- *
- * @param {Direction} direction
+ * @param {string | undefined | null} requested The `step` query parameter.
  * @returns {Step | typeof HOME}
  */
-export function defaultStep(direction) {
-  return direction === "c" ? HOME : "settings";
+export function resolveStep(requested) {
+  return STEPS.find((step) => step === requested) ?? HOME;
 }
-
-/**
- * The step a request shows: the asked step when the direction knows it, else the default.
- *
- * @param {string | undefined | null} requested
- * @param {Direction} direction
- * @returns {Step | typeof HOME}
- */
-export function resolveStep(requested, direction) {
-  if (STEPS.some((step) => step === requested)) return /** @type {Step} */ (requested);
-  if (direction === "c" && requested === HOME) return HOME;
-  return defaultStep(direction);
-}
-
-/**
- * True for a step that prepares the tournament.
- *
- * @param {string} step
- * @returns {boolean}
- */
-export const isSetupStep = (step) => SETUP_STEPS.some((s) => s === step);
 
 /**
  * The address of a step: the same page with `step` set, other parameters (language, colour
- * preview, direction) kept.
+ * preview) kept. The overview has no `step`.
  *
  * @param {{ pathname: string, search: string }} location
  * @param {string} step

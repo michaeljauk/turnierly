@@ -1,6 +1,6 @@
-// The parts every layout prototype shares, so that the directions differ in structure only:
-// one status badge (the tournament state, not the connection), the settings in two columns, and
-// a calm row per tie-break criterion with one menu instead of three buttons.
+// Parts of the organiser page for one tournament: one status badge (the tournament state, not
+// the connection), the settings in two columns, a calm row per tie-break criterion with one menu
+// instead of three buttons, and links that open a step inside the page.
 
 import { fmt, h, t } from "../core.js";
 import { stepHref } from "./structure.js";
@@ -73,9 +73,8 @@ export function criterionRow({ name, rank, id, first, last, canRemove, onMove, o
  * rarely changed rest folded away below. One column on a phone.
  *
  * @param {Record<string, any>} parts The fields renderSettings made.
- * @param {{ save?: boolean }} [options] Without `save`, the form has no save button (autosave).
  */
-export function arrangeSettings(parts, { save = true } = {}) {
+export function arrangeSettings(parts) {
   return [
     parts.title,
     h(
@@ -109,7 +108,7 @@ export function arrangeSettings(parts, { save = true } = {}) {
       parts.sponsor,
       parts.hideRanking,
     ),
-    save ? h("div", { class: "form-actions" }, parts.save) : null,
+    h("div", { class: "form-actions" }, parts.save),
   ];
 }
 
@@ -135,5 +134,5 @@ export function stepLink(ctx, { step, label, current = false, className }) {
   });
 }
 
-/** The label of a step in every direction: the helper links step is the share step. */
-export const stepLabel = (step) => (step === "helpers" ? t.detail.share : t.steps[step]);
+/** The label of a step, as the overview and the step heading name it. */
+export const stepLabel = (step) => t.steps[step];
