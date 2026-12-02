@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../http";
+import { markIcon } from "./brand-icon";
 
 /**
  * Club colour of the pages.
@@ -92,10 +93,13 @@ function darkenUntil(rgb: Rgb, ok: (c: Rgb) => boolean): Rgb {
  * - `--primary-edge` is the border of a filled button. A very light club colour (white) gets a
  *   darker edge, so the button does not vanish on the white page.
  */
+/** The fill of buttons for a club colour: darkened until its text reaches 4.5:1. */
+const actionFill = (base: Rgb): Rgb => darkenUntil(base, (c) => textOn(c).ratio >= 4.5);
+
 export function themeCss(hex: string): string {
   const base = toRgb(hex);
   const soft = rounded(mix(base, WHITE, 0.88));
-  const fill = darkenUntil(base, (c) => textOn(c).ratio >= 4.5);
+  const fill = actionFill(base);
   const hover = darkenUntil(rounded(mix(fill, BLACK, 0.12)), (c) => textOn(c).ratio >= 4.5);
   const strong = darkenUntil(
     base,
@@ -117,8 +121,25 @@ export function themeCss(hex: string): string {
   ].join("\n");
 }
 
-/** `/theme.css?p=<hex>`. The address names the colour, so the answer never changes. */
+/** The tab icon in a club colour: the board takes the colour that buttons have. */
+export function clubIcon(hex: string): string {
+  return markIcon(toHex(actionFill(toRgb(hex))));
+}
+
+/**
+ * `/theme.css?p=<hex>` and `/icon.svg?p=<hex>`. The address names the colour, so the answer
+ * never changes. Without a club colour, pages use the static `/favicon.svg`.
+ */
 export const theme = new Hono<AppEnv>();
+
+theme.get("/icon.svg", (c) => {
+  const hex = parseHex(c.req.query("p"));
+  if (!hex) return c.text("no colour\n", 404);
+  return c.body(clubIcon(hex), 200, {
+    "Content-Type": "image/svg+xml",
+    "Cache-Control": "public, max-age=31536000, immutable",
+  });
+});
 
 theme.get("/theme.css", (c) => {
   const hex = parseHex(c.req.query("p"));

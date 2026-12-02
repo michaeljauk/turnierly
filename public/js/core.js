@@ -219,9 +219,10 @@ export function changeTime(iso, timeZone) {
 
 /**
  * Shows the connection state in `[data-slot=connection]` with the time of the last change. The
- * version stays in `data-version` for support and tests; people read the time.
+ * version stays in `data-version` for support and tests; people read the time. `own` replaces
+ * labels of single states, for example "Verbunden" on a page that is not public.
  */
-export function showConnection(state, snapshot) {
+export function showConnection(state, snapshot, own = {}) {
   const node = slot("connection");
   if (!node) return;
   node.dataset.state = state;
@@ -230,6 +231,7 @@ export function showConnection(state, snapshot) {
     offline: t.common.offline,
     linkRevoked: t.common.linkGone,
     notPublic: t.common.notPublic,
+    ...own,
   };
   const label = labels[state] ?? t.common.connecting;
   if (snapshot?.version !== undefined) node.dataset.version = String(snapshot.version);

@@ -43,6 +43,8 @@ import { defaultGroupCount, snakeAssignment, timingChanged } from "./groups-plan
 import { finalsFields, finalsPreview } from "./finals-form.js";
 import { logoValidity, revealInvalid, zoneOptions } from "./settings-form.js";
 import { fieldChip, qrCode } from "./views.js";
+import { layoutFor } from "./detail/directions.js";
+import { resolveStep, stepHref } from "./detail/structure.js";
 
 const page = readData("turnierwand-page");
 /**
@@ -52,18 +54,6 @@ const page = readData("turnierwand-page");
 const api = whileAlive(pageLife(), request);
 let snap = readData("turnierwand-snapshot");
 const base = `/api/v1/admin/tournaments/${page.slug}`;
-const STEPS = [
-  "settings",
-  "teams",
-  "groups",
-  "schedule",
-  "finals",
-  "helpers",
-  "results",
-  "decisions",
-  "publish",
-  "audit",
-];
 /** Steps with forms the organiser types into. A live update does not redraw them. */
 const FORM_STEPS = new Set(["settings", "teams", "groups", "finals"]);
 const CRITERIA = [
@@ -77,6 +67,13 @@ const CRITERIA = [
 ];
 const LETTERS = "ABCDEFGHIJKLMNOP";
 
+/** The layout prototype of this page (`?direction=`, read by the server). */
+const layout = layoutFor(page.direction, {
+  getSnap: () => snap,
+  getStep: () => step,
+  goTo,
+  notice,
+});
 let step = stepFromUrl();
 /** Unsaved edits of the current step. Reset when the step changes or a save succeeds. */
 let draft = {};
@@ -85,8 +82,7 @@ let freshLink = null;
 let audit = { entries: [], done: false };
 
 function stepFromUrl() {
-  const value = new URLSearchParams(location.search).get("step");
-  return STEPS.includes(value) ? value : "settings";
+  return resolveStep(new URLSearchParams(location.search).get("step"), page.direction);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -279,32 +275,50 @@ function renderSettings() {
   draft.tiebreak ??= [...settings.tiebreakOrder];
   const order = draft.tiebreak;
   const form = h("form", { class: "form" });
-  const rerenderList = () => fill(listNode, tiebreakItems());
-  const tiebreakItems = () =>
-    order.map((c, i) =>
-      draggable(
-        h(
+  const formHooks = layout.bindForm({
+    step: "settings",
+    form,
+    save: () => saveSettings(form, order),
+  });
+  const rerenderList = () => {
+    fill(listNode, tiebreakItems());
+    fill(addNode, addControl());
+    formHooks.changed();
+  };
+  const remove = (i) => {
+    order.splice(i, 1);
+    rerenderList();
+  };
+  const criterionRow = (c, i) =>
+    layout.polished
+      ? layout.criterionRow({
+          name: t.criteria[c],
+          rank: i + 1,
+          id: c,
+          first: i === 0,
+          last: i === order.length - 1,
+          canRemove: order.length > 1,
+          onMove: (delta) => {
+            const j = i + delta;
+            [order[i], order[j]] = [order[j], order[i]];
+            rerenderList();
+            // Keep the keyboard on the moved criterion.
+            listNode.querySelector(`[data-criterion="${c}"] summary`)?.focus();
+          },
+          onRemove: () => remove(i),
+        })
+      : h(
           "li",
           { class: "sortable" },
           h("span", { class: "handle", "aria-hidden": "true", text: "⋮⋮" }),
           h("span", { class: "grow", text: t.criteria[c] }),
           moveButtons(order, i, rerenderList, t.criteria[c]),
-          button(
-            t.common.remove,
-            () => {
-              order.splice(i, 1);
-              rerenderList();
-              fill(addNode, addControl());
-            },
-            "button ghost small",
-            { disabled: order.length === 1 },
-          ),
-        ),
-        order,
-        i,
-        rerenderList,
-      ),
-    );
+          button(t.common.remove, () => remove(i), "button ghost small", {
+            disabled: order.length === 1,
+          }),
+        );
+  const tiebreakItems = () =>
+    order.map((c, i) => draggable(criterionRow(c, i), order, i, rerenderList));
   const listNode = h(
     "ol",
     { class: "sortable-list", "aria-label": t.settings.tiebreak },
@@ -327,7 +341,6 @@ function renderSettings() {
         () => {
           order.push(select.value);
           rerenderList();
-          fill(addNode, addControl());
         },
         "button ghost",
       ),
@@ -355,154 +368,156 @@ function renderSettings() {
     logoInput.setCustomValidity(logoValidity(logoInput.value, t.settings.sponsorLogoInvalid));
   logoInput.addEventListener("input", checkLogo);
   checkLogo();
+  const points = (name, label) =>
+    field(
+      label,
+      input({
+        name,
+        type: "number",
+        min: 0,
+        max: 10,
+        required: true,
+        value: settings.points[name],
+      }),
+    );
 
-  fill(
-    form,
-    h("h2", { text: t.steps.settings }),
-    h(
+  const parts = {
+    title: h("h2", { text: t.steps.settings }),
+    name: field(
+      t.admin.name,
+      input({ name: "name", required: true, maxlength: 120, value: tour.name }),
+    ),
+    date: field(
+      t.admin.date,
+      input({ name: "date", type: "date", required: true, value: tour.date }),
+    ),
+    time: field(
+      t.admin.startTime,
+      input({ name: "time", type: "time", required: true, value: settings.startAt.slice(11, 16) }),
+    ),
+    venue: (label, placeholder) =>
+      field(label, input({ name: "venue", maxlength: 120, value: tour.venue ?? "", placeholder })),
+    points: [
+      points("win", t.settings.win),
+      points("draw", t.settings.draw),
+      points("loss", t.settings.loss),
+    ],
+    timezone: field(t.settings.timezone, zoneSelect),
+    tiebreak: [listNode, addNode, issueList(tiebreakProblems)],
+    tiebreakOpen: tiebreakProblems.length > 0,
+    sponsor: h(
       "div",
       { class: "grid-form" },
       field(
-        t.admin.name,
-        input({ name: "name", required: true, maxlength: 120, value: tour.name }),
+        t.settings.sponsorName,
+        input({ name: "sponsorName", maxlength: 80, value: tour.sponsor?.name ?? "" }),
       ),
-      field(t.admin.date, input({ name: "date", type: "date", required: true, value: tour.date })),
-      field(
-        t.admin.startTime,
-        input({
-          name: "time",
-          type: "time",
-          required: true,
-          value: settings.startAt.slice(11, 16),
-        }),
-      ),
-      field(t.admin.venue, input({ name: "venue", maxlength: 120, value: tour.venue ?? "" })),
+      field(t.settings.sponsorLogo, logoInput),
     ),
-    h("h3", { text: t.settings.points }),
-    h(
-      "div",
-      { class: "grid-form narrow-fields" },
-      field(
-        t.settings.win,
-        input({
-          name: "win",
-          type: "number",
-          min: 0,
-          max: 10,
-          required: true,
-          value: settings.points.win,
-        }),
-      ),
-      field(
-        t.settings.draw,
-        input({
-          name: "draw",
-          type: "number",
-          min: 0,
-          max: 10,
-          required: true,
-          value: settings.points.draw,
-        }),
-      ),
-      field(
-        t.settings.loss,
-        input({
-          name: "loss",
-          type: "number",
-          min: 0,
-          max: 10,
-          required: true,
-          value: settings.points.loss,
-        }),
-      ),
-    ),
-    h(
-      "details",
-      { class: "advanced", open: tiebreakProblems.length > 0 },
-      h("summary", { text: t.settings.advanced }),
-      h("p", { class: "hint", text: t.settings.advancedHint }),
-      field(t.settings.timezone, zoneSelect),
-      h("h3", { text: t.settings.tiebreak }),
-      h("p", { class: "hint", text: t.settings.tiebreakHint }),
-      listNode,
-      addNode,
-      issueList(tiebreakProblems),
-      h("h3", { text: t.settings.sponsor }),
+    hideRanking: h(
+      "label",
+      { class: "check" },
+      input({ type: "checkbox", name: "hideRanking", checked: tour.hideRanking }),
       h(
-        "div",
-        { class: "grid-form" },
-        field(
-          t.settings.sponsorName,
-          input({ name: "sponsorName", maxlength: 80, value: tour.sponsor?.name ?? "" }),
-        ),
-        field(t.settings.sponsorLogo, logoInput),
-      ),
-      h(
-        "label",
-        { class: "check" },
-        input({ type: "checkbox", name: "hideRanking", checked: tour.hideRanking }),
-        h(
-          "span",
-          {},
-          h("strong", { text: t.settings.hideRanking }),
-          h("small", { class: "hint", text: t.settings.hideRankingHint }),
-        ),
+        "span",
+        {},
+        h("strong", { text: t.settings.hideRanking }),
+        h("small", { class: "hint", text: t.settings.hideRankingHint }),
       ),
     ),
-    h(
-      "div",
-      { class: "form-actions" },
-      h("button", { type: "submit", class: "button", text: t.common.save }),
-    ),
-  );
+    save: h("button", { type: "submit", class: "button", text: t.common.save }),
+  };
+  fill(form, layout.polished ? layout.arrangeSettings(parts) : classicSettings(parts));
   // `invalid` does not bubble: listen in the capture phase.
   form.addEventListener("invalid", (event) => revealInvalid(event.target), true);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const data = new FormData(form);
-    const text = (name) => formText(data, name).trim();
-    const sponsorName = text("sponsorName");
-    const details = {
-      type: "updateDetails",
-      name: text("name"),
-      date: text("date"),
-      venue: text("venue") || null,
-      sponsor: sponsorName ? { name: sponsorName, logoUrl: text("sponsorLogo") || null } : null,
-      hideRanking: data.get("hideRanking") === "on",
-    };
-    const same =
-      details.name === tour.name &&
-      details.date === tour.date &&
-      details.venue === tour.venue &&
-      JSON.stringify(details.sponsor) === JSON.stringify(tour.sponsor) &&
-      details.hideRanking === tour.hideRanking;
-    if (!same && !(await send(details, { quiet: true }))) return;
-    const next = {
-      points: {
-        win: Number(data.get("win")),
-        draw: Number(data.get("draw")),
-        loss: Number(data.get("loss")),
-      },
-      tiebreakOrder: order,
-      timezone: text("timezone"),
-      startAt: `${text("date")}T${text("time")}`,
-    };
-    const current = snap.state.settings;
-    const unchanged =
-      JSON.stringify(next) ===
-      JSON.stringify({
-        points: current.points,
-        tiebreakOrder: current.tiebreakOrder,
-        timezone: current.timezone,
-        startAt: current.startAt,
-      });
-    if (!unchanged && !(await send({ type: "updateSettings", settings: next }, { quiet: true })))
-      return;
+    if (!(await saveSettings(form, order))) return;
     draft = {};
     render();
     notice(t.common.saved, "ok");
   });
   return form;
+}
+
+/** The settings form as the tab row layout shows it: one column, the rest folded away. */
+function classicSettings(parts) {
+  return [
+    parts.title,
+    h(
+      "div",
+      { class: "grid-form" },
+      parts.name,
+      parts.date,
+      parts.time,
+      parts.venue(t.admin.venue),
+    ),
+    h("h3", { text: t.settings.points }),
+    h("div", { class: "grid-form narrow-fields" }, parts.points),
+    h(
+      "details",
+      { class: "advanced", open: parts.tiebreakOpen },
+      h("summary", { text: t.settings.advanced }),
+      h("p", { class: "hint", text: t.settings.advancedHint }),
+      parts.timezone,
+      h("h3", { text: t.settings.tiebreak }),
+      h("p", { class: "hint", text: t.settings.tiebreakHint }),
+      parts.tiebreak,
+      h("h3", { text: t.settings.sponsor }),
+      parts.sponsor,
+      parts.hideRanking,
+    ),
+    h("div", { class: "form-actions" }, parts.save),
+  ];
+}
+
+/**
+ * Saves the settings form: the details, then the rules, each only when it changed. Reads the
+ * stored values at the time of the save, so a second save after the first compares with the
+ * room's answer. True when everything is stored.
+ */
+async function saveSettings(form, order) {
+  const tour = snap.tournament;
+  const data = new FormData(form);
+  const text = (name) => formText(data, name).trim();
+  const sponsorName = text("sponsorName");
+  const details = {
+    type: "updateDetails",
+    name: text("name"),
+    date: text("date"),
+    venue: text("venue") || null,
+    sponsor: sponsorName ? { name: sponsorName, logoUrl: text("sponsorLogo") || null } : null,
+    hideRanking: data.get("hideRanking") === "on",
+  };
+  const same =
+    details.name === tour.name &&
+    details.date === tour.date &&
+    details.venue === tour.venue &&
+    JSON.stringify(details.sponsor) === JSON.stringify(tour.sponsor) &&
+    details.hideRanking === tour.hideRanking;
+  if (!same && !(await send(details, { quiet: true }))) return false;
+  const next = {
+    points: {
+      win: Number(data.get("win")),
+      draw: Number(data.get("draw")),
+      loss: Number(data.get("loss")),
+    },
+    tiebreakOrder: order,
+    timezone: text("timezone"),
+    startAt: `${text("date")}T${text("time")}`,
+  };
+  const current = snap.state.settings;
+  const unchanged =
+    JSON.stringify(next) ===
+    JSON.stringify({
+      points: current.points,
+      tiebreakOrder: current.tiebreakOrder,
+      timezone: current.timezone,
+      startAt: current.startAt,
+    });
+  if (!unchanged && !(await send({ type: "updateSettings", settings: next }, { quiet: true })))
+    return false;
+  return true;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1359,7 +1374,7 @@ function renderHelpers() {
   return h(
     "div",
     {},
-    h("h2", { text: t.steps.helpers }),
+    h("h2", { text: layout.stepLabel("helpers") }),
     h("p", { class: "hint", text: t.helpers.intro }),
     form,
     freshLink ? linkBox(freshLink.url) : null,
@@ -1896,13 +1911,15 @@ const RENDERERS = {
   decisions: renderDecisions,
   publish: renderPublish,
   audit: renderAudit,
+  ...layout.renderers,
 };
 
 function renderStatus() {
   const name = slot("name");
   if (name) name.textContent = snap.tournament.name;
   const vis = slot("visibility");
-  if (vis) {
+  if (vis && layout.polished) fill(vis, layout.statusBadge(snap));
+  else if (vis) {
     fill(
       vis,
       h("span", {
@@ -1924,6 +1941,17 @@ function render() {
   const container = slot("step");
   container.dataset.stepCurrent = step;
   fill(container, RENDERERS[step]());
+  layout.afterRender(step);
+}
+
+/** Opens a step inside the page, without a reload, and keeps the address in step. */
+function goTo(next) {
+  step = next;
+  draft = {};
+  notice("");
+  history.pushState(null, "", stepHref(location, next));
+  render();
+  slot("step").focus?.();
 }
 
 for (const link of document.querySelectorAll("[data-step]")) {
@@ -1931,12 +1959,7 @@ for (const link of document.querySelectorAll("[data-step]")) {
     if (event.metaKey || event.ctrlKey || event.shiftKey) return;
     event.preventDefault();
     markRouteStart(event.timeStamp);
-    step = link.dataset.step;
-    draft = {};
-    notice("");
-    history.pushState(null, "", link.getAttribute("href"));
-    render();
-    slot("step").focus?.();
+    goTo(link.dataset.step);
     // The audit log shows its data once it has loaded (`loadAudit`).
     if (step !== "audit" || audit.entries.length > 0) markDataReady();
   });
@@ -1982,5 +2005,5 @@ connectShared({
     renderStatus();
     if (changed) showLiveChange();
   },
-  onStatus: (state) => showConnection(state, snap),
+  onStatus: (state) => showConnection(state, snap, layout.connectionLabels),
 });

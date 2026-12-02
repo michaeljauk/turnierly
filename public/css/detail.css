@@ -1,0 +1,396 @@
+/*
+ * Layout prototypes of the organiser page for one tournament (`?direction=a|b|c`). Loaded only
+ * there, after app.css, and removed with the directions that are not picked. Light mode only;
+ * tokens from app.css, no new colours.
+ */
+
+/* ---------------------------------------------------------------- shared: header */
+
+.detail-head {
+  margin-bottom: var(--s3);
+}
+
+.detail-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s4);
+}
+
+.detail-title {
+  font-size: var(--t-2xl);
+  margin: 0;
+}
+
+.detail-title-row .badge {
+  font-size: 0.95rem;
+  padding: 2px 10px;
+}
+
+/* The connection belongs to the page, not to the tournament: it stands apart, at the right. */
+.detail-title-row .connection {
+  margin-left: auto;
+}
+
+.detail-nav:empty,
+.detail-footer:empty {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- shared: settings */
+
+.settings-columns {
+  display: grid;
+  gap: var(--s5) var(--s7);
+}
+
+@media (width >= 1100px) {
+  .settings-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.settings-column > h3:first-child {
+  margin-top: 0;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 var(--s4);
+}
+
+.points-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 var(--s3);
+  max-width: 480px;
+}
+
+.points-row input {
+  width: 100%;
+}
+
+.detail .sortable-list {
+  max-width: none;
+}
+
+.sortable.calm {
+  gap: var(--s3);
+  min-height: 52px;
+  padding: 3px 3px 3px 10px;
+}
+
+.criterion-rank {
+  min-width: 1.6em;
+  color: var(--ink-2);
+  font-family: var(--font-num);
+  font-weight: var(--num-weight);
+}
+
+.row-menu {
+  position: relative;
+}
+
+.row-menu > summary {
+  display: grid;
+  place-items: center;
+  list-style: none;
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+.row-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.row-menu-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 190px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  box-shadow: 0 8px 24px rgb(18 26 44 / 0.14);
+}
+
+.row-menu-item {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row-menu-item:hover {
+  background: var(--primary-soft);
+}
+
+/* ---------------------------------------------------------------- a: two areas */
+
+.areas {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+  max-width: 520px;
+  margin: var(--s4) 0 var(--s2);
+  padding: 3px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.area-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  border-radius: var(--radius-s);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: var(--t-l);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.area-link:hover {
+  background: var(--primary-soft);
+  color: var(--ink);
+}
+
+.area-link[aria-current] {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.area-steps {
+  margin: var(--s2) 0 0;
+}
+
+.area-steps.unnumbered a::before {
+  display: none;
+}
+
+.area-steps.unnumbered a {
+  padding-left: 12px;
+}
+
+/* ---------------------------------------------------------------- b: setup assistant */
+
+.wizard-head {
+  margin: var(--s4) 0 var(--s2);
+}
+
+/* The way out of the assistant on the tournament day: a plain link at the right. */
+.wizard-skip {
+  float: right;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: -10px;
+}
+
+.wizard-count {
+  margin: 0 0 var(--s2);
+  font-family: var(--font-display);
+  font-size: var(--t-l);
+  font-weight: 800;
+}
+
+.wizard-bar {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Each step is a segment of the bar (a top band) with its name below; the link is the tap
+   target. The band is a background, so the name stays the first line for text-indent. */
+.wizard-bar a {
+  --band: var(--line);
+  display: block;
+  min-height: 44px;
+  padding-top: 14px;
+  overflow: hidden;
+  background: linear-gradient(var(--band), var(--band)) top / 100% 6px no-repeat;
+  color: var(--ink-2);
+  font-family: var(--font-display);
+  font-size: 1.02rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.wizard-bar li.done a,
+.wizard-bar a[aria-current] {
+  --band: var(--primary);
+}
+
+.wizard-bar a[aria-current] {
+  color: var(--ink);
+  font-weight: 800;
+}
+
+/* On a phone the count line names the step; the segments stay as tap targets. */
+@media (width < 700px) {
+  .wizard-bar a {
+    text-indent: 200%;
+  }
+}
+
+/* The slot is the sticky element: its containing block is the page, so it stays in view. */
+.detail-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+}
+
+.wizard-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  margin-top: var(--s3);
+  padding: var(--s3) 0;
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+}
+
+.wizard-footer .autosave-state {
+  flex: 1;
+  margin: 0;
+}
+
+.wizard-footer [data-action="next"] {
+  min-width: 140px;
+}
+
+/* ---------------------------------------------------------------- c: overview first */
+
+.step.card[data-step-current="home"] {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.overview {
+  display: grid;
+  gap: var(--s4);
+}
+
+@media (width >= 1100px) {
+  .overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .overview-next {
+    grid-column: 1 / -1;
+  }
+}
+
+.overview-next,
+.overview-part {
+  padding: var(--s4) var(--s5);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.overview-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3) var(--s5);
+}
+
+.overview-next h2 {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.overview-next p {
+  flex: 1 1 320px;
+  margin: 0;
+  font-size: var(--t-l);
+}
+
+.overview-part h2 {
+  margin-bottom: var(--s2);
+}
+
+.overview-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.overview-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--s3);
+  min-height: 52px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.overview-line:last-child {
+  border-bottom: 0;
+}
+
+.overview-line a {
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: var(--t-l);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.overview-line a:hover {
+  text-decoration: underline;
+}
+
+.overview-line .hint {
+  margin-left: auto;
+  text-align: right;
+}
+
+.overview-line .mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--line-strong);
+  border-radius: 50%;
+}
+
+.overview-line.done .mark {
+  background: var(--ok);
+  border-color: var(--ok);
+}
+
+.overview-line.done .mark::after {
+  content: "";
+  width: 9px;
+  height: 5px;
+  margin-top: -3px;
+  border: solid var(--surface);
+  border-width: 0 0 2px 2px;
+  transform: rotate(-45deg);
+}
+
+.overview-back {
+  margin: var(--s3) 0 0;
+}
