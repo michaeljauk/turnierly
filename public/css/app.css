@@ -1243,10 +1243,6 @@ input[aria-invalid="true"] {
   border-bottom: 1px solid var(--line);
 }
 
-.link-list li.revoked {
-  color: var(--ink-2);
-}
-
 /* Share step: one card per audience, each link with its QR code, address and buttons. */
 .share-card {
   border: 1px solid var(--line);
@@ -1267,6 +1263,10 @@ input[aria-invalid="true"] {
 
 .share-row + .share-row {
   margin-top: var(--s5);
+}
+
+.share-row > .button + .button {
+  margin-top: var(--s2);
 }
 
 .share-row h4 {
@@ -1303,10 +1303,12 @@ input[aria-invalid="true"] {
   margin: var(--s3) 0;
 }
 
-.share-more {
+.share-more,
+.touch-link {
   display: inline-block;
   padding: var(--s2) 0;
   min-height: 44px;
+  line-height: 28px;
 }
 
 .share-website textarea {

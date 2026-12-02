@@ -5,9 +5,27 @@
 /**
  * @typedef {{ id: string, label: string, field?: number, revokedAt: string | null }} HelperLink
  * @typedef {{ linkId: string, url: string | null }} HelperUrl
- * @typedef {{ id: string, label: string, url: string | null }} ShownLink
+ * @typedef {"ready" | "loading" | "lost"} LinkStatus
+ * @typedef {{ id: string, label: string, status: LinkStatus, url: string | null }} ShownLink
  * @typedef {{ field: number, link: ShownLink | null }} FieldRow
  */
+
+/** First wait before the addresses are asked for again after a failed load. Doubles each time. */
+export const SHARE_RETRY_MS = 2000;
+/** A load that takes longer is a failed load. */
+export const SHARE_LOAD_TIMEOUT_MS = 10000;
+/** The longest wait between two tries. */
+export const SHARE_RETRY_MAX_MS = 30000;
+
+/**
+ * How long to wait before the next try, after `failures` failed loads in a row (1 or more).
+ *
+ * @param {number} failures
+ * @returns {number}
+ */
+export function retryDelay(failures) {
+  return Math.min(SHARE_RETRY_MAX_MS, SHARE_RETRY_MS * 2 ** (failures - 1));
+}
 
 /**
  * The fields of the tournament: 1 to the most fields a stage uses, at least one.
@@ -21,26 +39,38 @@ export function fieldNumbers(state) {
 }
 
 /**
- * One row per field with the newest working link of that field, and the working links that
- * belong to no field of the plan.
+ * What the page can say about a link: an address, "lost" when the server reports that it cannot
+ * show the link again, or "loading" while the server has not said anything about it yet.
+ *
+ * @param {{ id: string, label: string }} link
+ * @param {Map<string, string | null>} urlOf
+ * @returns {ShownLink}
+ */
+function shownLink(link, urlOf) {
+  const { id, label } = link;
+  if (!urlOf.has(id)) return { id, label, status: "loading", url: null };
+  const url = urlOf.get(id) ?? null;
+  return { id, label, status: url === null ? "lost" : "ready", url };
+}
+
+/**
+ * One row per field with the newest working link of that field, and the older links: every
+ * other working link, whether it has no field, a field the plan lost or a newer link in its row.
  *
  * @param {{ fields: number[], links: HelperLink[], urls: HelperUrl[] }} input
- * @returns {{ rows: FieldRow[], others: ShownLink[] }}
+ * @returns {{ rows: FieldRow[], older: ShownLink[] }}
  */
 export function helperRows({ fields, links, urls }) {
   const urlOf = new Map(urls.map((u) => [u.linkId, u.url]));
   const working = links
     .filter((link) => link.revokedAt === null)
-    .map((link) => ({
-      field: link.field,
-      shown: { id: link.id, label: link.label, url: urlOf.get(link.id) ?? null },
-    }));
+    .map((link) => ({ field: link.field, shown: shownLink(link, urlOf) }));
   const rows = fields.map((field) => ({
     field,
     link: working.findLast((w) => w.field === field)?.shown ?? null,
   }));
   const inRows = new Set(rows.map((row) => row.link?.id));
-  return { rows, others: working.filter((w) => !inRows.has(w.shown.id)).map((w) => w.shown) };
+  return { rows, older: working.filter((w) => !inRows.has(w.shown.id)).map((w) => w.shown) };
 }
 
 /**

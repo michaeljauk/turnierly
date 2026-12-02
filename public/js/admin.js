@@ -26,7 +26,6 @@ import { activityLine } from "./activity.js";
 import { createReload, takeNewerSnapshot } from "./adopt-answer.js";
 import { createSender } from "./command-sender.js";
 import { issueItems } from "./error-text.js";
-import { helperLinkUrl, planFields } from "./helper-view.js";
 import { penaltiesAllowed } from "./match-rules.js";
 import { problemsState } from "./publish-problems.js";
 import { connectLive } from "./live.js";
@@ -38,7 +37,8 @@ import { hasSeveralFields } from "./field-chip.js";
 import { defaultGroupCount, snakeAssignment, timingChanged } from "./groups-plan.js";
 import { finalsFields, finalsPreview } from "./finals-form.js";
 import { logoValidity, revealInvalid, zoneOptions } from "./settings-form.js";
-import { addressesStale } from "./share.js";
+import { addressesStale, SHARE_LOAD_TIMEOUT_MS } from "./share.js";
+import { createShareLoader } from "./share-loader.js";
 import { shareStep } from "./share-step.js";
 import { fieldChip } from "./views.js";
 
@@ -75,8 +75,6 @@ let step = stepFromUrl();
 let draft = {};
 /** Absolute addresses of the share step (`GET .../share`). In the page when it opened there. */
 let shareTargets = readData("turnierwand-share");
-/** The snapshot version the addresses were last asked for: one load per version at most. */
-let shareAskedAt = shareTargets ? snap.version : null;
 let audit = { entries: [], done: false };
 
 function stepFromUrl() {
@@ -1284,29 +1282,42 @@ function renderFinals() {
 // ---------------------------------------------------------------------------------------------
 // Step: share
 
-/** Loads the addresses of the share step, then draws the step again. */
-async function loadShare() {
-  shareAskedAt = snap.version;
-  const res = await api(`${base}/share`);
-  if (res.status === 200) shareTargets = res.body;
-  else notice(errorText(res.body, subjectLabel));
-  if (step === "share") render();
-}
+/** True while the notice on the page is the one for a failed load of the addresses. */
+let shareFailureShown = false;
+
+const shareLoader = createShareLoader({
+  fetchTargets: () =>
+    api(`${base}/share`, undefined, undefined, { timeoutMs: SHARE_LOAD_TIMEOUT_MS }),
+  onLoaded: (targets) => {
+    shareTargets = targets;
+    if (shareFailureShown) notice("");
+    shareFailureShown = false;
+    if (step === "share") render();
+  },
+  onFailed: () => {
+    shareFailureShown = true;
+    notice(t.share.loadFailed);
+  },
+});
+if (shareTargets) shareLoader.loaded(snap.version);
 
 const linkActions = {
   async createLink(command) {
-    if (await send({ type: "rotateHelperLink", ...command })) await loadShare();
+    if (await send({ type: "rotateHelperLink", ...command }))
+      await shareLoader.reload(snap.version);
   },
   async revokeLink(link) {
     if (!confirm(fmt(t.share.revokeConfirm, { label: link.label }))) return;
-    if (await send({ type: "revokeHelperLink", linkId: link.id })) await loadShare();
+    if (await send({ type: "revokeHelperLink", linkId: link.id })) {
+      await shareLoader.reload(snap.version);
+    }
   },
 };
 
 function renderShare() {
   const links = snap.helperLinks ?? [];
   const stale = addressesStale({ links, urls: shareTargets?.helpers ?? null });
-  if (stale && shareAskedAt !== snap.version) void loadShare();
+  if (stale) shareLoader.ensure(snap.version);
   return shareStep({
     snap,
     targets: shareTargets,
@@ -1696,7 +1707,11 @@ function renderPublish() {
       "p",
       {},
       `${t.publish.shareHint} `,
-      h("a", { href: withLang(`/admin/t/${page.slug}?step=share`), text: t.steps.share }),
+      h("a", {
+        class: "touch-link",
+        href: withLang(`/admin/t/${page.slug}?step=share`),
+        text: t.steps.share,
+      }),
       ".",
     ),
     h("h3", { text: t.issues.title }),

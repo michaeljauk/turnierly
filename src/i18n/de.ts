@@ -338,7 +338,12 @@ export const de: Messages = {
       helpersText:
         "Mit diesem Link trägt ein Helfer die Ergebnisse ein, ohne Konto. Wer den Link hat, kann Ergebnisse eintragen.",
       createForField: "Link für {field} erstellen",
-      otherLinks: "Weitere Helferlinks",
+      forField: "Zeigt nur dieses Feld",
+      olderTitle: "Ältere Helferlinks",
+      olderHint: "Diese Links funktionieren weiter. Neue Links erstellst du oben je Feld.",
+      linkLoading: "Der Link wird geladen.",
+      loadFailed:
+        "Die Links konnten nicht geladen werden. turnierwand versucht es gleich noch einmal.",
       lost: "Diesen Link kann turnierwand nicht mehr zeigen. Erstelle einen neuen, der alte funktioniert dann nicht mehr.",
       renew: "Neuen Link erstellen",
       revoke: "Widerrufen",
@@ -360,7 +365,7 @@ export const de: Messages = {
       websiteCode: "Code für die Vereinswebseite",
       linkFor: "Link für {label}",
       whatsapp: "Per WhatsApp senden",
-      copy: "Kopieren",
+      send: "Senden (z. B. WhatsApp)",
       copied: "Link kopiert",
       codeCopied: "Code kopiert",
       copyByHand: "Bitte lange drücken und kopieren",

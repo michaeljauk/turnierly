@@ -16,7 +16,7 @@ const QR_SIZE = 168;
  *   helpers: import("./share.js").HelperUrl[],
  * }} ShareTargets
  * @typedef {{
- *   createLink: (input: { label: string, field?: number, replaces?: string }) => void,
+ *   createLink: (input: { label: string, field: number, replaces?: string }) => void,
  *   revokeLink: (link: ShownLink) => void,
  * }} LinkActions
  */
@@ -26,7 +26,7 @@ const button = (text, onClick, cls = "button ghost") =>
 
 /** Copies the text of `field`; a refusal selects it for a long press. */
 function copyButton({ field, done }) {
-  return button(t.share.copy, async () => {
+  return button(t.common.copy, async () => {
     if ((await copyText({ clipboard: navigator.clipboard, text: field.value })) === "copied") {
       toast({ text: done });
       return;
@@ -49,7 +49,7 @@ function sendControl({ text, url }) {
     });
   }
   return button(
-    t.share.whatsapp,
+    t.share.send,
     () =>
       navigator.share(way.data).catch(() => {
         // Closed without sending, or the sheet failed: the link stays on the page to copy.
@@ -84,38 +84,53 @@ function linkPanel({ url, label, message }) {
   );
 }
 
-/** One helper row: the link of a field, or the one tap that makes it. */
-function helperRow({ title, field, link, name, actions }) {
-  let body;
-  if (link === null) {
-    body = button(
-      fmt(t.share.createForField, { field: title }),
-      () => actions.createLink({ label: title, field }),
-      "button",
-    );
-  } else if (link.url === null) {
-    body = [
-      h("p", { class: "hint", text: t.share.lost }),
-      button(t.share.renew, () =>
-        actions.createLink({
-          label: link.label,
-          ...(field === undefined ? {} : { field }),
-          replaces: link.id,
-        }),
-      ),
-    ];
-  } else {
-    body = [
-      linkPanel({
+/** The revoke tap, the same in every state of a helper link. */
+const revokeButton = ({ link, actions }) =>
+  button(t.share.revoke, () => actions.revokeLink(link), "button ghost");
+
+/** What a field row shows for its link, by the state of the link. */
+function linkBody({ link, name, field, actions }) {
+  switch (link.status) {
+    case "ready":
+      return linkPanel({
         url: link.url,
         label: link.label,
         message: fmt(t.share.helperMessage, { name, label: link.label }),
-      }),
-      button(t.share.revoke, () => actions.revokeLink(link), "button ghost small"),
-    ];
+      });
+    case "loading":
+      return h("p", { class: "hint", text: t.share.linkLoading });
+    case "lost":
+      return [
+        h("p", { class: "hint", text: t.share.lost }),
+        button(t.share.renew, () =>
+          actions.createLink({ label: link.label, field, replaces: link.id }),
+        ),
+      ];
   }
-  return h("li", { class: "share-row" }, h("h4", { text: title }), body);
 }
+
+/** One field row: the link of the field, or the one tap that makes it. */
+function fieldRow({ title, field, link, name, actions }) {
+  const body =
+    link === null
+      ? button(
+          fmt(t.share.createForField, { field: title }),
+          () => actions.createLink({ label: title, field }),
+          "button",
+        )
+      : [linkBody({ link, name, field, actions }), revokeButton({ link, actions })];
+  return h(
+    "li",
+    { class: "share-row" },
+    h("h4", { text: title }),
+    link === null ? null : h("p", { class: "hint", text: t.share.forField }),
+    body,
+  );
+}
+
+/** An older link: it keeps working, and the organiser can end it. */
+const olderRow = ({ link, actions }) =>
+  h("li", { class: "share-row" }, h("h4", { text: link.label }), revokeButton({ link, actions }));
 
 function card(id, title, ...children) {
   return h(
@@ -128,7 +143,7 @@ function card(id, title, ...children) {
 
 function helpersCard({ snap, targets, actions }) {
   const name = snap.tournament.name;
-  const { rows, others } = helperRows({
+  const { rows, older } = helperRows({
     fields: fieldNumbers(snap.state),
     links: snap.helperLinks ?? [],
     urls: targets.helpers,
@@ -141,7 +156,7 @@ function helpersCard({ snap, targets, actions }) {
       "ul",
       { class: "share-rows" },
       rows.map((row) =>
-        helperRow({
+        fieldRow({
           title: fmt(t.common.field, { n: row.field }),
           field: row.field,
           link: row.link,
@@ -150,16 +165,15 @@ function helpersCard({ snap, targets, actions }) {
         }),
       ),
     ),
-    others.length === 0
+    older.length === 0
       ? null
       : [
-          h("h4", { text: t.share.otherLinks }),
+          h("h4", { text: t.share.olderTitle }),
+          h("p", { class: "hint", text: t.share.olderHint }),
           h(
             "ul",
             { class: "share-rows" },
-            others.map((link) =>
-              helperRow({ title: link.label, field: undefined, link, name, actions }),
-            ),
+            older.map((link) => olderRow({ link, actions })),
           ),
         ],
   );

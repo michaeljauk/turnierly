@@ -4,6 +4,9 @@ import {
   copyText,
   fieldNumbers,
   helperRows,
+  retryDelay,
+  SHARE_RETRY_MAX_MS,
+  SHARE_RETRY_MS,
   sendWay,
   websiteCode,
 } from "../public/js/share.js";
@@ -24,33 +27,64 @@ describe("fieldNumbers", () => {
 });
 
 describe("helperRows", () => {
-  it("gives each field its newest working link and lists the rest separately", () => {
+  it("gives each field its newest working link and lists the rest as older links", () => {
     const links = [link("a", 1), link("b", 1), link("c", 2, "2027-01-09T10:00:00Z"), link("d")];
-    const { rows, others } = helperRows({
+    const { rows, older } = helperRows({
       fields: [1, 2],
       links,
       urls: [url("a"), url("b"), url("d")],
     });
     expect(rows).toEqual([
-      { field: 1, link: { id: "b", label: "Feld 1", url: "https://cup.example/h/b" } },
+      {
+        field: 1,
+        link: { id: "b", label: "Feld 1", status: "ready", url: "https://cup.example/h/b" },
+      },
       { field: 2, link: null },
     ]);
-    expect(others.map((o) => o.id)).toEqual(["a", "d"]);
+    expect(older.map((o) => o.id)).toEqual(["a", "d"]);
   });
 
-  it("shows a link of a field the plan no longer has among the others", () => {
-    const { rows, others } = helperRows({ fields: [1], links: [link("x", 3)], urls: [url("x")] });
+  it("puts an older link that names a field in the older links, not in its field row", () => {
+    const { rows, older } = helperRows({
+      fields: [1],
+      links: [{ id: "x", label: "Feld 1", revokedAt: null }],
+      urls: [url("x")],
+    });
     expect(rows).toEqual([{ field: 1, link: null }]);
-    expect(others.map((o) => o.id)).toEqual(["x"]);
+    expect(older.map((o) => o.id)).toEqual(["x"]);
   });
 
-  it("marks a link without an address, so the page offers a new one", () => {
+  it("puts a link of a field the plan no longer has among the older links", () => {
+    const { rows, older } = helperRows({ fields: [1], links: [link("x", 3)], urls: [url("x")] });
+    expect(rows).toEqual([{ field: 1, link: null }]);
+    expect(older.map((o) => o.id)).toEqual(["x"]);
+  });
+
+  it("calls a link lost only when the server says it cannot show it", () => {
     const { rows } = helperRows({
       fields: [1],
       links: [link("a", 1)],
       urls: [{ linkId: "a", url: null }],
     });
-    expect(rows[0]?.link?.url).toBeNull();
+    expect(rows[0]?.link).toMatchObject({ status: "lost", url: null });
+  });
+
+  it("calls a link that is missing from the loaded addresses loading, not lost", () => {
+    const { rows } = helperRows({
+      fields: [1, 2],
+      links: [link("a", 1), link("b", 2)],
+      urls: [url("b")],
+    });
+    expect(rows[0]?.link).toMatchObject({ status: "loading", url: null });
+    expect(rows[1]?.link).toMatchObject({ status: "ready" });
+  });
+});
+
+describe("retryDelay", () => {
+  it("doubles from the first wait and stops at the longest wait", () => {
+    expect(retryDelay(1)).toBe(SHARE_RETRY_MS);
+    expect(retryDelay(2)).toBe(SHARE_RETRY_MS * 2);
+    expect(retryDelay(20)).toBe(SHARE_RETRY_MAX_MS);
   });
 });
 
