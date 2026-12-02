@@ -89,6 +89,37 @@ describe("a goal", () => {
   });
 });
 
+describe("an Abpfiff that waits to be sent", () => {
+  const ahead = { score: { home: 2, away: 1 }, penalties: null };
+  const waiting = () => {
+    const p = page();
+    p.actions.goal({ matchId: M, side: "home", delta: 1 });
+    p.actions.finish({ match: knockout, shown: ahead, version: 30 });
+    return p;
+  };
+
+  it("takes no further goal", () => {
+    const p = waiting();
+    const queued = p.queue().length;
+    p.actions.goal({ matchId: M, side: "away", delta: 1 });
+    p.actions.goal({ matchId: M, side: "home", delta: -1 });
+    expect(p.queue()).toHaveLength(queued);
+  });
+
+  it("lets only the Abpfiff itself be taken back", () => {
+    const p = waiting();
+    const goal = p.queue()[0];
+    expect(goal?.command.type).toBe("goal");
+    expect(goal && p.actions.canTakeBack(M, goal)).toBe(false);
+    const queued = p.queue().length;
+    p.toasts[0]?.action?.run();
+    expect(p.queue()).toHaveLength(queued);
+    const last = p.actions.lastEntry(M);
+    expect(last?.command?.type).toBe("finishMatch");
+    expect(last && p.actions.canTakeBack(M, last)).toBe(true);
+  });
+});
+
 describe("the link under the score", () => {
   it("names and takes back the newest own entry", () => {
     const p = page();

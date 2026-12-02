@@ -25,7 +25,13 @@ import {
   UNDOABLE,
 } from "./room/commands";
 import { publishBlockers } from "./room/publish";
-import { buildAdminSnapshot, buildPublicSnapshot, withoutSeed } from "./room/snapshot";
+import {
+  buildAdminSnapshot,
+  buildPublicSnapshot,
+  type HelperSnapshot,
+  type PublicSnapshot,
+  withoutSeed,
+} from "./room/snapshot";
 import type { Actor, RoomMeta } from "./room/types";
 
 /** Answer of the room: a status and a ready JSON body, so the Worker only passes it on. */
@@ -971,7 +977,11 @@ export class TournamentRoom extends DurableObject<Env> {
       )
       .toArray()
       .map((row) => row.client_id);
-    return `${body.slice(0, -1)},"storedClientIds":${JSON.stringify(ids)}}`;
+    const snapshot: HelperSnapshot = {
+      ...(JSON.parse(body) as PublicSnapshot),
+      storedClientIds: ids,
+    };
+    return JSON.stringify(snapshot);
   }
 
   /** The cached public snapshot as JSON. Recomputed after a write or a restart. */

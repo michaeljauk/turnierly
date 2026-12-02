@@ -38,7 +38,13 @@ const worker =
 
 interface Snapshot {
   version: number;
-  matches: { id: string; field: number; status: string; groupId: string | null }[];
+  matches: {
+    id: string;
+    field: number;
+    status: string;
+    groupId: string | null;
+    score: { home: number; away: number } | null;
+  }[];
 }
 
 const windowEvents: Record<string, () => void> = {};
@@ -221,6 +227,87 @@ describe("an own goal the room stored while its answer is outstanding", () => {
   });
 });
 
+describe("a field link for a field that the plan does not have", () => {
+  it("shows every field and the choice, like a link without a field", async () => {
+    const { token } = await cupWithLiveFields("no-such-field");
+    const helper = await openHelperPage(token, { search: "?field=7" });
+    const fieldOf = new Map(helper.snapshot.matches.map((m) => [m.id, m.field]));
+    expect(new Set(helper.shownIds().map((id) => fieldOf.get(id)))).toEqual(new Set([1, 2]));
+    expect(helper.page.slot("field-choice").hidden).toBe(false);
+    expect(helper.page.slot("field-filter").value).toBe("");
+  });
+});
+
+describe("a live update or poll that is older than the page", () => {
+  /** The room holds 1:1; the page took it from the answer to its own goal. */
+  async function pageAfterOwnGoal(name: string) {
+    const { token, running } = await cupWithLiveFields(name);
+    const id = running[0]?.id as string;
+    const helper = await openHelperPage(token, { search: "?field=1" });
+    // Another phone's goal; its live update is still on its way.
+    expect(
+      (await helperCommand(token, { type: "goal", matchId: id, side: "away", delta: 1 })).status,
+    ).toBe(200);
+    const late = await helperState(token);
+    await helper.tap(id, "+1", "Tor Heim +1");
+    await vi.waitFor(() => expect(helper.storage.get(QUEUE_KEY(token))).toBeUndefined());
+    expect(helper.score(id)).toBe("1:1");
+    return { helper, id, late, token };
+  }
+
+  it("does not take the score of a late live update back from the page", async () => {
+    const { helper, id, late, token } = await pageAfterOwnGoal("late-frame");
+    expect(late.version).toBeLessThan((await helperState(token)).version);
+    live.onSnapshot(late);
+    expect(helper.score(id)).toBe("1:1");
+  });
+
+  it("does not take the score of a late poll back from the page", async () => {
+    const { helper, id, late } = await pageAfterOwnGoal("late-poll");
+    // A poll answer reaches the page the same way as a frame: through `onSnapshot`.
+    live.onSnapshot(late);
+    expect(helper.score(id)).toBe("1:1");
+  });
+
+  it("takes a newer update", async () => {
+    const { helper, id, token } = await pageAfterOwnGoal("newer-frame");
+    await helperCommand(token, { type: "goal", matchId: id, side: "away", delta: 1 });
+    live.onSnapshot(await helperState(token));
+    expect(helper.score(id)).toBe("1:2");
+  });
+});
+
+describe("an own goal that the room stored", () => {
+  it("is not among the entries that wait, while its answer is outstanding", async () => {
+    const { token, running } = await cupWithLiveFields("stored-not-waiting");
+    const id = running[0]?.id as string;
+    const goal = { type: "goal", matchId: id, side: "home", delta: 1 };
+    const clientId = "stored-goal-0002";
+    expect((await helperCommand(token, { ...goal, clientId })).status).toBe(200);
+    const queue = [{ clientId, command: goal, after: [], attempted: true }];
+    const helper = await openHelperPage(token, {
+      search: "?field=1",
+      fetch: () => new Promise(() => {}),
+      storage: { [QUEUE_KEY(token)]: JSON.stringify(queue) },
+    });
+    expect(helper.page.slot("queue").hidden).toBe(true);
+    expect(helper.card(id)?.querySelector(".tag")?.text() ?? "").not.toContain("warten");
+  });
+
+  it("control: an entry the room does not hold waits", async () => {
+    const { token, running } = await cupWithLiveFields("unstored-waiting");
+    const id = running[0]?.id as string;
+    const goal = { type: "goal", matchId: id, side: "home", delta: 1 };
+    const queue = [{ clientId: "unstored-0001", command: goal, after: [], attempted: true }];
+    const helper = await openHelperPage(token, {
+      search: "?field=1",
+      fetch: () => new Promise(() => {}),
+      storage: { [QUEUE_KEY(token)]: JSON.stringify(queue) },
+    });
+    expect(helper.page.slot("queue").hidden).toBe(false);
+  });
+});
+
 describe("sending while the browser says it is offline", () => {
   it("sends the goal when the network works", async () => {
     const { token, running } = await cupWithLiveFields("online-wrong");
@@ -290,6 +377,32 @@ describe("Abpfiff of a level knockout match", () => {
     expect(helper.buttonIn(helper.card(id), "Abpfiff")).toBeUndefined();
     expect(helper.card(id)?.text()).toContain("Abpfiff ist eingetragen und wird gesendet.");
     expect(helper.card(id)?.text()).toContain("1:0 n. N.");
+  });
+
+  it("shows the shoot-out on the card of the finished match", async () => {
+    const { token, id } = await levelSemifinal("pens-done");
+    const helper = await openHelperPage(token);
+    await countOne(helper, id);
+    await helper.tap(id, "Abpfiff");
+    await vi.waitFor(() => expect(helper.storage.get(QUEUE_KEY(token))).toBeUndefined());
+    const card = helper.card(id);
+    expect(card?.classList.contains("done")).toBe(true);
+    expect(card?.querySelector(".teams strong")?.text()).toBe("1:1, 1:0 n. N.");
+  });
+
+  it("disables +1, -1 and the link of an earlier goal while the Abpfiff waits to be sent", async () => {
+    const { token, id } = await levelSemifinal("pens-waiting");
+    const fetch = vi.fn<Fetch>(() => Promise.reject(new TypeError("no network")));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const helper = await openHelperPage(token, { fetch });
+    await helper.tap(id, "+1", "Tor Heim +1");
+    await helper.tap(id, "Abpfiff");
+    const buttons = helper.card(id)?.find((n) => n.tag === "button") ?? [];
+    const goalButtons = buttons.filter((b) => /^Tor /.test(b.attrs["aria-label"] ?? ""));
+    expect(goalButtons).toHaveLength(4);
+    expect(goalButtons.map((b) => b.disabled)).toEqual([true, true, true, true]);
+    // The Abpfiff itself is the one entry the link still takes back.
+    expect(helper.card(id)?.querySelector(".undo-last")?.disabled).toBe(false);
   });
 
   it("ends nothing when the room refuses the shoot-out, and says so near the thumb", async () => {

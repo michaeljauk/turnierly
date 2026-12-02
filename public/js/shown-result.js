@@ -12,6 +12,20 @@ import { pendingEntries } from "./policy.js";
  */
 
 /**
+ * The entries that the room does not hold yet: the ones to count as waiting. An entry whose client
+ * id is in `storedClientIds` is in the snapshot already and only waits for its answer.
+ *
+ * @template {{ clientId: string }} E
+ * @param {E[]} entries
+ * @param {readonly string[]} storedClientIds
+ * @returns {E[]}
+ */
+export function notYetStored(entries, storedClientIds) {
+  const stored = new Set(storedClientIds);
+  return entries.filter((e) => !stored.has(e.clientId));
+}
+
+/**
  * @param {Score} score
  * @param {Command} goal
  * @param {1 | -1} sign

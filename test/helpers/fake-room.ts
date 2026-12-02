@@ -6,6 +6,7 @@ import type { QueueEntry, QueueState } from "../../public/js/policy.js";
 import { prepareSend, takeAnswer } from "../../public/js/send-step.js";
 import { shownResult } from "../../public/js/shown-result.js";
 import { createRenamer, type Team } from "../../public/js/team-rename.js";
+import type { HelperSnapshot } from "../../src/room/snapshot";
 import { call, json } from "./api";
 
 type Entry = QueueEntry;
@@ -204,12 +205,10 @@ export interface ResultMatch {
   penalties: { home: number; away: number } | null;
 }
 
-export interface ResultSnapshot {
-  version: number;
+/** The part of the helper snapshot that the page's result steps read. */
+export type ResultSnapshot = Pick<HelperSnapshot, "version" | "storedClientIds"> & {
   matches: ResultMatch[];
-  /** Client ids of the link's newest stored entries (the helper snapshot). */
-  storedClientIds: string[];
-}
+};
 
 interface ResultReply {
   status: number;

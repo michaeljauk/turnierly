@@ -3,6 +3,7 @@ import { getCookie } from "hono/cookie";
 import { sha256Hex } from "../auth/crypto";
 import { groupGoverned, inviteNeedsOidc, oidcConfig } from "../auth/oidc";
 import { readSession, recentSignIn, SESSION_COOKIE, type SessionUser } from "../auth/session";
+import { fieldOf } from "../../public/js/helper-view.js";
 import { type AppEnv, room } from "../http";
 import {
   Document,
@@ -690,6 +691,8 @@ pages.get("/h/:token", async (c) => {
   const snapshot = await room(c.env, link.tournament_id).helperSnapshot(link.id);
   if (snapshot.status !== 200) return notFound(c, ctx);
   const t = ctx.t.helper;
+  // A link for one field offers no choice of another field; the page shows it hidden from the start.
+  const fieldLink = fieldOf(new URL(c.req.url).search) !== null;
   return renderPage(
     c,
     <Document
@@ -718,7 +721,7 @@ pages.get("/h/:token", async (c) => {
         <p class="hint" data-slot="intro">
           {t.intro}
         </p>
-        <label class="field-filter" data-slot="field-choice">
+        <label class="field-filter" data-slot="field-choice" hidden={fieldLink}>
           {t.field}
           <select data-slot="field-filter">
             <option value="">{t.allFields}</option>

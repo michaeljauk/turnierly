@@ -73,12 +73,23 @@ export function createHelperActions(deps) {
   }
 
   /**
+   * True when `target` may be taken back now. While an Abpfiff of the match waits in the queue,
+   * the result does not change: only the Abpfiff itself can be taken back.
+   *
+   * @param {string} matchId
+   * @param {Pick<OwnEntry, "command">} target
+   */
+  const canTakeBack = (matchId, target) =>
+    target.command?.type === "finishMatch" || !finishQueued(load().queue, matchId);
+
+  /**
    * Takes back `target`, the entry a toast or the link named, and says what it took back.
    *
    * @param {string} matchId
    * @param {Pick<OwnEntry, "clientId" | "version" | "command">} target
    */
   function takeBackEntry(matchId, target) {
+    if (!canTakeBack(matchId, target)) return;
     const before = load();
     const result = takeBack(before, { matchId, target, known: known(), clientId: newClientId() });
     if (result.outcome === "notNewest") {
@@ -97,10 +108,13 @@ export function createHelperActions(deps) {
 
     /**
      * +1 or -1 for one side. The toast names the goal and offers to take back exactly this entry.
+     * While an Abpfiff of the match waits in the queue, the result is what the queue sends and
+     * does not change.
      *
      * @param {{ matchId: string, side: "home" | "away", delta: 1 | -1 }} goal
      */
     goal({ matchId, side, delta }) {
+      if (finishQueued(load().queue, matchId)) return;
       const [entry] = enqueue([{ type: "goal", matchId, side, delta }]);
       if (!entry) return;
       const target = { clientId: entry.clientId, version: null, command: entry.command };
@@ -124,6 +138,8 @@ export function createHelperActions(deps) {
      * @param {OwnEntry} entry
      */
     undoEntry: (matchId, entry) => takeBackEntry(matchId, entry),
+
+    canTakeBack,
 
     /**
      * True while an Abpfiff of the match waits in the queue: the card offers no second one.
