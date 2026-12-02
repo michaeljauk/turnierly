@@ -27,6 +27,13 @@ export const ERROR_CODES = [
   "passkeyRejected",
   "loginFailed",
   "inviteInvalid",
+  // Organisation sign-in and account linking
+  "pendingLinkInvalid",
+  "identityLinked",
+  "reauthRequired",
+  "lastSignInMethod",
+  "organisationSignInOnly",
+  "inviteNeedsOrganisation",
   // Helper links
   "linkInvalid",
   "linkRevoked",
