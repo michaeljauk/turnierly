@@ -4,7 +4,7 @@ import { sha256Hex } from "../auth/crypto";
 import { groupGoverned, inviteNeedsOidc, oidcConfig } from "../auth/oidc";
 import { readSession, recentSignIn, SESSION_COOKIE, type SessionUser } from "../auth/session";
 import { fieldOf } from "../../public/js/helper-view.js";
-import { type AppEnv, room } from "../http";
+import { type AppEnv, publicOrigin, room } from "../http";
 import { BUDGETS, dayOf, type Metric, readPercentiles, readTargets, SHOWN_DAYS } from "../vitals";
 import {
   Document,
@@ -1051,7 +1051,7 @@ pages.get("/t/:slug/tv", async (c) => {
       full={c.req.query("ansicht") === "voll"}
       hidden={snapshot.hideRanking === true}
       planUrl={planUrl({
-        origin: new URL(c.req.url).origin,
+        origin: publicOrigin(c.env.PUBLIC_URL, c.req.raw),
         slug: c.req.param("slug"),
         locale: ctx.locale,
       })}

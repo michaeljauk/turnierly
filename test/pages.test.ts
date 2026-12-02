@@ -272,10 +272,10 @@ describe("public pages", () => {
     expect(full.html).not.toContain('data-slot="qr"');
   });
 
-  it("builds the QR address from the origin of the request", async () => {
+  it("builds the QR address from PUBLIC_URL, also when the TV page opens on another host", async () => {
     await publicCup("origin-cup");
     const res = await exports.default.fetch(new Request("https://hall.example/t/origin-cup/tv"));
-    expect(await res.text()).toContain('data-url="https://hall.example/t/origin-cup"');
+    expect(await res.text()).toContain(`data-url="${ORIGIN}/t/origin-cup"`);
   });
 
   it("renders the print view", async () => {

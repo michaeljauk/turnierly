@@ -1,7 +1,7 @@
 import type { Locale } from "../i18n";
 
 /**
- * The public address of a tournament plan, absolute, from the origin of the request. A phone that
+ * The public address of a tournament plan, absolute, from the public origin of the deployment. A phone that
  * scans the QR code of the TV page needs the whole address.
  */
 export function planUrl(input: { origin: string; slug: string; locale: Locale }): string {
