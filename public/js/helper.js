@@ -514,15 +514,21 @@ function penaltiesForm(match) {
 const queuedText = (n) => fmt(t.helper[queuedKey(n, lastTry?.status, lastTry?.code)], { n });
 
 /**
- * A note on a match card whose entries are not sent, with a link to the list at the top of the
- * page: the block with "send again" and "discard", or the "not sent" list.
+ * Where the helper finds the entries of a match that are not sent: the block with "send again"
+ * and "discard", the notice that names the entries the link ended on, or the "not sent" list.
  */
+function notSentTarget(match, mark) {
+  if (mark === "stuck") return "#stuck";
+  return endedEntries.some((e) => e.command.matchId === match.id) ? "#notice" : "#not-sent";
+}
+
+/** A note on a match card whose entries are not sent, with a link to where they are listed. */
 function notSentNote(match) {
   const mark = cardMarks.get(match.id);
   if (!mark) return null;
   return h("a", {
     class: "tag not-sent-tag",
-    href: mark === "stuck" ? "#stuck" : "#not-sent",
+    href: notSentTarget(match, mark),
     text: t.helper.cardNotSent,
   });
 }

@@ -465,6 +465,15 @@ describe("open helper page after the link ended", () => {
     expect(fetchMock.mock.calls.length).toBe(1);
   });
 
+  it("points the card note to the notice that names the dropped entries", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", answer(403, "linkRevoked"));
+    const page = await openHelperPage({ [QUEUE_KEY]: JSON.stringify([goal("c1")]) });
+    await vi.advanceTimersByTimeAsync(0);
+    const [note] = page.slot("matches").find((n) => n.classes().includes("not-sent-tag"));
+    expect(note?.attrs.href).toBe("#notice");
+  });
+
   it("keeps the button that closes the not-sent list usable", async () => {
     vi.stubGlobal("fetch", answer(500, "internal"));
     const entries = [{ clientId: "n1", command: goal("n1").command }];

@@ -155,6 +155,7 @@ describe("helper page", () => {
     expect(ok.res.status).toBe(200);
     expect(ok.html).toContain("Tore eintragen");
     expect(ok.html).toContain('data-slot="intro"');
+    expect(ok.html).toContain('id="notice"');
     expect(ok.html).toContain('src="/js/helper.js"');
     expect(embeddedSnapshot(ok.html).matches.length).toBeGreaterThan(0);
     expect(ok.res.headers.get("referrer-policy")).toBe("no-referrer");
