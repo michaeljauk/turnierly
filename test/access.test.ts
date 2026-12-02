@@ -222,7 +222,8 @@ describe("sessions", () => {
       .replace(/=+$/, "");
     for (const bad of [
       `${forgedBody}.${signature}`,
-      `${body}.${signature.slice(0, -2)}AA`,
+      // Change the first character: it always differs, and the last one carries unused padding bits.
+      `${body}.${signature.startsWith("A") ? "B" : "A"}${signature.slice(1)}`,
       `${body}.`,
       "garbage",
     ]) {
