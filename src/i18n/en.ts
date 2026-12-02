@@ -651,8 +651,7 @@ export const en = {
       notSentHint:
         'These entries did not arrive, even after several tries. Tap "Send again" or "Discard". Later entries of the same match wait behind them.',
       notSent: "{entry}: not sent",
-      notSentListHint:
-        "Not sent: these undo entries referred to an entry that was discarded or not accepted.",
+      notSentListHint: "Not sent: these entries did not reach the tournament.",
       closeList: "Close",
       waitsBehind: "{entry}: waits behind it",
       resend: "Send again",

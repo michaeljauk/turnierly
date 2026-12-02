@@ -106,10 +106,15 @@ async function openHelperPage(stored: Record<string, string> = {}): Promise<Fake
   const page = new FakeDocument({
     ui: { locale: "de", ui: JSON.parse(uiCatalogJson("de")) },
     data: { "turnierwand-snapshot": SNAPSHOT },
-    slotChildren: { "field-filter": [Object.assign(new FakeNode("option"), { value: "" })] },
+    slotChildren: {
+      "field-filter": [Object.assign(new FakeNode("option"), { value: "" })],
+    },
   });
   vi.stubGlobal("Node", FakeNode);
-  vi.stubGlobal("location", { pathname: "/h/AAAAAAAAAAAAAAAAAAAAAA", search: "" });
+  vi.stubGlobal("location", {
+    pathname: "/h/AAAAAAAAAAAAAAAAAAAAAA",
+    search: "",
+  });
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => storage.get(key) ?? null,
     setItem: (key: string, value: string) => void storage.set(key, value),
@@ -150,7 +155,11 @@ describe("open helper page whose link gets revoked", () => {
   it("keeps the buttons off when a later snapshot redraws the cards", async () => {
     const page = await openHelperPage();
     live.onStatus("linkRevoked");
-    live.onSnapshot({ ...SNAPSHOT, version: 4, matches: [match(1, "final"), match(2, "live")] });
+    live.onSnapshot({
+      ...SNAPSHOT,
+      version: 4,
+      matches: [match(1, "final"), match(2, "live")],
+    });
     expect(buttons(page).every((b) => b.disabled)).toBe(true);
   });
 });
@@ -276,7 +285,10 @@ describe("open helper page that learns the link is gone", () => {
         () =>
           new Promise((resolve) => {
             answerSend = () =>
-              resolve({ status: 200, json: async () => ({ ok: true, version: 4 }) });
+              resolve({
+                status: 200,
+                json: async () => ({ ok: true, version: 4 }),
+              });
           }),
       ),
     );
@@ -316,57 +328,93 @@ describe("open helper page after the link ended", () => {
     ["notice", "stuck", "not-sent"].map((name) => page.slot(name).text()).join(" ");
   const named = (page: FakeDocument) =>
     everything(page).match(/Spiel 1: Tor Heim \+1/g)?.length ?? 0;
+  const noticeItems = (page: FakeDocument) =>
+    page
+      .slot("notice")
+      .querySelectorAll("li")
+      .map((li) => li.text());
+  const BOTH_DROPPED = ["Spiel 1: Tor Heim +1", "Spiel 2: Tor Heim +1"];
 
   afterEach(() => vi.useRealTimers());
 
-  // Two signals that the link ended arrive in either order: a send answered 403 or 404, the
-  // socket closing for good, the poll answering 404. Whatever came first, the page keeps naming
-  // every entry that did not leave.
-  const signals = {
-    "send 403": { send: answer(403, "linkRevoked") },
-    "send 404": { send: answer(404, "linkInvalid") },
-    "socket 4403": { learn: () => live.onStatus("linkRevoked") },
-    "poll 404": { learn: () => live.onStatus(live.goneState as string) },
-  } as const;
-  type Signal = keyof typeof signals;
-  const pairs: [Signal, Signal][] = (Object.keys(signals) as Signal[]).flatMap((first) =>
-    (Object.keys(signals) as Signal[])
-      .filter((second) => second !== first)
-      .map((second) => [first, second] as [Signal, Signal]),
+  // The link ends through two signals, in either order. One is a send answered 403 or 404, which
+  // drops the whole queue into the notice. The other is the socket closing for good or the poll
+  // answering 404, which drops nothing by itself. Whatever order they come in, the notice names
+  // every dropped entry once, one line each, and the head counts them.
+  const sendAnswers = {
+    "send 403": () => answer(403, "linkRevoked"),
+    "send 404": () => answer(404, "linkInvalid"),
+  };
+  const lateSignals = {
+    "socket 4403": () => live.onStatus("linkRevoked"),
+    "poll 404": () => live.onStatus(live.goneState as string),
+    "online event": () => windowEvents.online?.(),
+  };
+  const expectNoticeNamesBoth = (page: FakeDocument) => {
+    expect(page.slot("notice").text()).toContain("2 Eingaben wurden nicht gesendet");
+    expect(noticeItems(page)).toEqual(BOTH_DROPPED);
+  };
+  const queueTwo = {
+    [QUEUE_KEY]: JSON.stringify([goal("c1"), goal("c2", "m2")]),
+  };
+
+  describe.each(Object.keys(sendAnswers) as (keyof typeof sendAnswers)[])(
+    "the first send answer is %s",
+    (sendAnswer) => {
+      it.each(Object.keys(lateSignals) as (keyof typeof lateSignals)[])(
+        "keeps both entries in the notice after %s",
+        async (signal) => {
+          vi.useFakeTimers();
+          vi.stubGlobal("fetch", sendAnswers[sendAnswer]());
+          const page = await openHelperPage(queueTwo);
+          await vi.advanceTimersByTimeAsync(0);
+          expectNoticeNamesBoth(page);
+          lateSignals[signal]();
+          await vi.advanceTimersByTimeAsync(0);
+          expectNoticeNamesBoth(page);
+          live.onStatus("linkRevoked");
+          live.onStatus(live.goneState as string);
+          live.onSnapshot({ ...SNAPSHOT, version: 9 });
+          expectNoticeNamesBoth(page);
+        },
+      );
+    },
   );
 
-  it.each(pairs)("never names fewer entries after %s and then %s", async (first, second) => {
-    vi.useFakeTimers();
-    // A send answer is what the page's own flush gets; the socket and the poll have no send.
-    const sends = [first, second]
-      .map((name) => signals[name])
-      .flatMap((signal) => ("send" in signal ? [signal.send] : []));
-    const fetchMock = sends[0] ?? answer(500, "internal");
-    vi.stubGlobal("fetch", fetchMock);
-    const queued = [goal("c1"), goal("c2")];
-    const page = await openHelperPage({
-      [QUEUE_KEY]: JSON.stringify(queued),
-    });
-    const sendFirst = "send" in signals[first];
-    if (!sendFirst) {
-      // The socket or poll comes first: the entries stay in the queue and show as not sent.
-      (signals[first] as { learn: () => void }).learn();
-    }
-    await vi.advanceTimersByTimeAsync(0);
-    let seen = named(page);
-    expect(seen).toBeGreaterThanOrEqual(2);
-    const second_ = signals[second];
-    if ("learn" in second_) second_.learn();
-    else windowEvents.online?.();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(named(page)).toBeGreaterThanOrEqual(seen);
-    seen = named(page);
-    // The reverse signals again, and a redraw: still nothing leaves the page.
-    (signals["socket 4403"] as { learn: () => void }).learn();
-    (signals["poll 404"] as { learn: () => void }).learn();
-    live.onSnapshot({ ...SNAPSHOT, version: 9 });
-    expect(named(page)).toBeGreaterThanOrEqual(seen);
-  });
+  describe.each(Object.keys(sendAnswers) as (keyof typeof sendAnswers)[])(
+    "a send on its way is answered %s",
+    (sendAnswer) => {
+      it.each(["socket 4403", "poll 404"] as const)(
+        "names both entries once the answer arrives after %s",
+        async (signal) => {
+          vi.useFakeTimers();
+          const { status, body } =
+            sendAnswer === "send 403"
+              ? { status: 403, body: { ok: false, code: "linkRevoked" } }
+              : { status: 404, body: { ok: false, code: "linkInvalid" } };
+          let reply: () => void = () => {};
+          vi.stubGlobal(
+            "fetch",
+            vi.fn(
+              () =>
+                new Promise((resolve) => {
+                  reply = () => resolve({ status, json: async () => body });
+                }),
+            ),
+          );
+          const page = await openHelperPage(queueTwo);
+          await vi.advanceTimersByTimeAsync(0);
+          lateSignals[signal]();
+          expect(page.slot("notice").text()).toBe(ENDED);
+          expect(noticeItems(page)).toEqual([]);
+          reply();
+          await vi.advanceTimersByTimeAsync(0);
+          expectNoticeNamesBoth(page);
+          expect(named(page)).toBe(1);
+        },
+      );
+    },
+  );
 
   it("names the entries a send dropped after the poll learned the end", async () => {
     vi.useFakeTimers();
@@ -393,8 +441,20 @@ describe("open helper page after the link ended", () => {
     vi.stubGlobal("fetch", answer(404, "linkInvalid"));
     const reopened = await openHelperPage({ [NOT_SENT_KEY]: stored });
     expect(reopened.slot("not-sent").text()).toContain("Spiel 1: Tor Heim +1: nicht gesendet");
+    expect(reopened.slot("not-sent").text()).toContain(
+      "Nicht gesendet: Diese Eingaben sind nicht im Turnier angekommen.",
+    );
+    expect(reopened.slot("not-sent").text()).not.toContain("Rückgängig");
     expect(named(reopened)).toBe(2);
   });
+
+  it.each(["de", "en"] as const)(
+    "words the stored not-sent hint for any entry type in %s",
+    (locale) => {
+      const hint: string = JSON.parse(uiCatalogJson(locale)).helper.notSentListHint;
+      expect(hint).not.toMatch(/undo|rückgängig/i);
+    },
+  );
 
   it("names an entry that is refused for good after the lock", async () => {
     vi.useFakeTimers();
@@ -468,7 +528,9 @@ describe("open helper page after the link ended", () => {
   it("points the card note to the notice that names the dropped entries", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("fetch", answer(403, "linkRevoked"));
-    const page = await openHelperPage({ [QUEUE_KEY]: JSON.stringify([goal("c1")]) });
+    const page = await openHelperPage({
+      [QUEUE_KEY]: JSON.stringify([goal("c1")]),
+    });
     await vi.advanceTimersByTimeAsync(0);
     const [note] = page.slot("matches").find((n) => n.classes().includes("not-sent-tag"));
     expect(note?.attrs.href).toBe("#notice");

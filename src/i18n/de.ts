@@ -659,8 +659,7 @@ export const de: Messages = {
       notSentHint:
         "Diese Eingaben sind nicht angekommen, auch nach mehreren Versuchen. Tippe auf „Erneut senden“ oder „Verwerfen“. Spätere Eingaben desselben Spiels warten dahinter.",
       notSent: "{entry}: nicht gesendet",
-      notSentListHint:
-        "Nicht gesendet: Diese Rückgängig-Eingaben bezogen sich auf eine Eingabe, die verworfen oder nicht angenommen wurde.",
+      notSentListHint: "Nicht gesendet: Diese Eingaben sind nicht im Turnier angekommen.",
       closeList: "Schließen",
       waitsBehind: "{entry}: wartet dahinter",
       resend: "Erneut senden",
