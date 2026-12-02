@@ -68,6 +68,8 @@ describe("schedule score cell", () => {
       createTextNode: (text: string) => Object.assign(new FakeNode("#text"), { textContent: text }),
       getElementById: (id: string) =>
         id === "turnierwand-ui" ? { textContent: JSON.stringify(ui) } : null,
+      querySelector: () => null,
+      addEventListener: () => {},
     });
     ({ scheduleTable } = await import("../public/js/views.js"));
   });

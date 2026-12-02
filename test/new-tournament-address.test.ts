@@ -144,7 +144,7 @@ describe("create form glue", () => {
     page.body.append(form);
     vi.stubGlobal("Node", FakeNode);
     vi.stubGlobal("document", page);
-    vi.stubGlobal("location", { href: "" });
+    vi.stubGlobal("location", { href: "", assign: () => {} });
     vi.stubGlobal("fetch", async (path: string, init: { body?: string }) => {
       requests.push(path);
       bodies.push(JSON.parse(init.body ?? "{}"));

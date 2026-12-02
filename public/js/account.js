@@ -2,6 +2,8 @@
 // link. The server keeps the last sign-in method (409) and asks for a recent sign-in (403).
 
 import { api, errorText, slot, t, wireLogout, withLang } from "./core.js";
+import "./nav.js";
+import "./palette.js";
 import { creationOptions, credentialJson } from "./webauthn.js";
 
 wireLogout();

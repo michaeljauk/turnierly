@@ -104,6 +104,18 @@ describe("versioned assets", () => {
     }
   });
 
+  it("loads the page change and the palette on every page that shows the organiser bar", () => {
+    for (const page of ["account.js", "admin-list.js", "admin.js"]) {
+      expect({
+        page,
+        modules: closure(page).filter((m) => ["nav.js", "palette.js"].includes(m)),
+      }).toEqual({
+        page,
+        modules: expect.arrayContaining(["nav.js", "palette.js"]),
+      });
+    }
+  });
+
   it("serves the current build for a year and another version without caching", async () => {
     const current = await call("/v/a1b2c3d4e5f6/js/core.js");
     expect(current.status).toBe(200);

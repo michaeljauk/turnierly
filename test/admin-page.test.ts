@@ -130,7 +130,7 @@ async function openAdmin(options: Options, room = new StoredRoom(options)) {
   const sent: Sent[] = [];
   vi.stubGlobal("fetch", async (path: string, init: { method?: string; body?: string }) => {
     const reply = (status: number, body: unknown) => ({ status, json: async () => body });
-    if (path.endsWith("/commands")) {
+    if (path.split("?")[0]?.endsWith("/commands")) {
       const command = JSON.parse(init.body ?? "{}") as Sent & { expectedVersion: number };
       sent.push(command);
       const answer = room.apply(command);

@@ -200,4 +200,7 @@ export class FakeDocument {
     return node;
   };
   addEventListener(): void {}
+  dispatchEvent(): boolean {
+    return true;
+  }
 }
