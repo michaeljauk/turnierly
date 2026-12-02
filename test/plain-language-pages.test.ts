@@ -118,6 +118,15 @@ describe("tournament list", () => {
     expect(page.html).toMatch(/name="date"[^>]*value="2027-01-09"/);
   });
 
+  it("names the default time zone for the form and shows a wrong field as an error, not a hint", async () => {
+    const { cookie } = await signInAs();
+    const page = await get("/admin", cookie);
+    expect(page.html).toMatch(/data-form="create"[^>]*data-time-zone="Europe\/Vienna"/);
+    for (const name of ["slug", "date", "time"]) {
+      expect(page.html).toMatch(new RegExp(`class="field-error"[^>]*data-slot="${name}-problem"`));
+    }
+  });
+
   it("offers the address as a preview with a way to change it, not as a required field", async () => {
     const { cookie } = await signInAs();
     const page = await get("/admin", cookie);
@@ -125,5 +134,22 @@ describe("tournament list", () => {
     expect(page.html).toContain(">ändern<");
     expect(page.html).not.toContain("pattern=");
     expect(page.html).toContain("novalidate");
+  });
+});
+
+describe("small buttons", () => {
+  const [appCss = ""] = Object.values(
+    import.meta.glob<string>("../public/css/app.css", {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    }),
+  );
+
+  it("are at least 44 px high on a phone", () => {
+    const phone = /@media \(width <= 600px\) \{\s*\.button\.small \{\s*min-height: (\d+)px;/.exec(
+      appCss,
+    );
+    expect(Number(phone?.[1])).toBeGreaterThanOrEqual(44);
   });
 });

@@ -489,6 +489,17 @@ describe("open helper page after the link ended", () => {
     expect(page.slot("matches").text()).not.toContain("Nur eigene Einträge");
   });
 
+  it("tells a volunteer what to tap for entries that did not arrive, without the word server", async () => {
+    vi.stubGlobal("fetch", answer(500, "internal"));
+    const page = await openHelperPage({
+      [QUEUE_KEY]: JSON.stringify([{ ...goal("c1"), tries: 8, stuck: true }]),
+    });
+    const text = page.slot("stuck").text();
+    expect(text).toContain("Diese Eingaben sind nicht angekommen, auch nach mehreren Versuchen.");
+    expect(text).toContain("Tippe auf „Erneut senden“ oder „Verwerfen“.");
+    expect(text).not.toContain("Server");
+  });
+
   it("tells a volunteer that a failing send needs nothing from them", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("fetch", answer(500, "internal"));

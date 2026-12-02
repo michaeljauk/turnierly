@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { problemsState } from "../public/js/publish-problems.js";
-import { revealInvalid } from "../public/js/settings-form.js";
+import { issueItems } from "../public/js/error-text.js";
+import { logoValidity, revealInvalid } from "../public/js/settings-form.js";
+import { timingChanged } from "../public/js/groups-plan.js";
 import { messagesFor, uiCatalogJson } from "../src/i18n";
 import { FakeDocument, FakeNode } from "./helpers/fake-dom";
 
@@ -240,6 +242,55 @@ describe("groups step against a room that keeps what it is sent", () => {
   });
 });
 
+describe("groups step with a stage that exists", () => {
+  const stage = {
+    id: "groups",
+    kind: "group",
+    order: 1,
+    matchMinutes: 12,
+    pauseMinutes: 2,
+    fields: 2,
+    legs: 1,
+  };
+
+  it("saves a timing edited in the form together with the groups", async () => {
+    const page = await openAdmin({ step: "groups", teams: 4, stages: [stage] });
+    const [minutes] = page.control("matchMinutes");
+    if (!minutes) throw new Error("no timing field");
+    minutes.value = "15";
+    await page.button("Gruppen speichern")?.fire("click");
+    expect(page.sent.map((c) => c.type)).toEqual(["setStages", "setGroups"]);
+    expect(page.sent[0]).toMatchObject({
+      stages: [{ id: "groups", matchMinutes: 15 }],
+    });
+    expect(page.room.stages).toMatchObject([{ matchMinutes: 15 }]);
+  });
+
+  it("saves only the groups when the timing is as stored", async () => {
+    const page = await openAdmin({ step: "groups", teams: 4, stages: [stage] });
+    await page.button("Gruppen speichern")?.fire("click");
+    expect(page.sent.map((c) => c.type)).toEqual(["setGroups"]);
+  });
+});
+
+describe("timingChanged", () => {
+  const stored = { matchMinutes: 12, pauseMinutes: 2, fields: 2, legs: 1 };
+
+  it.each([
+    ["nothing differs", stored, false],
+    ["the match length differs", { ...stored, matchMinutes: 10 }, true],
+    ["the pause differs", { ...stored, pauseMinutes: 0 }, true],
+    ["the field count differs", { ...stored, fields: 3 }, true],
+    ["the legs differ", { ...stored, legs: 2 }, true],
+  ])("answers for the case: %s", (_case, typed, expected) => {
+    expect(timingChanged(stored, typed)).toBe(expected);
+  });
+
+  it("reads a stage without legs as one leg", () => {
+    expect(timingChanged({ matchMinutes: 12, pauseMinutes: 2, fields: 2 }, stored)).toBe(false);
+  });
+});
+
 describe("final round step", () => {
   const groups = ["A", "B"].map((id) => ({
     id,
@@ -321,6 +372,21 @@ describe("settings step", () => {
     expect(advanced?.open).toBe(true);
   });
 
+  it("says in German that the logo address must start with https, and takes it back when it does", async () => {
+    const page = await openAdmin({ step: "settings", teams: 0 });
+    const [logo] = page.control("sponsorLogo");
+    if (!logo) throw new Error("no logo field");
+    expect(logo.validationMessage).toBe("");
+    logo.value = "http://example.org/logo.png";
+    await logo.fire("input");
+    expect(logo.validationMessage).toBe(
+      "Die Logo-Adresse muss mit https:// beginnen, zum Beispiel https://example.org/logo.png.",
+    );
+    logo.value = "https://example.org/logo.png";
+    await logo.fire("input");
+    expect(logo.validationMessage).toBe("");
+  });
+
   it("says the ranking hint in one short sentence", async () => {
     const page = await openAdmin({ step: "settings" });
     const hint = page.step.find(
@@ -361,6 +427,19 @@ describe("publish step", () => {
     expect(page.text()).not.toContain("Keine Probleme gefunden.");
   });
 
+  it("shows the known problems and says that there are more when one has no text", async () => {
+    const page = await openAdmin({
+      step: "publish",
+      teams: 4,
+      issues: [
+        { code: "duplicateMatchNumber", severity: "error" },
+        { code: "codeOfANewerServer", severity: "error" },
+      ],
+    });
+    expect(page.text()).toContain("Zwei Spiele haben dieselbe Nummer.");
+    expect(page.text()).toContain("Es gibt Probleme, die sich hier nicht beschreiben lassen.");
+  });
+
   it("offers the publish button when nothing is missing", async () => {
     const page = await openAdmin({ step: "publish", teams: 4 });
     expect(page.text()).not.toContain("fehlt noch");
@@ -381,6 +460,43 @@ describe("problemsState", () => {
     ["no issue has a text", { publishMissing: [], issues: [unknown] }, "unknown"],
   ])("answers for the case: %s", (_case, snapshot, expected) => {
     expect(problemsState(snapshot, ui)).toBe(expected);
+  });
+});
+
+describe("issueItems", () => {
+  const ui = messagesFor("de").ui;
+  const known = { code: "duplicateMatchNumber", severity: "error" };
+  const unknown = { code: "codeOfANewerServer", severity: "warning" };
+
+  it("lists a known issue by its text", () => {
+    expect(issueItems([known], ui)).toEqual([
+      { severity: "error", line: ui.issueTexts.duplicateMatchNumber },
+    ]);
+  });
+
+  it("adds the generic sentence once, last, for issues without a text", () => {
+    const items = issueItems([unknown, known, unknown], ui);
+    expect(items.map((i) => i.line)).toEqual([
+      ui.issueTexts.duplicateMatchNumber,
+      ui.issues.unknown,
+    ]);
+    expect(items[1]?.severity).toBe("warning");
+  });
+
+  it("lists nothing for no issues", () => {
+    expect(issueItems([], ui)).toEqual([]);
+  });
+});
+
+describe("logoValidity", () => {
+  it.each([
+    ["an empty field", "", ""],
+    ["an https address", "https://example.org/logo.png", ""],
+    ["an http address", "http://example.org/logo.png", "wrong"],
+    ["no scheme", "example.org/logo.png", "wrong"],
+    ["only the scheme", "https://", "wrong"],
+  ])("answers for %s", (_case, value, expected) => {
+    expect(logoValidity(value, "wrong")).toBe(expected);
   });
 });
 

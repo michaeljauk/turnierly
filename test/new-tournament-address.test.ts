@@ -97,7 +97,7 @@ function createForm() {
     { class: "slug-input", hidden: "" },
     make("input", { name: "slug" }),
   );
-  return make(
+  const form = make(
     "form",
     { "data-form": "create" },
     make("input", { name: "name" }),
@@ -124,6 +124,8 @@ function createForm() {
     make("input", { name: "venue" }),
     make("p", { class: "form-status" }),
   );
+  form.dataset.timeZone = "Europe/Vienna";
+  return form;
 }
 
 describe("create form glue", () => {
@@ -245,6 +247,35 @@ describe("create form glue", () => {
       expect(page.hint(other)).toBe("");
     },
   );
+
+  it("marks the wrong field and no other, and takes the mark away when the organiser types", async () => {
+    const page = await openList();
+    await page.type("name", "Hallencup");
+    await page.type("time", "");
+    await page.form.fire("submit");
+    expect(page.control("time").attrs["aria-invalid"]).toBe("true");
+    expect(page.control("date").attrs["aria-invalid"]).toBe("false");
+    await page.type("time", "10:00");
+    expect(page.control("time").attrs["aria-invalid"]).toBe("false");
+  });
+
+  it("marks the address field when the address is wrong", async () => {
+    const page = await openList();
+    await page.type("name", "Hallencup");
+    await page.type("slug", "Mein Cup!");
+    expect(page.control("slug").attrs["aria-invalid"]).toBe("true");
+    expect(page.control("name").attrs["aria-invalid"]).toBe("false");
+  });
+
+  it("creates the tournament in the time zone that the form names", async () => {
+    const page = await openList();
+    page.form.dataset.timeZone = "Europe/Berlin";
+    await page.type("name", "Hallencup");
+    await page.form.fire("submit");
+    expect(bodies[0]).toMatchObject({
+      settings: { timezone: "Europe/Berlin" },
+    });
+  });
 
   it("takes the hint away when the organiser types in the field", async () => {
     const page = await openList();

@@ -25,7 +25,7 @@ import {
 import { activityLine } from "./activity.js";
 import { createReload, takeNewerSnapshot } from "./adopt-answer.js";
 import { createSender } from "./command-sender.js";
-import { issueLines } from "./error-text.js";
+import { issueItems } from "./error-text.js";
 import { problemsState } from "./publish-problems.js";
 import { connectLive } from "./live.js";
 import { addTeams, nameTaken, teamLabel } from "./team-list.js";
@@ -33,9 +33,9 @@ import { createRenamer } from "./team-rename.js";
 import { bindTeamRow, showStoredTeam } from "./team-row.js";
 import { toast } from "./toast.js";
 import { hasSeveralFields } from "./field-chip.js";
-import { defaultGroupCount, snakeAssignment } from "./groups-plan.js";
+import { defaultGroupCount, snakeAssignment, timingChanged } from "./groups-plan.js";
 import { finalsFields, finalsPreview } from "./finals-form.js";
-import { revealInvalid, zoneOptions } from "./settings-form.js";
+import { logoValidity, revealInvalid, zoneOptions } from "./settings-form.js";
 import { fieldChip, qrCode } from "./views.js";
 
 const page = readData("turnierwand-page");
@@ -151,14 +151,12 @@ function field(label, control, hint) {
 }
 
 function issueList(issues) {
-  const items = issues.flatMap((i) =>
-    issueLines([i], t, subjectLabel).map((line) =>
-      h(
-        "li",
-        { class: i.severity },
-        h("strong", { text: i.severity === "error" ? t.issues.error : t.issues.warning }),
-        ` ${line}`,
-      ),
+  const items = issueItems(issues, t, subjectLabel).map(({ severity, line }) =>
+    h(
+      "li",
+      { class: severity },
+      h("strong", { text: severity === "error" ? t.issues.error : t.issues.warning }),
+      ` ${line}`,
     ),
   );
   return items.length === 0 ? null : h("ul", { class: "issues" }, items);
@@ -330,6 +328,16 @@ function renderSettings() {
     ),
   );
   zoneSelect.value = settings.timezone;
+  const logoInput = input({
+    name: "sponsorLogo",
+    type: "url",
+    maxlength: 500,
+    value: tour.sponsor?.logoUrl ?? "",
+  });
+  const checkLogo = () =>
+    logoInput.setCustomValidity(logoValidity(logoInput.value, t.settings.sponsorLogoInvalid));
+  logoInput.addEventListener("input", checkLogo);
+  checkLogo();
 
   fill(
     form,
@@ -410,16 +418,7 @@ function renderSettings() {
           t.settings.sponsorName,
           input({ name: "sponsorName", maxlength: 80, value: tour.sponsor?.name ?? "" }),
         ),
-        field(
-          t.settings.sponsorLogo,
-          input({
-            name: "sponsorLogo",
-            type: "url",
-            pattern: "https://.*",
-            maxlength: 500,
-            value: tour.sponsor?.logoUrl ?? "",
-          }),
-        ),
+        field(t.settings.sponsorLogo, logoInput),
       ),
       h(
         "label",
@@ -913,9 +912,10 @@ function renderGroups() {
   const save = async () => {
     const hasPlan = stage && snap.state.matches.some((m) => m.stageId === stage.id);
     if (hasPlan && !confirm(t.groups.replacesPlan)) return;
-    // The stage does not exist before the first save of the groups: it comes with the form's timing.
-    const owner = stage ?? groupStageOf(stageValues(stageNode, true));
-    if (!stage && !(await saveStage(owner))) return;
+    // The groups save also stores the timing of the form: a new stage, or an edited timing.
+    const typed = groupStageOf(stageValues(stageNode, true));
+    const owner = !stage || timingChanged(stage, typed) ? typed : stage;
+    if (owner !== stage && !(await saveStage(owner))) return;
     const next = Array.from({ length: draft.count }, (_, i) => ({
       id: groups[i]?.id ?? LETTERS[i],
       stageId: owner.id,

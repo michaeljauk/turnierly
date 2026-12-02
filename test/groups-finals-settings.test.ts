@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { finalsFields, finalsPreview } from "../public/js/finals-form.js";
-import { defaultGroupCount, groupSizes, snakeAssignment } from "../public/js/groups-plan.js";
+import { defaultGroupCount, snakeAssignment } from "../public/js/groups-plan.js";
 import { knockoutRound } from "../public/js/round-name.js";
 import { zoneOptions } from "../public/js/settings-form.js";
 import { format, messagesFor } from "../src/i18n";
@@ -14,12 +14,6 @@ describe("groups: the suggested count and the spread of the teams", () => {
     expect([0, 1, 4, 5, 6, 10, 12, 16, 100].map(defaultGroupCount)).toEqual([
       1, 1, 1, 1, 2, 2, 3, 4, 16,
     ]);
-  });
-
-  it("gives the first groups the extra team", () => {
-    expect(groupSizes(10, 2)).toEqual([5, 5]);
-    expect(groupSizes(11, 3)).toEqual([4, 4, 3]);
-    expect(groupSizes(2, 4)).toEqual([1, 1, 0, 0]);
   });
 
   it("deals the teams in snake order", () => {

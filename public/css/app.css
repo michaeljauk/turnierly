@@ -431,6 +431,12 @@ button.big {
   font-size: 0.92rem;
 }
 
+@media (width <= 600px) {
+  .button.small {
+    min-height: 44px;
+  }
+}
+
 button:disabled,
 .button:disabled {
   cursor: not-allowed;
@@ -1090,6 +1096,14 @@ tr.sortable {
   margin: 4px 0 0;
   color: var(--danger-ink);
   font-size: 0.92rem;
+}
+
+label > .field-error {
+  display: block;
+}
+
+input[aria-invalid="true"] {
+  border-color: var(--danger);
 }
 
 .add-teams {

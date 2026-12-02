@@ -13,6 +13,23 @@ export function revealInvalid(control) {
 }
 
 /**
+ * The message the browser shows for a logo address that is not an https address: the page's own
+ * sentence instead of the browser's, which comes in the browser's language. An empty string
+ * means valid, as `setCustomValidity` takes it. An empty field is valid: the logo is optional.
+ * @param {string} value What the field holds.
+ * @param {string} message The sentence for a wrong address.
+ * @returns {string}
+ */
+export function logoValidity(value, message) {
+  if (value === "") return "";
+  try {
+    return value.startsWith("https://") && new URL(value) ? "" : message;
+  } catch {
+    return message;
+  }
+}
+
+/**
  * The choices of the time zone select: the zones of the page text, and the tournament's own zone
  * first when it is not among them (a tournament made before the select existed keeps its zone).
  * @param {string} current The zone the tournament has.

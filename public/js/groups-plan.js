@@ -13,17 +13,15 @@ export const defaultGroupCount = (teamCount) =>
   Math.min(MAX_GROUPS, Math.max(1, Math.ceil(teamCount / TEAMS_PER_GROUP)));
 
 /**
- * Teams per group when the teams spread evenly: the first groups get the extra team.
- * @param {number} teamCount
- * @param {number} groupCount
- * @returns {number[]}
+ * Whether the timing typed in the stage form differs from the stored stage.
+ * @param {{ matchMinutes: number, pauseMinutes: number, fields: number, legs?: number }} stored
+ * @param {{ matchMinutes: number, pauseMinutes: number, fields: number, legs?: number }} typed
  */
-export function groupSizes(teamCount, groupCount) {
-  return Array.from(
-    { length: groupCount },
-    (_, i) => Math.floor(teamCount / groupCount) + (i < teamCount % groupCount ? 1 : 0),
-  );
-}
+export const timingChanged = (stored, typed) =>
+  stored.matchMinutes !== typed.matchMinutes ||
+  stored.pauseMinutes !== typed.pauseMinutes ||
+  stored.fields !== typed.fields ||
+  (stored.legs ?? 1) !== (typed.legs ?? 1);
 
 /**
  * Snake order: the 1st team goes to group A, the 2nd to B, and so on, then back. The first teams

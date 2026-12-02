@@ -26,8 +26,11 @@ function wireSlug(form) {
   let state = EMPTY_SLUG_STATE;
   const showPreview = () =>
     fill(slot("slug-preview", form), fmt(t.admin.slugPreview, { path: `/t/${state.slug || "…"}` }));
-  const showProblem = (problem) =>
+  const showProblem = (problem) => {
     fill(slot("slug-problem", form), problem ? t.admin.slugProblems[problem] : "");
+    slugInput.setAttribute("aria-invalid", problem && problem !== "empty" ? "true" : "false");
+    nameInput.setAttribute("aria-invalid", problem === "empty" ? "true" : "false");
+  };
   const reveal = () => {
     slugField.hidden = false;
     change.hidden = true;
@@ -71,15 +74,17 @@ function wireStart(form) {
     input: form.querySelector(`input[name="${name}"]`),
     hint: slot(`${name}-problem`, form),
   }));
-  for (const { input, hint } of fields) input.addEventListener("input", () => fill(hint, ""));
+  const show = ({ name, input, hint }, problem) => {
+    fill(hint, name === problem ? t.admin.startProblems[name] : "");
+    input.setAttribute("aria-invalid", name === problem ? "true" : "false");
+  };
+  for (const entry of fields) entry.input.addEventListener("input", () => show(entry, null));
   return {
     /** The start as `{ date, time }`, or null after the problem was shown. */
     checked() {
       const start = { date: fields[0].input.value, time: fields[1].input.value };
       const problem = startProblem(start);
-      for (const { name, hint } of fields) {
-        fill(hint, name === problem ? t.admin.startProblems[name] : "");
-      }
+      for (const entry of fields) show(entry, problem);
       fields.find((f) => f.name === problem)?.input.focus();
       return problem ? null : start;
     },
@@ -105,7 +110,7 @@ create?.addEventListener("submit", async (event) => {
     settings: {
       points: { win: 3, draw: 1, loss: 0 },
       tiebreakOrder: DEFAULT_TIEBREAK,
-      timezone: "Europe/Vienna",
+      timezone: create.dataset.timeZone,
       startAt: `${when.date}T${when.time}`,
     },
   });

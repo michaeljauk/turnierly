@@ -84,6 +84,11 @@ export class FakeNode {
   setAttribute(name: string, value: string): void {
     this.attrs[name] = value;
   }
+  /** The message of a control that is wrong, as `setCustomValidity` sets it; "" means valid. */
+  validationMessage = "";
+  setCustomValidity(message: string): void {
+    this.validationMessage = message;
+  }
   removeAttribute(name: string): void {
     delete this.attrs[name];
   }
