@@ -688,6 +688,7 @@ export const de: Messages = {
       undoneUnnamed: "Letzter Eintrag zurückgenommen.",
       undoLast: "Letzten Eintrag zurücknehmen: {entry}",
       undoLastUnnamed: "Letzten Eintrag zurücknehmen",
+      undoLastWaits: "Erst wenn der Abpfiff gespeichert ist.",
       notNewest:
         "Nach diesem Eintrag kam noch einer. Nichts wurde zurückgenommen; prüfe den Spielstand.",
       penaltiesHint: "Unentschieden: Zähle das Neunmeterschießen mit +1, dann tippe auf Abpfiff.",

@@ -544,13 +544,19 @@ function lastEntryLink(match) {
   const entry = linkEnded ? null : actions.lastEntry(match.id);
   if (!entry) return null;
   const name = entryName(entry.command);
-  return h("button", {
-    type: "button",
-    class: "undo-last",
-    text: name ? fmt(t.helper.undoLast, { entry: name }) : t.helper.undoLastUnnamed,
-    disabled: !actions.canTakeBack(match.id, entry),
-    onClick: () => actions.undoEntry(match.id, entry),
-  });
+  const allowed = actions.canTakeBack(match.id, entry);
+  return h(
+    "div",
+    { class: "undo-row" },
+    h("button", {
+      type: "button",
+      class: "undo-last",
+      text: name ? fmt(t.helper.undoLast, { entry: name }) : t.helper.undoLastUnnamed,
+      disabled: !allowed,
+      onClick: () => actions.undoEntry(match.id, entry),
+    }),
+    allowed ? null : h("p", { class: "muted undo-wait", text: t.helper.undoLastWaits }),
+  );
 }
 
 /** -1 and +1 for one side: goals, or the shoot-out counts in `counter`. */

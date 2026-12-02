@@ -220,6 +220,34 @@ describe("a goal on the helper page", () => {
   });
 });
 
+describe("the link under the score while an Abpfiff is in flight", () => {
+  it("says why the greyed link of the earlier entry waits", async () => {
+    const { token, running } = await cupWithLiveFields("link-waits");
+    const id = running[0]?.id as string;
+    const send = worker();
+    const fetch = vi.fn<Fetch>((path, init) =>
+      init?.body?.includes("finishMatch")
+        ? Promise.reject(new TypeError("no network"))
+        : send(path, init),
+    );
+    const helper = await openHelperPage(token, { search: "?field=1", fetch });
+    await helper.tap(id, "+1", "Tor Heim +1");
+    await vi.waitFor(() => expect(helper.storage.get(QUEUE_KEY(token))).toBeUndefined());
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await helper.tap(id, "Abpfiff");
+    await vi.advanceTimersByTimeAsync(0);
+    const hint = () => helper.card(id)?.querySelector(".undo-wait");
+    expect(hint()).toBeFalsy();
+    // The Abpfiff was sent once and stays queued: taking it back queues an undo behind it.
+    await helper.card(id)?.querySelector(".undo-last")?.fire("click");
+    await vi.advanceTimersByTimeAsync(0);
+    const link = helper.card(id)?.querySelector(".undo-last");
+    expect(link?.text()).toMatch(/^Letzten Eintrag zurücknehmen: Tor für /);
+    expect(link?.disabled).toBe(true);
+    expect(hint()?.text()).toBe("Erst wenn der Abpfiff gespeichert ist.");
+  });
+});
+
 describe("an own goal the room stored while its answer is outstanding", () => {
   it("counts once", async () => {
     const { token, running } = await cupWithLiveFields("stored-once");
