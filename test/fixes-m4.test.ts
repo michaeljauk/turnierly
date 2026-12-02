@@ -2,7 +2,7 @@
  * Fixes after the milestone 4 review: login redirect, the helper queue rules, duplicates with
  * their version, per-match corrections and an atomic change of the final round.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   countsAsServerError,
   earlierEntries,
@@ -162,10 +162,15 @@ describe("helper queue rules", () => {
   });
 
   it("waits longer after each failed try, up to a minute", () => {
-    expect(retryDelay(0, 0)).toBe(2000);
-    expect(retryDelay(1, 0)).toBe(4000);
-    expect(retryDelay(3, 0.5)).toBe(16_500);
-    expect(retryDelay(20, 0.999)).toBe(60_999);
+    const random = vi.spyOn(Math, "random");
+    random.mockReturnValue(0);
+    expect(retryDelay(0)).toBe(2000);
+    expect(retryDelay(1)).toBe(4000);
+    random.mockReturnValue(0.5);
+    expect(retryDelay(3)).toBe(16_500);
+    random.mockReturnValue(0.999);
+    expect(retryDelay(20)).toBe(60_999);
+    random.mockRestore();
   });
 });
 

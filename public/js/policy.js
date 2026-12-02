@@ -71,11 +71,10 @@ const RETRY_JITTER_MS = 1000;
  * Wait before the next try: 2 s, doubled per failed try, at most 60 s, plus up to 1 s jitter so
  * that many phones do not retry at the same moment.
  * @param {number} attempt failed tries in a row, from 0
- * @param {number} [random] a value in [0, 1), for tests
  */
-export function retryDelay(attempt, random = Math.random()) {
+export function retryDelay(attempt) {
   const backoff = Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** Math.max(0, attempt));
-  return backoff + Math.floor(random * RETRY_JITTER_MS);
+  return backoff + Math.floor(Math.random() * RETRY_JITTER_MS);
 }
 
 /**
