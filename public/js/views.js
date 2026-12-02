@@ -163,10 +163,14 @@ export function groupTable(snapshot, group, options = {}) {
   );
 }
 
-/** Tables of all groups, or of one. Groups without rows (a later stage not reached) are left out. */
+/**
+ * Tables of all groups, of one (`options.group`) or of the listed ones (`options.groups`, ids).
+ * Groups without rows (a later stage not reached) are left out.
+ */
 export function groupTables(snapshot, options = {}) {
   const groups = snapshot.groups
     .filter((g) => !options.group || g.id === options.group)
+    .filter((g) => !options.groups || options.groups.includes(g.id))
     .filter((g) => (g.liveTable?.rows ?? g.table.rows).length > 0);
   if (groups.length === 0) {
     return h("p", { class: "muted empty", text: emptyText(snapshot, "noResults", t.plan) });

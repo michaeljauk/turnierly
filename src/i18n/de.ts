@@ -574,6 +574,7 @@ export const de: Messages = {
       table: "Tabelle",
       tables: "Tabellen",
       finalRanking: "Endstand",
+      nowAndNext: "Jetzt und gleich",
       liveNow: "Läuft gerade",
       next: "Gleich dran",
       results: "Abgepfiffen",

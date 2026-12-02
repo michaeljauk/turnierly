@@ -16,6 +16,7 @@ import {
   renderPage,
 } from "../pages/layout";
 import { Lockup } from "../pages/brand";
+import { planUrl } from "../pages/plan-url";
 import { type PublicRow, TournamentHeader } from "../pages/tournament-header";
 import { TvPage } from "../pages/tv";
 import { HomeBoard } from "../pages/home-board";
@@ -1049,6 +1050,11 @@ pages.get("/t/:slug/tv", async (c) => {
       snapshotBody={snapshot.body}
       full={c.req.query("ansicht") === "voll"}
       hidden={snapshot.hideRanking === true}
+      planUrl={planUrl({
+        origin: new URL(c.req.url).origin,
+        slug: c.req.param("slug"),
+        locale: ctx.locale,
+      })}
     />,
     { cache: "no-cache" },
   );

@@ -9,8 +9,10 @@ export function TvPage(props: {
   /** The public snapshot as JSON text. */
   snapshotBody: string;
   full: boolean;
-  /** The organiser hides the ranking: no tables, the schedule takes their place. */
+  /** The organiser hides the ranking: no tables, the plan takes their place. */
   hidden: boolean;
+  /** Absolute address of the public plan, for the QR code. */
+  planUrl: string;
 }) {
   const { ctx, row, full, hidden } = props;
   const t = ctx.t.plan;
@@ -33,22 +35,52 @@ export function TvPage(props: {
             </section>
           </div>
         ) : (
-          <div class="tv-body">
-            <section class="tv-panel tv-tables" aria-labelledby="tv-tables">
-              <h2 id="tv-tables">{hidden ? t.schedule : t.tables}</h2>
-              {hidden ? <div data-slot="schedule" /> : <div data-slot="tables" />}
-            </section>
-            <section class="tv-panel tv-side">
-              <h2>{t.liveNow}</h2>
-              <div data-slot="live" />
-              <h2>{t.next}</h2>
-              <div data-slot="next" />
-              <h2>{t.results}</h2>
-              <div data-slot="recent" />
-            </section>
-          </div>
+          <>
+            <div class="tv-body" data-slot="hall" data-rotation="off">
+              <section class="tv-panel tv-now" data-slot="panel-now" aria-labelledby="tv-now">
+                <h2 id="tv-now">{t.nowAndNext}</h2>
+                <div data-slot="lanes" />
+              </section>
+              {hidden ? null : (
+                <section
+                  class="tv-panel tv-tables"
+                  data-slot="panel-tables"
+                  aria-labelledby="tv-tables"
+                >
+                  <h2 id="tv-tables">{t.tables}</h2>
+                  <div data-slot="tables" />
+                </section>
+              )}
+              <section
+                class="tv-panel tv-plan"
+                data-slot="panel-plan"
+                aria-labelledby="tv-plan"
+                hidden
+              >
+                <h2 id="tv-plan">{t.schedule}</h2>
+                <div data-slot="schedule" />
+              </section>
+            </div>
+            <footer class="tv-foot">
+              <div class="tv-qr" data-slot="qr" data-url={props.planUrl} />
+              <div class="tv-foot-text">
+                <p class="tv-foot-title">{t.qrTitle}</p>
+                <p class="tv-foot-name" data-slot="foot-name">
+                  {row.name}
+                </p>
+                <p class="tv-foot-url">{displayUrl(props.planUrl)}</p>
+              </div>
+              <ol class="tv-progress" data-slot="progress" aria-hidden="true" />
+            </footer>
+          </>
         )}
       </main>
     </Document>
   );
+}
+
+/** The address without the scheme, as people read it from a screen. */
+function displayUrl(url: string): string {
+  const { host, pathname, search } = new URL(url);
+  return `${host}${pathname}${search}`;
 }

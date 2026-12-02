@@ -564,6 +564,7 @@ export const en = {
       table: "Table",
       tables: "Tables",
       finalRanking: "Final ranking",
+      nowAndNext: "Now and next",
       liveNow: "On the pitch",
       next: "Up next",
       results: "Full time",
