@@ -3,7 +3,7 @@
 // matches and the next ones, each opening its own result entry. Pure, so that a test can run it
 // without a page.
 
-import { fieldFree } from "../helper-view.js";
+import { fieldFree } from "../field-free.js";
 import { nextStep, overviewCounts } from "./overview-model.js";
 
 /**

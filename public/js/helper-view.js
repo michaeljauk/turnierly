@@ -2,6 +2,8 @@
 // (`?field=N`) shows that field only: the current match big, the next one below it, the rest
 // folded. Without a field the page shows every field, grouped by field.
 
+import { fieldFree } from "./field-free.js";
+
 /** At most this many upcoming matches show in the view of all fields, as before. */
 const ALL_UPCOMING = 4;
 /** At most this many finished matches show, newest first. */
@@ -94,18 +96,6 @@ const card = (match, kind, { canStart = false, lead = false } = {}) => ({
 function recentMatches(snapshot) {
   const byId = new Map(snapshot.matches.map((m) => [m.id, m]));
   return snapshot.recent.flatMap((id) => byId.get(id) ?? []);
-}
-
-/**
- * True when no match runs on the field. Only then does a match of the field offer Anpfiff: one
- * field plays one match at a time. Both views use it.
- *
- * @param {ViewMatch[]} matches
- * @param {number} field
- * @returns {boolean}
- */
-export function fieldFree(matches, field) {
-  return !matches.some((m) => m.field === field && m.status === "live");
 }
 
 /**
