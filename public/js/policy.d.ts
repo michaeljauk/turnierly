@@ -4,7 +4,7 @@ export function queueOutcome(
   status: number,
   code: string | undefined,
 ): "sent" | "retry" | "linkGone" | "refused";
-export function retryDelay(attempt: number, random?: number): number;
+export function retryDelay(attempt: number): number;
 export const MAX_SERVER_TRIES: number;
 export function countsAsServerError(status: number, code: string | undefined): boolean;
 export function nextSendable(queue: { command: { matchId?: string }; stuck?: boolean }[]): number;
