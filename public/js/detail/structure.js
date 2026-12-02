@@ -33,16 +33,20 @@ export function resolveStep(requested) {
 
 /**
  * The address of a step: the same page with `step` set, other parameters (language, colour
- * preview) kept. The overview has no `step`.
+ * preview) kept. The overview has no `step`. `match` opens the step on one match; without it
+ * the address names no match.
  *
  * @param {{ pathname: string, search: string }} location
  * @param {string} step
+ * @param {string} [match]
  * @returns {string}
  */
-export function stepHref({ pathname, search }, step) {
+export function stepHref({ pathname, search }, step, match) {
   const params = new URLSearchParams(search);
   if (step === HOME) params.delete("step");
   else params.set("step", step);
+  if (match) params.set("match", match);
+  else params.delete("match");
   const query = params.toString();
   return query ? `${pathname}?${query}` : pathname;
 }

@@ -1,13 +1,16 @@
-// The tournament overview, the page the organiser opens first: the state, one next step as the
-// main action, and every step as a line with its state. A step opens as a page of its own with
-// a way back to the overview; there is no tab row.
+// The tournament overview, the page the organiser opens first: "Als Nächstes" with the next
+// step (on the tournament day: the running and next matches, each one tap from its result
+// entry), and every step as a line with its state. A step opens as a page of its own with a way
+// back to the overview; there is no tab row.
 
-import { dateText, fmt, h, t } from "../core.js";
-import { overviewCounts, nextStep, setupChecklist } from "./overview-model.js";
+import { dateText, fmt, h, matchContext, participantName, scoreText, t, timeOf } from "../core.js";
+import { hasSeveralFields } from "../field-chip.js";
+import { nextActions } from "./next-actions.js";
+import { overviewCounts, setupChecklist } from "./overview-model.js";
 import { stepLabel, stepLink } from "./parts.js";
 import { DAY_STEPS, HOME } from "./structure.js";
 
-/** @typedef {{ goTo: (step: string) => void }} Navigation */
+/** @typedef {{ goTo: (step: string, match?: string) => void }} Navigation */
 
 /** The short state of a step, next to its name. */
 function stateText(step, counts, snap) {
@@ -60,6 +63,90 @@ function overviewLine(nav, { step, counts, snap, done }) {
   );
 }
 
+/** One match of the tournament day as a link to its result entry: when, who, score. */
+function matchLink(nav, snap, match, live) {
+  const field = hasSeveralFields(snap.matches) ? fmt(t.common.field, { n: match.field }) : null;
+  return stepLink(nav, {
+    step: "results",
+    match: match.id,
+    className: `next-match${live ? " live" : ""}`,
+    content: [
+      h(
+        "span",
+        { class: "next-when" },
+        live
+          ? h("span", { class: "live-badge", text: t.plan.statusLive })
+          : h("span", { class: "next-time", text: timeOf(match.scheduledAt) }),
+        field ? h("span", { text: field }) : null,
+      ),
+      h(
+        "span",
+        { class: "next-teams" },
+        h("span", { text: participantName(snap, match.home) }),
+        h("strong", { class: "next-score", text: live ? scoreText(match) : t.detail.versus }),
+        h("span", { text: participantName(snap, match.away) }),
+      ),
+      h("span", {
+        class: "next-meta",
+        text: `${fmt(t.common.matchNumber, { n: match.number })} · ${matchContext(snap, match)}`,
+      }),
+      h("span", { class: "next-go", text: t.detail.enterResult }),
+    ],
+  });
+}
+
+/** "Als Nächstes": the parts of the section for the actions of `nextActions`. */
+function nextParts(snap, nav) {
+  const actions = nextActions(snap);
+  const [first] = actions;
+  if (first.kind === "step") {
+    return [
+      h("p", { text: t.detail.nextText[first.step] }),
+      stepLink(nav, {
+        step: first.step,
+        label: t.detail.nextAction[first.step],
+        className: "button",
+      }),
+    ];
+  }
+  if (first.kind === "done") {
+    return [
+      h("p", { text: t.detail.allPlayed }),
+      stepLink(nav, { step: "results", label: t.detail.seeResults, className: "button" }),
+    ];
+  }
+  return [
+    h("p", { text: t.detail.nextText.results }),
+    h(
+      "ul",
+      { class: "next-list" },
+      actions.map((action) =>
+        h(
+          "li",
+          {},
+          action.kind === "match"
+            ? matchLink(nav, snap, action.match, action.live)
+            : stepLink(nav, {
+                step: action.step,
+                className: "next-decision",
+                content: [
+                  h("span", {
+                    class: "next-problem",
+                    text: fmt(
+                      action.decider === "lots" ? t.detail.decisionLots : t.detail.decisionShootout,
+                      { group: action.group.name },
+                    ),
+                  }),
+                  h("span", { class: "next-go", text: t.detail.decide }),
+                ],
+              }),
+        ),
+      ),
+    ),
+    stepLink(nav, { step: "results", label: t.detail.nextAction.results, className: "next-all" }),
+  ];
+}
+
 /**
  * The overview of a snapshot.
  *
@@ -68,7 +155,6 @@ function overviewLine(nav, { step, counts, snap, done }) {
  */
 export function renderOverview(snap, nav) {
   const counts = overviewCounts(snap);
-  const next = nextStep(counts);
   return h(
     "div",
     { class: "overview" },
@@ -76,8 +162,7 @@ export function renderOverview(snap, nav) {
       "section",
       { class: "overview-next", "aria-labelledby": "overview-next" },
       h("h2", { id: "overview-next", text: t.detail.nextTitle }),
-      h("p", { text: t.detail.nextText[next] }),
-      stepLink(nav, { step: next, label: t.detail.nextAction[next], className: "button" }),
+      nextParts(snap, nav),
     ),
     h(
       "section",

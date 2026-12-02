@@ -76,6 +76,8 @@ const LETTERS = "ABCDEFGHIJKLMNOP";
 /** How the overview and its links open a step inside the page. */
 const nav = { goTo };
 let step = stepFromUrl();
+/** The match the results step opens on (`?match=`), from a tap in "Als Nächstes". */
+let focusMatch = matchFromUrl();
 /** Unsaved edits of the current step. Reset when the step changes or a save succeeds. */
 let draft = {};
 /** The token of a helper link just created. Shown once. */
@@ -84,6 +86,10 @@ let audit = { entries: [], done: false };
 
 function stepFromUrl() {
   return resolveStep(new URLSearchParams(location.search).get("step"));
+}
+
+function matchFromUrl() {
+  return new URLSearchParams(location.search).get("match");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1406,7 +1412,10 @@ const offersPenalties = (m) =>
 
 function renderResults() {
   const rows = snap.matches.map((m) => {
-    const row = h("tr", { class: m.status });
+    const row = h("tr", {
+      class: m.id === focusMatch ? `${m.status} focus` : m.status,
+      "data-match": m.id,
+    });
     const ready = m.home.kind === "team" && m.away.kind === "team";
     const read = (key) => ({
       home: Number(row.querySelector(`[name="${key}-home"]`).value),
@@ -1880,14 +1889,28 @@ function render() {
   fill(slot("detail-nav"), overviewBack(step, nav));
 }
 
-/** Opens a step inside the page, without a reload, and keeps the address in step. */
-function goTo(next) {
+/**
+ * Opens a step inside the page, without a reload, and keeps the address in step. With `match`,
+ * the results step opens on that match: its row is in view and its first control has the focus.
+ */
+function goTo(next, match) {
   step = next;
+  focusMatch = match ?? null;
   draft = {};
   notice("");
-  history.pushState(null, "", stepHref(location, next));
+  history.pushState(null, "", stepHref(location, next, match));
   render();
-  slot("step").focus?.();
+  if (!focusOnMatch()) slot("step").focus?.();
+}
+
+/** Puts the focus on the first control of the focused match row. False when there is none. */
+function focusOnMatch() {
+  const row = focusMatch && slot("step").querySelector(`tr[data-match="${focusMatch}"]`);
+  if (!row) return false;
+  row.scrollIntoView?.({ block: "center" });
+  const control = row.querySelector("input") ?? row.querySelector("button");
+  control?.focus();
+  return Boolean(control);
 }
 
 for (const link of document.querySelectorAll("[data-step]")) {
@@ -1913,6 +1936,7 @@ for (const type of ["pointerenter", "pointerdown", "focus"]) {
 }
 const onPopState = () => {
   step = stepFromUrl();
+  focusMatch = matchFromUrl();
   draft = {};
   render();
 };
@@ -1931,6 +1955,7 @@ function showLiveChange() {
 wireLogout();
 slot("step").setAttribute("tabindex", "-1");
 render();
+focusOnMatch();
 connectShared({
   wsPath: `${base}/ws`,
   pollPath: `${base}/state`,

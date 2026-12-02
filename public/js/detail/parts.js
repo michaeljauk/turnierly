@@ -113,25 +113,32 @@ export function arrangeSettings(parts) {
 }
 
 /**
- * A link to a step that opens it inside the page. A modified click (new tab) keeps the browser's
- * own behaviour.
+ * A link to a step that opens it inside the page; with `match`, the step opens on that match. A
+ * modified click (new tab) keeps the browser's own behaviour. The link shows `label`, or
+ * `content` for a richer link.
  *
- * @param {{ goTo: (step: string) => void }} ctx
- * @param {{ step: string, label: string, current?: boolean, className?: string }} link
+ * @param {{ goTo: (step: string, match?: string) => void }} ctx
+ * @param {{
+ *   step: string, match?: string, label?: string, content?: unknown[], className?: string,
+ * }} link
  */
-export function stepLink(ctx, { step, label, current = false, className }) {
-  return h("a", {
-    href: stepHref(location, step),
-    class: className,
-    "data-step": step,
-    "aria-current": current ? "step" : undefined,
-    text: label,
-    onClick: (event) => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-      event.preventDefault();
-      ctx.goTo(step);
+export function stepLink(ctx, { step, match, label, content = [], className }) {
+  return h(
+    "a",
+    {
+      href: stepHref(location, step, match),
+      class: className,
+      "data-step": step,
+      "data-match": match,
+      text: label,
+      onClick: (event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+        event.preventDefault();
+        ctx.goTo(step, match);
+      },
     },
-  });
+    content,
+  );
 }
 
 /** The label of a step, as the overview and the step heading name it. */

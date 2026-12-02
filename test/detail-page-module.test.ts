@@ -53,6 +53,45 @@ function snapshotOf(teams: number) {
   };
 }
 
+/**
+ * A public tournament on its day: four teams in one group on two fields, match 1 played,
+ * match 2 running at 1:0, matches 3 and 4 next.
+ */
+function daySnapshot() {
+  const base = snapshotOf(4);
+  const team = (n: number) => ({ kind: "team", teamId: `t${n}` });
+  const match = (number: number, status: string, home: number, away: number) => ({
+    id: `m${number}`,
+    number,
+    stageId: "groups",
+    groupId: "ga",
+    round: 1,
+    field: 2 - (number % 2),
+    scheduledAt: `2027-01-09T${number <= 2 ? "09:00" : "09:15"}`,
+    status,
+    home: team(home),
+    away: team(away),
+    score: status === "scheduled" ? null : { home: status === "final" ? 2 : 1, away: 0 },
+    penalties: null,
+    needsPenalties: false,
+    decides: null,
+  });
+  const matches = [
+    match(1, "final", 1, 2),
+    match(2, "live", 3, 4),
+    match(3, "scheduled", 1, 3),
+    match(4, "scheduled", 2, 4),
+  ];
+  const group = { id: "ga", name: "Gruppe A", table: { rows: [] }, shootout: null };
+  return {
+    ...base,
+    visibility: "public",
+    groups: [group],
+    matches,
+    state: { ...base.state, groups: [group], matches },
+  };
+}
+
 class FakeFormData {
   private readonly values = new Map<string, string>();
   constructor(form: FakeNode) {
@@ -70,11 +109,11 @@ class FakeFormData {
 
 type Sent = Record<string, unknown> & { type: string };
 
-async function openAdmin(options: { step?: string; teams?: number }) {
+async function openAdmin(options: { step?: string; teams?: number; day?: boolean }) {
   vi.resetModules();
   let version = 10;
   const sent: Sent[] = [];
-  const snapshot = snapshotOf(options.teams ?? 0);
+  const snapshot = options.day ? daySnapshot() : snapshotOf(options.teams ?? 0);
   vi.stubGlobal("fetch", async (path: string, init: { body?: string }) => {
     const reply = (status: number, body: unknown) => ({ status, json: async () => body });
     if (path.endsWith("/commands")) {
@@ -115,6 +154,7 @@ async function openAdmin(options: { step?: string; teams?: number }) {
     nav,
     status: page.slot("visibility"),
     linkIn,
+    focused: () => FakeNode.focused,
   };
 }
 
@@ -178,5 +218,37 @@ describe("overview first", () => {
     expect(page.pushed.at(-1)).toBe("/admin/t/cup?step=teams");
     expect(page.step.text()).toContain("Teams");
     expect(page.linkIn(page.nav, "Übersicht")?.attrs.href).toBe("/admin/t/cup");
+  });
+});
+
+describe("overview on the tournament day", () => {
+  it("leads with the running match and the next one per field, each a link to its result entry", async () => {
+    const page = await openAdmin({ day: true });
+    const links = page.step.find((n) => n.tag === "a" && n.attrs["data-match"] !== undefined);
+    expect(links.map((a) => a.attrs.href)).toEqual([
+      "/admin/t/cup?step=results&match=m2",
+      "/admin/t/cup?step=results&match=m3",
+      "/admin/t/cup?step=results&match=m4",
+    ]);
+    expect(links[0]?.text()).toContain("FC Team 31:0FC Team 4");
+    expect(page.linkIn(page.step, "Ergebnisse eintragen")).toBeUndefined();
+  });
+
+  it("opens the result entry of the tapped match: its row marked and its score field focused", async () => {
+    const page = await openAdmin({ day: true });
+    const running = page.step.find((n) => n.tag === "a" && n.attrs["data-match"] === "m2")[0];
+    await running?.fire("click");
+    expect(page.pushed.at(-1)).toBe("/admin/t/cup?step=results&match=m2");
+    const row = page.step.find((n) => n.tag === "tr" && n.attrs["data-match"] === "m2")[0];
+    expect(row?.attrs.class).toBe("live focus");
+    expect(page.focused()?.attrs.name).toBe("s-home");
+    expect(page.focused()?.parent?.parent?.parent).toBe(row);
+  });
+
+  it("opens a scheduled match on its kick-off button", async () => {
+    const page = await openAdmin({ day: true });
+    const next = page.step.find((n) => n.tag === "a" && n.attrs["data-match"] === "m3")[0];
+    await next?.fire("click");
+    expect(page.focused()?.text()).toBe("Anpfiff");
   });
 });

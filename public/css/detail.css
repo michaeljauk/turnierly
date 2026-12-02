@@ -259,3 +259,141 @@
 .overview-back {
   margin: var(--s3) 0 0;
 }
+
+/* The tournament day in "Als Nächstes": one row per decision or match, the whole row is the tap
+   target. Rows part by a full line, inside the section, without a box of their own. */
+.next-list,
+.next-all {
+  flex-basis: 100%;
+}
+
+.next-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.next-list > li + li {
+  border-top: 1px solid var(--line);
+}
+
+/* On a wide screen the action stays near the match it opens. */
+.next-match,
+.next-decision {
+  max-width: 1040px;
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr) auto;
+  grid-template-areas:
+    "when teams go"
+    "when meta go";
+  align-items: center;
+  gap: 2px var(--s4);
+  min-height: 64px;
+  padding: var(--s2);
+  border-radius: var(--radius-s);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.next-decision {
+  grid-template-areas: "teams go";
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.next-problem {
+  grid-area: teams;
+  color: var(--warn);
+  font-family: var(--font-display);
+  font-size: var(--t-l);
+  font-weight: 800;
+}
+
+.next-match:hover,
+.next-decision:hover {
+  background: var(--primary-soft);
+  color: var(--ink);
+}
+
+.next-when {
+  grid-area: when;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--s2);
+  color: var(--ink-2);
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+.next-when .live-badge {
+  margin-left: 0;
+}
+
+.next-time {
+  color: var(--ink);
+  font-family: var(--font-num);
+  font-size: var(--t-l);
+  font-weight: var(--num-weight);
+}
+
+.next-teams {
+  grid-area: teams;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--s3);
+  font-family: var(--font-display);
+  font-size: var(--t-l);
+  font-weight: 800;
+}
+
+.next-score {
+  font-family: var(--font-num);
+  font-weight: var(--num-weight);
+}
+
+.next-match:not(.live) .next-score {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+.next-meta {
+  grid-area: meta;
+  color: var(--ink-2);
+  font-size: var(--t-s);
+}
+
+.next-go {
+  grid-area: go;
+  color: var(--primary-strong);
+  font-family: var(--font-display);
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.next-go::after {
+  content: " ›";
+}
+
+.next-all {
+  align-self: flex-start;
+  margin-top: var(--s1);
+}
+
+@media (width < 700px) {
+  .next-match {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "when go"
+      "teams teams"
+      "meta meta";
+    padding: var(--s3) var(--s1);
+  }
+}
+
+/* The match a tap in "Als Nächstes" opened, in the results table. The selectors match the live
+   row rules of app.css, so the mark also shows on a live row and in the stacked phone rows. */
+.data.results tr.focus,
+.data.results tr.focus > td {
+  background: var(--primary-soft);
+}
