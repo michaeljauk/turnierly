@@ -150,6 +150,17 @@ describe("a helper link for one field", () => {
     expect(one.page.slot("field-choice").hidden).toBe(true);
   });
 
+  it("arrives with the field choice hidden, so that it never flashes", async () => {
+    const { token } = await cupWithLiveFields("field-markup");
+    const choice = (html: string) =>
+      /<label[^>]*data-slot="field-choice"[^>]*>/.exec(html)?.[0] ?? "";
+    const oneField = await (await call(`/h/${token}?field=1`)).text();
+    const allFields = await (await call(`/h/${token}`)).text();
+    expect(choice(oneField)).toMatch(/\shidden/);
+    expect(choice(allFields)).not.toBe("");
+    expect(choice(allFields)).not.toMatch(/\shidden/);
+  });
+
   it("control: without a field the page shows both fields and the choice", async () => {
     const { token } = await cupWithLiveFields("all-fields");
     const all = await openHelperPage(token);
