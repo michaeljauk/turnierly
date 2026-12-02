@@ -55,10 +55,11 @@ async function openHelperPage(
     search = "",
     fetch = worker(),
     onLine = true,
-  }: { search?: string; fetch?: Fetch; onLine?: boolean } = {},
+    storage: stored = {},
+  }: { search?: string; fetch?: Fetch; onLine?: boolean; storage?: Record<string, string> } = {},
 ) {
   const snapshot = await helperState(token);
-  const storage = new Map<string, string>();
+  const storage = new Map(Object.entries(stored));
   const page = new FakeDocument({
     ui: { locale: "de", ui: JSON.parse(uiCatalogJson("de")) },
     data: { "turnierwand-snapshot": snapshot },
@@ -199,6 +200,24 @@ describe("a goal on the helper page", () => {
     const room = await helperState(token);
     expect(room.version).toBeGreaterThan(helper.snapshot.version + 1);
     expect(helper.score(id)).toBe("0:0");
+  });
+});
+
+describe("an own goal the room stored while its answer is outstanding", () => {
+  it("counts once", async () => {
+    const { token, running } = await cupWithLiveFields("stored-once");
+    const id = running[0]?.id as string;
+    const goal = { type: "goal", matchId: id, side: "home", delta: 1 };
+    const clientId = "stored-goal-0001";
+    expect((await helperCommand(token, { ...goal, clientId })).status).toBe(200);
+    // The answer never arrives: the queue still holds the goal it sent.
+    const queue = [{ clientId, command: goal, after: [], attempted: true }];
+    const helper = await openHelperPage(token, {
+      search: "?field=1",
+      fetch: () => new Promise(() => {}),
+      storage: { [QUEUE_KEY(token)]: JSON.stringify(queue) },
+    });
+    expect(helper.score(id)).toBe("1:0");
   });
 });
 
