@@ -6,3 +6,8 @@ export function scoreParts(
   },
   penaltyText: (penalties: { home: number; away: number }) => string,
 ): { main: string; penalty: string | null };
+export function resultLine(
+  score: { home: number; away: number },
+  penalties: { home: number; away: number } | null,
+  penaltyText: (penalties: { home: number; away: number }) => string,
+): string;

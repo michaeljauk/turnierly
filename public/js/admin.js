@@ -26,6 +26,7 @@ import { activityLine } from "./activity.js";
 import { createReload, takeNewerSnapshot } from "./adopt-answer.js";
 import { createSender } from "./command-sender.js";
 import { issueItems } from "./error-text.js";
+import { helperLinkUrl, planFields } from "./helper-view.js";
 import { problemsState } from "./publish-problems.js";
 import { connectShared } from "./live-pool.js";
 import "./nav.js";
@@ -1324,14 +1325,32 @@ function renderHelpers() {
     "form",
     { class: "form inline-form" },
     field(t.helpers.label, input({ name: "label", required: true, maxlength: 60 })),
+    field(
+      t.helpers.forField,
+      h(
+        "select",
+        { name: "field" },
+        h("option", { value: "", text: t.helper.allFields }),
+        planFields(snap).map((n) =>
+          h("option", { value: String(n), text: fmt(t.common.field, { n }) }),
+        ),
+      ),
+    ),
     h("button", { type: "submit", class: "button", text: t.helpers.create }),
   );
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const label = formText(new FormData(form), "label", "").trim();
+    const data = new FormData(form);
+    const label = formText(data, "label", "").trim();
+    const fieldValue = formText(data, "field", "");
     const answer = await send({ type: "rotateHelperLink", label });
     if (answer?.data?.token) {
-      freshLink = { linkId: answer.data.linkId, url: `${location.origin}/h/${answer.data.token}` };
+      const url = helperLinkUrl({
+        origin: location.origin,
+        token: answer.data.token,
+        field: fieldValue === "" ? null : Number(fieldValue),
+      });
+      freshLink = { linkId: answer.data.linkId, url };
       render();
     }
   });

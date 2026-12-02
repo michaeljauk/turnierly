@@ -1,0 +1,137 @@
+import { describe, expect, it } from "vitest";
+import { createHelperActions } from "../public/js/helper-actions.js";
+import type { KnownCommands, State } from "../public/js/own-entries.js";
+
+/** The buttons of the helper page: goal with undo toast, the take-back link and Abpfiff. */
+
+const M = "finals-sf1";
+type Toast = { text: string; action?: { label: string; run: () => void } };
+
+function page({ answer = true }: { answer?: boolean } = {}) {
+  let state: State = { queue: [], entries: {}, discarded: {}, notSent: [] };
+  let drafts: Record<string, { home: number; away: number }> = {};
+  const known: KnownCommands = {};
+  const toasts: Toast[] = [];
+  const questions: string[] = [];
+  let n = 0;
+  const actions = createHelperActions({
+    load: () => state,
+    save: (_before, after) => {
+      state = after;
+    },
+    known: () => known,
+    drafts: {
+      load: () => drafts,
+      save: (next) => {
+        drafts = next;
+      },
+    },
+    newClientId: () => `client-${++n}`,
+    changed: () => {},
+    toast: (toast) => toasts.push(toast),
+    ask: (question) => {
+      questions.push(question);
+      return answer;
+    },
+    texts: {
+      entered: (c) => `Tor für ${c.side === "home" ? "SC Bergland" : "FC Tal"} eingetragen.`,
+      undone: (c) => `Zurückgenommen: ${c?.type ?? "?"}.`,
+      undo: "Rückgängig",
+      notNewest: "nicht der letzte",
+      penaltiesLevel: "Beim Neunmeterschießen braucht es einen Sieger.",
+      finishQuestion: (m, shown, p) =>
+        `Abpfiff ${m.number}: ${shown.score.home}:${shown.score.away}${p ? `, ${p.home}:${p.away} n. N.` : ""}?`,
+    },
+  });
+  return {
+    actions,
+    toasts,
+    questions,
+    queue: () => state.queue,
+    setQueue: (queue: State["queue"]) => {
+      state = { ...state, queue };
+    },
+  };
+}
+
+const knockout = { id: M, number: 13, groupId: null, status: "live" };
+const level = { score: { home: 1, away: 1 }, penalties: null };
+
+describe("a goal", () => {
+  it("shows a toast that names it and takes back exactly this goal", () => {
+    const p = page();
+    p.actions.goal({ matchId: M, side: "home", delta: 1 });
+    expect(p.toasts[0]?.text).toBe("Tor für SC Bergland eingetragen.");
+    expect(p.toasts[0]?.action?.label).toBe("Rückgängig");
+    p.actions.goal({ matchId: M, side: "away", delta: 1 });
+    p.toasts[1]?.action?.run();
+    expect(p.queue().map((e) => e.command)).toEqual([
+      { type: "goal", matchId: M, side: "home", delta: 1 },
+    ]);
+    expect(p.toasts.at(-1)?.text).toBe("Zurückgenommen: goal.");
+  });
+
+  it("sends an undo when the goal already left the phone", () => {
+    const p = page();
+    p.actions.goal({ matchId: M, side: "home", delta: 1 });
+    p.setQueue(p.queue().map((e) => ({ ...e, attempted: true })));
+    p.toasts[0]?.action?.run();
+    expect(p.queue().map((e) => e.command.type)).toEqual(["goal", "undo"]);
+  });
+
+  it("takes back nothing from an old toast after a newer goal", () => {
+    const p = page();
+    p.actions.goal({ matchId: M, side: "home", delta: 1 });
+    p.actions.goal({ matchId: M, side: "away", delta: 1 });
+    p.toasts[0]?.action?.run();
+    expect(p.queue()).toHaveLength(2);
+    expect(p.toasts.at(-1)?.text).toBe("nicht der letzte");
+  });
+});
+
+describe("the link under the score", () => {
+  it("names and takes back the newest own entry", () => {
+    const p = page();
+    p.actions.enqueue({ type: "startMatch", matchId: M });
+    const last = p.actions.lastEntry(M);
+    expect(last?.command).toEqual({ type: "startMatch", matchId: M });
+    if (last) p.actions.undoEntry(M, last);
+    expect(p.queue()).toEqual([]);
+    expect(p.actions.lastEntry(M)).toBeNull();
+  });
+});
+
+describe("Abpfiff in a level knockout match", () => {
+  it("opens the shoot-out entry, refuses a level shoot-out, then asks with the full result", () => {
+    const p = page();
+    const finish = () => p.actions.finish({ match: knockout, shown: level, version: 30 });
+    finish();
+    expect(p.actions.fullTime(M)).toBe(true);
+    expect(p.questions).toEqual([]);
+    finish();
+    expect(p.toasts.at(-1)?.text).toBe("Beim Neunmeterschießen braucht es einen Sieger.");
+    p.actions.countPenalty({ matchId: M, counts: { home: 0, away: 0 }, side: "home", delta: 1 });
+    finish();
+    expect(p.questions).toEqual(["Abpfiff 13: 1:1, 1:0 n. N.?"]);
+    expect(p.queue().map((e) => e.command)).toEqual([
+      { type: "setPenalties", matchId: M, penalties: { home: 1, away: 0 }, expectedVersion: 30 },
+      { type: "finishMatch", matchId: M },
+    ]);
+  });
+
+  it("sends nothing when the helper says no", () => {
+    const p = page({ answer: false });
+    p.actions.countPenalty({ matchId: M, counts: { home: 3, away: 2 }, side: "home", delta: 1 });
+    p.actions.finish({ match: knockout, shown: level, version: 30 });
+    expect(p.queue()).toEqual([]);
+  });
+
+  it("forgets the counts once the match no longer runs", () => {
+    const p = page();
+    p.actions.countPenalty({ matchId: M, counts: { home: 0, away: 0 }, side: "away", delta: 1 });
+    p.actions.forgetEnded([M]);
+    expect(p.actions.draft(M)).toEqual({ home: 0, away: 1 });
+    p.actions.forgetEnded([]);
+    expect(p.actions.draft(M)).toBeNull();
+  });
+});

@@ -297,7 +297,7 @@ export function recordAnswer(entries, command, body) {
  * @param {{ changed?: boolean, version?: number, data?: { duplicate?: boolean, version?: number } | null }} body
  * @returns {number | undefined}
  */
-function storedVersion(body) {
+export function storedVersion(body) {
   const duplicate = body.data?.duplicate === true;
   const version = duplicate ? body.data?.version : body.version;
   return (body.changed || duplicate) && typeof version === "number" ? version : undefined;
