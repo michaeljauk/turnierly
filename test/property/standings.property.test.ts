@@ -227,4 +227,44 @@ describe("group table order", () => {
       runOptions,
     );
   });
+
+  it("ranks the team with more shoot-out wins first when penalties come first", () => {
+    const drawnMatch = fc
+      .tuple(fc.boolean(), goals, fc.tuple(goals, goals))
+      .filter(([, , [home, away]]) => home !== away);
+    fc.assert(
+      fc.property(fc.array(drawnMatch, { minLength: 1, maxLength: MAX_MATCHES }), (drawn) => {
+        // Every match is a draw, so points, goal difference and goals for stay level.
+        const matches = drawn.map(([swapped, score, [home, away]], i): TableMatch => {
+          const [homeTeamId, awayTeamId] = swapped ? ["T2", "T1"] : ["T1", "T2"];
+          return {
+            id: `m${i}`,
+            homeTeamId: homeTeamId!,
+            awayTeamId: awayTeamId!,
+            score: { home: score, away: score },
+            penalties: { home, away },
+            status: "final",
+          };
+        });
+        const shootoutWins = (teamId: string): number =>
+          matches.filter((m) => {
+            const winner = m.penalties!.home > m.penalties!.away ? m.homeTeamId : m.awayTeamId;
+            return winner === teamId;
+          }).length;
+        fc.pre(shootoutWins("T1") !== shootoutWins("T2"));
+
+        const rows = groupStandings({
+          stageId: "groups",
+          groupId: GROUP_ID,
+          teamIds: ["T1", "T2"],
+          matches,
+          settings: settings({ tiebreakOrder: ["penalties", "lots"] }),
+          overrides: [],
+        });
+        const expectedFirst = shootoutWins("T1") > shootoutWins("T2") ? "T1" : "T2";
+        expect(rows.map((r) => r.teamId)[0]).toBe(expectedFirst);
+      }),
+      runOptions,
+    );
+  });
 });
