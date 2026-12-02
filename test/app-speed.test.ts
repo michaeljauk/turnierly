@@ -658,6 +658,9 @@ describe("page changes without reload (nav-core.js)", () => {
       "/h/abcdefghijklmnopqrstuv",
       "/t/cup/tv",
       "/t/cup/embed?view=table",
+      "/auth/oidc/start",
+      "/auth/oidc/start?invite=abc",
+      "/auth/oidc/start?link=1",
       "/api/v1/admin/tournaments",
       "/v/abc123/js/core.js",
       "/favicon.svg",
@@ -666,6 +669,8 @@ describe("page changes without reload (nav-core.js)", () => {
     ]) {
       expect({ href, target: navTarget(href, at) }).toEqual({ href, target: null });
     }
+    // Control: an organiser page next to the sign-in routes is still loaded without reload.
+    expect(navTarget("/admin", at)?.pathname).toBe("/admin");
     const english = new URL("https://turnierwand.example/admin?lang=en");
     expect(navTarget("/admin/t/cup?lang=en", english)).not.toBeNull();
     expect(navTarget("/admin/t/cup", english)).toBeNull();
@@ -684,9 +689,6 @@ describe("page changes without reload (nav-core.js)", () => {
       "B",
       "C",
     ]);
-      "/auth/oidc/start",
-      "/auth/oidc/start?invite=abc",
-      "/auth/oidc/start?link=1",
   });
 
   it("runs a page module again under a new address", () => {
@@ -695,8 +697,6 @@ describe("page changes without reload (nav-core.js)", () => {
     expect(moduleUrl(src, 1)).toBe(`${src}?visit=2`);
     expect(moduleUrl(src, 2)).toBe(`${src}?visit=3`);
   });
-    // Control: an organiser page next to the sign-in routes is still loaded without reload.
-    expect(navTarget("/admin", at)?.pathname).toBe("/admin");
 });
 
 describe("live sockets across page changes (live-pool.js)", () => {
@@ -723,22 +723,21 @@ describe("live sockets across page changes (live-pool.js)", () => {
   it("hands a parked socket to the next page on the same path, with the newest snapshot", () => {
     vi.useFakeTimers();
     const { made, connect } = fakeConnect();
-    let leaveFirst = () => {};
     const first: object[] = [];
     connectShared(
       { wsPath: "/ws/a", pollPath: "/a", version: 1, onSnapshot: (s) => first.push(s) },
-      { connect, leaveHook: (fn) => (leaveFirst = fn) },
+      { connect },
     );
     made[0]?.options.onSnapshot({ version: 2 });
     expect(first).toEqual([{ version: 2 }]);
-    leaveFirst();
+    leave();
     made[0]?.options.onSnapshot({ version: 3 });
     expect(first).toHaveLength(1);
 
     const second: object[] = [];
     connectShared(
       { wsPath: "/ws/a", pollPath: "/a", version: 2, onSnapshot: (s) => second.push(s) },
-      { connect, leaveHook: () => {} },
+      { connect },
     );
     expect(made).toHaveLength(1);
     expect(second).toEqual([{ version: 3 }]);
@@ -749,10 +748,9 @@ describe("live sockets across page changes (live-pool.js)", () => {
   it("closes a parked socket that no page takes over, and never hands over a final one", () => {
     vi.useFakeTimers();
     const { made, connect } = fakeConnect();
-    let leave = () => {};
     connectShared(
       { wsPath: "/ws/b", pollPath: "/b", version: 1, onSnapshot: () => {} },
-      { connect, leaveHook: (fn) => (leave = fn) },
+      { connect },
     );
     leave();
     vi.advanceTimersByTime(25_000);
@@ -760,13 +758,13 @@ describe("live sockets across page changes (live-pool.js)", () => {
 
     connectShared(
       { wsPath: "/ws/c", pollPath: "/c", version: 1, onSnapshot: () => {} },
-      { connect, leaveHook: (fn) => (leave = fn) },
+      { connect },
     );
     made[1]?.options.onStatus("notPublic", 1);
     leave();
     connectShared(
       { wsPath: "/ws/c", pollPath: "/c", version: 1, onSnapshot: () => {} },
-      { connect, leaveHook: () => {} },
+      { connect },
     );
     expect(made).toHaveLength(3);
     expect(made[1]?.closed).toBe(true);
@@ -928,20 +926,14 @@ describe("deploy safety", () => {
 
 describe("page changes and stale pages", () => {
   it("marks a page module as gone when nav.js leaves the page", () => {
-    let hook = () => {};
-    const life = pageLife((fn) => (hook = fn));
+    const life = pageLife();
     expect(life.alive).toBe(true);
-    hook();
-    expect(life.alive).toBe(false);
-    // With the real registry: leave() ends every life of the page.
-    const real = pageLife();
     leave();
-    expect(real.alive).toBe(false);
+    expect(life.alive).toBe(false);
   });
 
   it("sends nothing for a page that is gone and drops answers that arrive after it", async () => {
-    let hook = () => {};
-    const life = pageLife((fn) => (hook = fn));
+    const life = pageLife();
     const sent: string[] = [];
     const answers: Array<(ok: boolean) => void> = [];
     const request = whileAlive(life, (path: string) => {
@@ -967,7 +959,7 @@ describe("page changes and stale pages", () => {
     // The organiser leaves while two requests are on their way.
     const late = request("/c");
     const lateError = request("/d");
-    hook();
+    leave();
     answers[2]?.(true);
     answers[3]?.(false);
     expect([await outcome(late), await outcome(lateError)]).toEqual(["pending", "pending"]);

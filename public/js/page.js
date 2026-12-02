@@ -17,13 +17,12 @@ export function onLeave(fn) {
 /**
  * The life of one page module: `alive` turns false when nav.js leaves the page. A module binds
  * its requests to it with `whileAlive`: an answer that arrives after the page change must not
- * draw into the next page (it may be another tournament) or act for it. `hook` is for tests.
- * @param {(fn: () => void) => void} [hook]
+ * draw into the next page (it may be another tournament) or act for it.
  * @returns {{ readonly alive: boolean }}
  */
-export function pageLife(hook = onLeave) {
+export function pageLife() {
   let alive = true;
-  hook(() => {
+  onLeave(() => {
     alive = false;
   });
   return {

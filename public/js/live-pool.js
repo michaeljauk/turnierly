@@ -23,12 +23,11 @@ const pool = new Map();
  * `connectLive` with the same options, shared across page changes without reload.
  * `connect` is for tests.
  * @param {Parameters<typeof connectLive>[0]} options
- * @param {{ connect?: typeof connectLive, leaveHook?: (fn: () => void) => void }} [deps]
+ * @param {{ connect?: typeof connectLive }} [deps]
  * @returns {ReturnType<typeof connectLive>}
  */
 export function connectShared(options, deps = {}) {
   const connect = deps.connect ?? connectLive;
-  const hook = deps.leaveHook ?? onLeave;
   let entry = pool.get(options.wsPath);
   if (entry && entry.owner === null && FINAL.has(entry.state ?? "")) {
     clearTimeout(entry.timer);
@@ -68,7 +67,7 @@ export function connectShared(options, deps = {}) {
     entry = fresh;
   }
   const own = entry;
-  hook(() => {
+  onLeave(() => {
     if (pool.get(options.wsPath) !== own) {
       own.conn.close();
       return;
