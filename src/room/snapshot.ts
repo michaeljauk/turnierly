@@ -67,6 +67,14 @@ export interface PublicSnapshot {
   finalRanking: FinalRanking;
 }
 
+/**
+ * What a helper link gets: the public snapshot plus the client ids of the link's newest stored
+ * entries, newest first. The helper page skips a queued entry whose id is in the list.
+ */
+export interface HelperSnapshot extends PublicSnapshot {
+  storedClientIds: string[];
+}
+
 /** Placeholder text parts. Like the core's label, with `null` for an unknown match number. */
 export type SnapshotLabel =
   | Exclude<PlaceholderLabel, { key: "matchWinner" | "matchLoser" }>

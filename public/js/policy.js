@@ -60,6 +60,13 @@ export function queueOutcome(status, code) {
   return "refused";
 }
 
+/** The wait after the first failed try, in milliseconds. */
+const RETRY_FIRST_MS = 2000;
+/** The longest wait between two tries, in milliseconds. */
+const RETRY_MAX_MS = 60_000;
+/** Random time added to a wait, so that many phones do not retry at the same moment. */
+const RETRY_JITTER_MS = 1000;
+
 /**
  * Wait before the next try: 2 s, doubled per failed try, at most 60 s, plus up to 1 s jitter so
  * that many phones do not retry at the same moment.
@@ -67,7 +74,8 @@ export function queueOutcome(status, code) {
  * @param {number} [random] a value in [0, 1), for tests
  */
 export function retryDelay(attempt, random = Math.random()) {
-  return Math.min(60_000, 2000 * 2 ** Math.max(0, attempt)) + Math.floor(random * 1000);
+  const backoff = Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** Math.max(0, attempt));
+  return backoff + Math.floor(random * RETRY_JITTER_MS);
 }
 
 /**

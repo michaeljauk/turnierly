@@ -5,6 +5,7 @@
 // `after`, the client ids of the entries of its match that wait before it: the room does not
 // count those as a conflict for an absolute correction or an undo.
 
+import { takeNewerSnapshot } from "./adopt-answer.js";
 import {
   api,
   errorText,
@@ -23,10 +24,10 @@ import {
 } from "./core.js";
 import { planPending } from "./empty-states.js";
 import { createHelperActions } from "./helper-actions.js";
-import { fieldOf, helperView, planFields } from "./helper-view.js";
+import { fieldOf, helperView, planFields, shownField } from "./helper-view.js";
 import { connectLive } from "./live.js";
 import { COMMAND_TIMEOUT_MS } from "./net.js";
-import { laterSnapshot, rollsBack, snapshotGate } from "./optimistic.js";
+import { rollsBack, snapshotGate } from "./optimistic.js";
 import {
   closeNotSent,
   connectionState,
@@ -44,7 +45,7 @@ import {
 } from "./policy.js";
 import { resultLine } from "./score.js";
 import { prepareSend, takeAnswer } from "./send-step.js";
-import { shownResult } from "./shown-result.js";
+import { notYetStored, shownResult } from "./shown-result.js";
 import { dismiss as dismissToast, toast } from "./toast.js";
 
 const token = location.pathname.split("/")[2];
@@ -56,9 +57,11 @@ let snapshot = readData("turnierwand-snapshot");
  * already hold the entry that the queue still counts (`snapshotGate` in optimistic.js).
  */
 const gate = snapshotGate();
-/** Shows `next` if it is at least as new as the snapshot on the page (`laterSnapshot`). */
-function showSnapshot(next) {
-  snapshot = laterSnapshot(snapshot, next);
+
+/** The page holds the newer of its snapshot and `next`: a late frame or poll changes nothing. */
+function takeSnapshot(next) {
+  if (!next) return;
+  snapshot = snapshot ? takeNewerSnapshot(snapshot, next).snap : next;
 }
 let sending = false;
 let retryTimer = 0;
@@ -444,7 +447,7 @@ async function flush() {
       // not a try without network.
       inRequest = false;
       // After the answer is stored: the entry left the queue if the room stored or refused it.
-      showSnapshot(held);
+      takeSnapshot(held);
       held = null;
       if (result.outcome === "retry") {
         lastTry = { status: res.status, code };
@@ -471,7 +474,7 @@ async function flush() {
         break;
       }
       if (result.outcome === "sent") {
-        showSnapshot(res.body?.snapshot);
+        takeSnapshot(res.body?.snapshot);
         notice("");
       } else if (linkEnded) {
         // The notice no longer shows single answers: the entry joins the ones the link ended on.
@@ -493,7 +496,7 @@ async function flush() {
   } catch {
     // A live snapshot kept for this request is shown anyway: at worst the entry counts twice
     // until the resend's answer, as after a lost answer.
-    showSnapshot(held);
+    takeSnapshot(held);
     // An unexpected error must not stop the queue: the queue tries again later. Only an error on
     // the request path (a browser API the request relies on is missing, storage fails) counts as
     // a try without network. An error while the page shows a stored answer (render, notice)
@@ -512,9 +515,15 @@ async function flush() {
   }
 }
 
-/** Queued entries of a match, by the same rule as the header count (`pendingEntries`). */
+/** Entries that wait to be stored by the room, as the header count and the card tags show them. */
+const waitingEntries = () => notYetStored(pendingEntries(shownQueue()), storedIds());
+
+/** Waiting entries of a match, by the same rule as the header count. */
 const pendingFor = (matchId) =>
-  pendingEntries(shownQueue()).filter((e) => e.command.matchId === matchId).length;
+  waitingEntries().filter((e) => e.command.matchId === matchId).length;
+
+/** The client ids of the link's newest entries that the room stored. */
+const storedIds = () => snapshot?.storedClientIds ?? [];
 
 function bigButton(label, onClick, options = {}) {
   return h("button", {
@@ -539,18 +548,27 @@ function lastEntryLink(match) {
     type: "button",
     class: "undo-last",
     text: name ? fmt(t.helper.undoLast, { entry: name }) : t.helper.undoLastUnnamed,
+    disabled: !actions.canTakeBack(match.id, entry),
     onClick: () => actions.undoEntry(match.id, entry),
   });
 }
 
 /** -1 and +1 for one side: goals, or the shoot-out counts in `counter`. */
-function counterRow({ label, team, onMinus, onPlus }) {
+function counterRow({ label, team, onMinus, onPlus, disabled = false }) {
   return h(
     "div",
     { class: "goal-row" },
     h("span", { class: "goal-label" }, h("strong", { text: label }), h("span", { text: team })),
-    bigButton(t.helper.minus, onMinus, { class: "minus", label: `${label} ${t.helper.minus}` }),
-    bigButton(t.helper.plus, onPlus, { class: "plus", label: `${label} ${t.helper.plus}` }),
+    bigButton(t.helper.minus, onMinus, {
+      class: "minus",
+      label: `${label} ${t.helper.minus}`,
+      disabled,
+    }),
+    bigButton(t.helper.plus, onPlus, {
+      class: "plus",
+      label: `${label} ${t.helper.plus}`,
+      disabled,
+    }),
   );
 }
 
@@ -561,6 +579,7 @@ function goalRow(match, side) {
     team: participantName(snapshot, match[side]),
     onMinus: goal(-1),
     onPlus: goal(1),
+    disabled: actions.finishing(match.id),
   });
 }
 
@@ -641,7 +660,7 @@ function liveCard(match) {
   const shown = shownResult({
     match,
     queue: shownQueue(),
-    storedClientIds: snapshot.storedClientIds,
+    storedClientIds: storedIds(),
   });
   return h(
     "article",
@@ -708,7 +727,9 @@ function doneCard(match) {
       "p",
       { class: "teams" },
       h("span", { text: participantName(snapshot, match.home) }),
-      h("strong", { text: match.score ? `${match.score.home}:${match.score.away}` : "" }),
+      h("strong", {
+        text: match.score ? resultLine(match.score, match.penalties, penaltyText) : "",
+      }),
       h("span", { text: participantName(snapshot, match.away) }),
     ),
     lastEntryLink(match),
@@ -872,7 +893,7 @@ function render() {
   showLink();
   const select = slot("field-filter");
   const fields = planFields(snapshot);
-  const field = fieldOf(location.search);
+  const field = shownField(snapshot, fieldOf(location.search));
   // A link for one field shows that field only: no choice of another field.
   slot("field-choice").hidden = field !== null;
   if (select.options.length !== fields.length + 1) {
@@ -886,10 +907,11 @@ function render() {
   const view = helperView(snapshot, field);
   const queue = shownQueue();
   const waiting = pendingEntries(queue);
+  const counted = notYetStored(waiting, storedIds());
   cardMarks = notSentMarks(queue, notSentEntries.load());
   const queued = slot("queue");
-  queued.hidden = waiting.length === 0;
-  queued.textContent = queuedText(waiting.length);
+  queued.hidden = counted.length === 0;
+  queued.textContent = queuedText(counted.length);
   renderStuck(queue.filter((e) => !waiting.includes(e)));
   renderNotSent();
   const sections = view.kind === "field" ? fieldSections(view) : allSections(view);
@@ -946,8 +968,7 @@ live = connectLive({
   onSnapshot: (next) => {
     const shown = gate.offer(next);
     if (!shown) return;
-    // Only a snapshot at least as new as the one shown: the command answer may have come first.
-    showSnapshot(shown);
+    takeSnapshot(shown);
     render();
   },
   onStatus: (state) => {

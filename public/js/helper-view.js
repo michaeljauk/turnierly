@@ -51,6 +51,19 @@ export function planFields(snapshot) {
 }
 
 /**
+ * The field the page shows: the field of the link if the plan has it, else null for every field.
+ * A link for a field that the plan lost (the organiser changed the fields) must not end in a
+ * view with no card and no way to another field.
+ *
+ * @param {ViewSnapshot} snapshot
+ * @param {number | null} field the field of the link
+ * @returns {number | null}
+ */
+export function shownField(snapshot, field) {
+  return field !== null && planFields(snapshot).includes(field) ? field : null;
+}
+
+/**
  * What the helper page shows.
  *
  * @param {ViewSnapshot} snapshot
