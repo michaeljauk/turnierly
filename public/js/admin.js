@@ -1300,6 +1300,7 @@ const shareLoader = createShareLoader({
   },
 });
 if (shareTargets) shareLoader.loaded(snap.version);
+window.addEventListener("pagehide", () => shareLoader.stop());
 
 const linkActions = {
   async createLink(command) {

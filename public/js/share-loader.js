@@ -23,6 +23,8 @@ export function createShareLoader({ fetchTargets, onLoaded, onFailed }) {
   /** A reload was asked for while a load ran: that answer may predate the change. */
   let again = false;
   let timer = /** @type {ReturnType<typeof setTimeout> | null} */ (null);
+  /** The page went away: a load that is still under way must not report. */
+  let stopped = false;
 
   async function load() {
     if (running) {
@@ -34,6 +36,10 @@ export function createShareLoader({ fetchTargets, onLoaded, onFailed }) {
     timer = null;
     const answer = await fetchTargets();
     running = false;
+    if (stopped) {
+      again = false;
+      return;
+    }
     if (again) {
       again = false;
       await load();
@@ -58,12 +64,21 @@ export function createShareLoader({ fetchTargets, onLoaded, onFailed }) {
     ensure(/** @type {number} */ version) {
       if (askedFor === version || running || timer !== null) return;
       askedFor = version;
+      stopped = false;
       void load();
     },
     /** Loads now, for example after a command changed the links. */
     reload(/** @type {number} */ version) {
       askedFor = version;
+      stopped = false;
       return load();
+    },
+    /** The page goes away: ends the retries and drops the answer of a load under way. */
+    stop() {
+      stopped = true;
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      askedFor = null;
     },
     /** The page came with the addresses of this version. */
     loaded(/** @type {number} */ version) {
