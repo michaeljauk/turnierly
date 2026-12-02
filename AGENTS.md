@@ -18,6 +18,7 @@ pnpm dev               # wrangler dev on http://localhost:8787
 pnpm db:migrate:local  # apply D1 migrations to the local database
 pnpm check             # format check, lint, typecheck, tests: run before every commit
 pnpm test              # Vitest inside the Workers runtime
+pnpm test:property     # property tests (fast-check), warn mode: not part of check
 pnpm cf-typegen        # regenerate worker-configuration.d.ts after changing wrangler.jsonc
 ```
 
