@@ -264,6 +264,30 @@ describe("open helper page that learns the link is gone", () => {
     expect(page.slot("queue").hidden).toBe(true);
   });
 
+  it("keeps the notice when a send that was on its way is answered after the lock", async () => {
+    vi.useFakeTimers();
+    let answerSend: () => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise((resolve) => {
+            answerSend = () =>
+              resolve({ status: 200, json: async () => ({ ok: true, version: 4 }) });
+          }),
+      ),
+    );
+    const page = await openHelperPage();
+    await tapGoal(page);
+    live.onStatus("linkRevoked");
+    expect(page.slot("notice").text()).toBe(ENDED);
+    answerSend();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(page.slot("notice").hidden).toBe(false);
+    expect(page.slot("notice").text()).toBe(ENDED);
+    expect(allButtons(page).every((b) => b.disabled)).toBe(true);
+  });
+
   it("keeps its one notice when the queue is empty", async () => {
     vi.stubGlobal("fetch", answer(500, "serverError"));
     const page = await openHelperPage();
