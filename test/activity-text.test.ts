@@ -66,7 +66,8 @@ async function runCup(cookie: string, slug: string) {
   const { token, linkId } = await setUpCup(cookie, slug);
   await run(cookie, slug, {
     type: "updateSettings",
-    settings: { ...baseSettings, tiebreakOrder: ["points", "goalDifference", "lots"] },
+    // A level group match records a shoot-out only when the tiebreak order uses one.
+    settings: { ...baseSettings, tiebreakOrder: ["points", "goalDifference", "penalties", "lots"] },
   });
   await run(cookie, slug, {
     type: "updateDetails",
