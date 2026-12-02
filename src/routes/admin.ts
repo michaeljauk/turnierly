@@ -3,7 +3,15 @@ import { getCookie } from "hono/cookie";
 import { z } from "zod";
 import { randomId } from "../auth/crypto";
 import { readSession, recordSessionSocket, SESSION_COOKIE } from "../auth/session";
-import { type AppEnv, jsonError, readJson, room, roomResponse, upgradeToRoom } from "../http";
+import {
+  type AppEnv,
+  jsonError,
+  publicOrigin,
+  readJson,
+  room,
+  roomResponse,
+  upgradeToRoom,
+} from "../http";
 import { account } from "./account";
 import { createInvite } from "./auth";
 import { shareTargets } from "./share-targets";
@@ -76,7 +84,7 @@ admin.get("/tournaments/:slug/state", async (c) =>
 admin.get("/tournaments/:slug/share", async (c) =>
   c.json(
     shareTargets({
-      origin: new URL(c.req.url).origin,
+      origin: publicOrigin(c.env, c.req.raw),
       slug: c.req.param("slug"),
       helperLinks: await room(c.env, c.get("tournamentId")).helperLinkTokens(),
     }),

@@ -1,9 +1,10 @@
+import { helperLinkUrl } from "../../public/js/helper-view.js";
 import type { HelperLinkToken } from "../room/types";
 
 /**
- * The addresses of the organiser's share page, as absolute URLs. They start with the origin of
- * the request, so a self-hosted instance shows its own address and no host is written into the
- * code. Helper URLs exist only here: the Worker builds them for an organiser session and never
+ * The addresses of the organiser's share page, as absolute URLs. They start with the public
+ * origin of the instance (`publicOrigin`), so a self-hosted instance shows its own address and no
+ * host is written into the code. Helper URLs exist only here: the Worker builds them for an organiser session and never
  * for a public, TV or helper response.
  */
 export interface ShareTargets {
@@ -21,7 +22,7 @@ export interface ShareTargets {
 }
 
 export interface ShareTargetsInput {
-  /** `new URL(request.url).origin`. */
+  /** The public origin of the instance, from `publicOrigin`. */
   origin: string;
   slug: string;
   helperLinks: readonly HelperLinkToken[];
@@ -35,9 +36,10 @@ export function shareTargets({ origin, slug, helperLinks }: ShareTargetsInput): 
     tvSchedule: `${plan}/tv?ansicht=voll`,
     print: `${plan}/print`,
     embed: `${plan}/embed`,
-    helpers: helperLinks.map(({ linkId, token }) => ({
+    // A link of a field opens that field only (`?field=N`).
+    helpers: helperLinks.map(({ linkId, token, field }) => ({
       linkId,
-      url: token === null ? null : `${origin}/h/${token}`,
+      url: token === null ? null : helperLinkUrl({ origin, token, field: field ?? null }),
     })),
   };
 }

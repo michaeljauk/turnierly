@@ -4,7 +4,7 @@ import { sha256Hex } from "../auth/crypto";
 import { groupGoverned, inviteNeedsOidc, oidcConfig } from "../auth/oidc";
 import { readSession, recentSignIn, SESSION_COOKIE, type SessionUser } from "../auth/session";
 import { fieldOf } from "../../public/js/helper-view.js";
-import { type AppEnv, room } from "../http";
+import { type AppEnv, publicOrigin, room } from "../http";
 import {
   Document,
   formatDate,
@@ -630,7 +630,7 @@ pages.get("/admin/t/:slug", async (c) => {
   const share =
     current === "share"
       ? shareTargets({
-          origin: new URL(c.req.url).origin,
+          origin: publicOrigin(c.env, c.req.raw),
           slug: c.req.param("slug"),
           helperLinks: await room(c.env, row.id).helperLinkTokens(),
         })

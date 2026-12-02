@@ -6,6 +6,7 @@ import { env, exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { openToken, sealToken } from "../src/auth/sealed-token";
+import { publicOrigin } from "../src/http";
 import type { AdminSnapshot } from "../src/room/snapshot";
 import type { ShareTargets } from "../src/routes/share-targets";
 import { call, command, json, ORIGIN, setUpCup, signInAs } from "./helpers/api";
@@ -52,7 +53,7 @@ describe("helper links on the share page", () => {
     const targets = await share(cookie, "sl-reload");
     expect(targets.helpers).toEqual([
       { linkId: first.linkId, url: `${ORIGIN}/h/${first.token}` },
-      { linkId: second.linkId, url: `${ORIGIN}/h/${second.token}` },
+      { linkId: second.linkId, url: `${ORIGIN}/h/${second.token}?field=2` },
     ]);
     const links = (await adminState(cookie, "sl-reload")).helperLinks;
     expect(links.find((l) => l.id === second.linkId)?.field).toBe(2);
@@ -67,7 +68,7 @@ describe("helper links on the share page", () => {
     );
     const embedded = JSON.parse(block?.[1] ?? "null") as ShareTargets;
     expect(embedded.plan).toBe(`${ORIGIN}/t/sl-page`);
-    expect(embedded.helpers.map((h) => h.url)).toContain(`${ORIGIN}/h/${second.token}`);
+    expect(embedded.helpers.map((h) => h.url)).toContain(`${ORIGIN}/h/${second.token}?field=2`);
     // An old bookmark of the helper links step opens the share step.
     const old = await (await call("/admin/t/sl-page?step=helpers", { cookie })).text();
     expect(old).toContain('id="turnierwand-share"');
@@ -76,21 +77,41 @@ describe("helper links on the share page", () => {
     expect(settings).not.toContain(second.token);
   });
 
-  it("builds every address from the origin of the request, so a self-hosted copy shows its own", async () => {
+  it("builds every address from PUBLIC_URL, whatever host the request used", async () => {
     const { cookie, second } = await cupWithLinks("sl-origin");
-    const origin = "http://192.168.1.20:8787";
     const res = await exports.default.fetch(
-      new Request(`${origin}/api/v1/admin/tournaments/sl-origin/share`, { headers: { cookie } }),
+      new Request("http://192.168.1.20:8787/api/v1/admin/tournaments/sl-origin/share", {
+        headers: { cookie },
+      }),
     );
     const targets = await json<ShareTargets>(res);
     expect(targets).toMatchObject({
-      plan: `${origin}/t/sl-origin`,
-      tv: `${origin}/t/sl-origin/tv`,
-      tvSchedule: `${origin}/t/sl-origin/tv?ansicht=voll`,
-      print: `${origin}/t/sl-origin/print`,
-      embed: `${origin}/t/sl-origin/embed`,
+      plan: `${ORIGIN}/t/sl-origin`,
+      tv: `${ORIGIN}/t/sl-origin/tv`,
+      tvSchedule: `${ORIGIN}/t/sl-origin/tv?ansicht=voll`,
+      print: `${ORIGIN}/t/sl-origin/print`,
+      embed: `${ORIGIN}/t/sl-origin/embed`,
     });
-    expect(targets.helpers.map((h) => h.url)).toContain(`${origin}/h/${second.token}`);
+    expect(targets.helpers.map((h) => h.url)).toContain(`${ORIGIN}/h/${second.token}?field=2`);
+    const page = await exports.default.fetch(
+      new Request("http://192.168.1.20:8787/admin/t/sl-origin?step=share", { headers: { cookie } }),
+    );
+    expect(await page.text()).not.toContain("192.168.1.20");
+  });
+
+  it("opens the field of a helper link: the URL of field 2 ends in ?field=2, a link without field has none", async () => {
+    const { cookie, first, second } = await cupWithLinks("sl-field-url");
+    const urls = (await share(cookie, "sl-field-url")).helpers;
+    expect(urls.find((h) => h.linkId === second.linkId)?.url).toMatch(/\/h\/[^/?]+\?field=2$/);
+    expect(urls.find((h) => h.linkId === first.linkId)?.url).toBe(`${ORIGIN}/h/${first.token}`);
+  });
+
+  it("keeps the addresses out of every cache: the share route and the share step are no-store", async () => {
+    const { cookie } = await cupWithLinks("sl-cache");
+    const route = await call("/api/v1/admin/tournaments/sl-cache/share", { cookie });
+    expect(route.headers.get("cache-control")).toContain("no-store");
+    const page = await call("/admin/t/sl-cache?step=share", { cookie });
+    expect(page.headers.get("cache-control")).toContain("no-store");
   });
 
   it("lets only an organiser session of the tournament's club read the links", async () => {
@@ -162,7 +183,7 @@ describe("helper links on the share page", () => {
     if (!renewed.data) throw new Error("no new link");
     expect((await call(`/api/v1/helper/${first.token}/state`)).status).toBe(404);
     expect((await share(cookie, "sl-revoke")).helpers).toEqual([
-      { linkId: renewed.data.linkId, url: `${ORIGIN}/h/${renewed.data.token}` },
+      { linkId: renewed.data.linkId, url: `${ORIGIN}/h/${renewed.data.token}?field=1` },
     ]);
   });
 
@@ -243,9 +264,38 @@ describe("sealed tokens", () => {
     expect(await openToken({ secret: SECRET, linkId: "link-1", sealed: "no-dot" })).toBeNull();
   });
 
+  it("opens a stored value made with the key that HKDF-SHA256 derives from the secret", async () => {
+    // Made outside the module: node:crypto, HKDF-SHA256 (empty salt, info "turnierwand helper
+    // link token v1"), AES-256-GCM, IV 000102030405060708090a0b, link id as additional data.
+    const sealed = "AAECAwQFBgcICQoL.RVwESAxRmuAyh2YDXIDi0Mh8bl6l98xY/aKUQ23E2QrwPA==";
+    expect(await openToken({ secret: SECRET, linkId: "link-fixed", sealed })).toBe(
+      "helper-token-fixed",
+    );
+    expect(await openToken({ secret: SECRET, linkId: "link-other", sealed })).toBeNull();
+  });
+
   it("seals the same token differently each time", async () => {
     const a = await sealToken({ secret: SECRET, linkId: "link-1", token });
     const b = await sealToken({ secret: SECRET, linkId: "link-1", token });
     expect(a).not.toBe(b);
+  });
+});
+
+describe("publicOrigin", () => {
+  const request = new Request("http://192.168.1.20:8787/admin");
+
+  it("prefers PUBLIC_URL", () => {
+    expect(publicOrigin({ PUBLIC_URL: "https://cup.example/some/path" }, request)).toBe(
+      "https://cup.example",
+    );
+  });
+
+  it("uses the origin of the request for an instance without PUBLIC_URL", () => {
+    expect(publicOrigin({}, request)).toBe("http://192.168.1.20:8787");
+    expect(publicOrigin({ PUBLIC_URL: "  " }, request)).toBe("http://192.168.1.20:8787");
+  });
+
+  it("falls back to the request for a malformed PUBLIC_URL", () => {
+    expect(publicOrigin({ PUBLIC_URL: "not a url" }, request)).toBe("http://192.168.1.20:8787");
   });
 });

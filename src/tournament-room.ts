@@ -868,7 +868,11 @@ export class TournamentRoom extends DurableObject<Env> {
         const value = sealed.get(link.id);
         const token =
           value === undefined ? null : await openToken({ secret, linkId: link.id, sealed: value });
-        return { linkId: link.id, token };
+        return {
+          linkId: link.id,
+          token,
+          ...(link.field === undefined ? {} : { field: link.field }),
+        };
       }),
     );
   }

@@ -228,12 +228,17 @@ The **admin snapshot** is the public snapshot plus `visibility`, `state` (the ed
 (what the tournament still needs before it can go public: `"teams"` and `"plan"`, empty when ready).
 
 The **share addresses** are `{ plan, tv, tvSchedule, print, embed, helpers }`, each an absolute URL
-that starts with the origin of the request, so a self-hosted instance answers with its own address.
-`helpers` lists the links that still work as `{ linkId, url }`. The room keeps each helper token
+that starts with the public origin: `PUBLIC_URL` if set, else the origin of the request, so a
+self-hosted instance answers with its own address. `helpers` lists the links that still work as
+`{ linkId, url }`. The `url` of a link with a field ends in `?field=N`; it opens that field only. The room keeps each helper token
 sealed (AES-GCM, key derived from `SESSION_SECRET`), so an organiser can show a link again after a
 reload. `url` is `null` when the token no longer opens, e.g. after `SESSION_SECRET` changed; the
 organiser then replaces the link. Only this route and the share step of the organiser page carry
 helper URLs: no snapshot, socket message or audit entry does. Revoking a link drops its token.
+
+`rotateHelperLink` answers the new token once, to the organiser who made the link, so a script can
+hand it out without a second request. The organiser page does not read it; it loads the address
+from the share route.
 
 Audit entries with a `before` or `after` value over 2000 characters show
 `{ "truncated": true, "length": n }` in its place.
@@ -287,7 +292,7 @@ Entries that the sender names in `after` (see "Client ids") do not count. A chan
 | `setShootout`           | `groupId`, `teamIds` (best first, null removes)                                            |
 | `drawLots`              | draws the lot seed once, from a cryptographic source                                       |
 | `setVisibility`         | `visibility`: `draft` / `public`; no teams or plan: `422 notReady` with `missing`          |
-| `rotateHelperLink`      | `label`, `field?` (1-32), `replaces?`; answers `data.token` and `data.linkId`              |
+| `rotateHelperLink`      | `label`, `field?` (1-32), `replaces?`; answers `data.token` and `data.linkId`, see below   |
 | `revokeHelperLink`      | `linkId`                                                                                   |
 
 **Final round.** `replaceFinalRound` removes every stage except `sourceStageId` (none of their

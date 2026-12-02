@@ -43,4 +43,6 @@ export interface Sponsor {
 export interface HelperLinkToken {
   linkId: string;
   token: string | null;
+  /** The field of the link, as in `HelperLinkInfo`. Absent for an older link without one. */
+  field?: number;
 }

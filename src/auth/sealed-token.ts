@@ -11,6 +11,12 @@ const decoder = new TextDecoder();
 /** Separates this key from every other use of SESSION_SECRET. */
 const KEY_INFO = encoder.encode("turnierwand helper link token v1");
 const IV_BYTES = 12;
+/**
+ * HKDF without a salt (RFC 5869, 2.2). SESSION_SECRET is a random value of at least 32
+ * characters, which is already uniform key material. A salt would add nothing, and the info label
+ * keeps this key apart from every other use of the secret.
+ */
+const NO_SALT = new Uint8Array(0);
 
 /** Derived keys per secret. Deriving on every call costs CPU on the Free plan. */
 const keys = new Map<string, Promise<CryptoKey>>();
@@ -22,7 +28,7 @@ function sealKey(secret: string): Promise<CryptoKey> {
       .importKey("raw", encoder.encode(secret), "HKDF", false, ["deriveKey"])
       .then((base) =>
         crypto.subtle.deriveKey(
-          { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: KEY_INFO },
+          { name: "HKDF", hash: "SHA-256", salt: NO_SALT, info: KEY_INFO },
           base,
           { name: "AES-GCM", length: 256 },
           false,
