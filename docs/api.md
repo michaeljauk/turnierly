@@ -260,26 +260,26 @@ counts as a change to every match.
 Entries that the sender names in `after` (see "Client ids") do not count. A change that
 `validateTournament` reports as an error is refused with `422 invalidState` and `issues`.
 
-| type                    | fields                                                                                                                                                                                           |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `updateSettings`        | `settings` (points, tiebreakOrder, timezone, startAt)                                                                                                                                            |
-| `setTeams`              | `teams`                                                                                                                                                                                          |
-| `renameTeam`            | `teamId`, `name`, `shortName` (null removes); the id stays, `422 duplicateTeamName`                                                                                                              |
-| `setStages`             | `stages`                                                                                                                                                                                         |
-| `setGroups`             | `stageId`, `groups`; drops the stage's plan while nothing started                                                                                                                                |
-| `setFollowUpGroups`     | `stageId`, `sourceStageId`, `ranks`, `names`, `placesFrom?`: groups fed by group ranks                                                                                                           |
-| `clearStage`            | `stageId`: removes its groups and matches while none started                                                                                                                                     |
-| `replaceFinalRound`     | `sourceStageId`, `round`: replaces every other stage in one write, see below                                                                                                                     |
-| `updateDetails`         | `name`, `date`, `venue` (or null), `sponsor` (or null), `hideRanking`                                                                                                                            |
-| `generateGroupSchedule` | `stageId`, `start?`                                                                                                                                                                              |
-| `addBracket`            | `stageId`, `bracket`: `placement` / `semifinal` / `quarterfinal` with `groupIds`, `start?`                                                                                                       |
-| `reorderMatches`        | `stageId`, `order` (every match id of the stage), `start?`; answers `data.conflicts`                                                                                                             |
-| `setRankOverride`       | `groupId`, `teamId`, `rank` (null removes), `reason`                                                                                                                                             |
-| `setShootout`           | `groupId`, `teamIds` (best first, null removes)                                                                                                                                                  |
-| `drawLots`              | draws the lot seed once, from a cryptographic source                                                                                                                                             |
-| `setVisibility`         | `visibility`: `draft` / `public`; the same value again changes nothing. `public` is refused with `422 notReady` and `missing` (`"teams"`, `"plan"`) while the tournament has no teams or no plan |
-| `rotateHelperLink`      | `label`, `replaces?`; answers `data.token` and `data.linkId` once                                                                                                                                |
-| `revokeHelperLink`      | `linkId`                                                                                                                                                                                         |
+| type                    | fields                                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------------------ |
+| `updateSettings`        | `settings` (points, tiebreakOrder, timezone, startAt)                                      |
+| `setTeams`              | `teams`                                                                                    |
+| `renameTeam`            | `teamId`, `name`, `shortName` (null removes); the id stays, `422 duplicateTeamName`        |
+| `setStages`             | `stages`                                                                                   |
+| `setGroups`             | `stageId`, `groups`; drops the stage's plan while nothing started                          |
+| `setFollowUpGroups`     | `stageId`, `sourceStageId`, `ranks`, `names`, `placesFrom?`: groups fed by group ranks     |
+| `clearStage`            | `stageId`: removes its groups and matches while none started                               |
+| `replaceFinalRound`     | `sourceStageId`, `round`: replaces every other stage in one write, see below               |
+| `updateDetails`         | `name`, `date`, `venue` (or null), `sponsor` (or null), `hideRanking`                      |
+| `generateGroupSchedule` | `stageId`, `start?`                                                                        |
+| `addBracket`            | `stageId`, `bracket`: `placement` / `semifinal` / `quarterfinal` with `groupIds`, `start?` |
+| `reorderMatches`        | `stageId`, `order` (every match id of the stage), `start?`; answers `data.conflicts`       |
+| `setRankOverride`       | `groupId`, `teamId`, `rank` (null removes), `reason`                                       |
+| `setShootout`           | `groupId`, `teamIds` (best first, null removes)                                            |
+| `drawLots`              | draws the lot seed once, from a cryptographic source                                       |
+| `setVisibility`         | `visibility`: `draft` / `public`; no teams or plan: `422 notReady` with `missing`          |
+| `rotateHelperLink`      | `label`, `replaces?`; answers `data.token` and `data.linkId` once                          |
+| `revokeHelperLink`      | `linkId`                                                                                   |
 
 **Final round.** `replaceFinalRound` removes every stage except `sourceStageId` (none of their
 matches may have started) and plans the new final round, in one write. `round` is one of:

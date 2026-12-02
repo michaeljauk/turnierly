@@ -1,4 +1,6 @@
 // Types of activity.js for the tests and the organiser page.
+import type { AuditSentenceKey } from "../../src/room/audit";
+
 export interface ActivityView {
   matchNumber: (matchId: string) => number | null;
   sideName: (matchId: string, side: "home" | "away") => string | null;
@@ -21,10 +23,10 @@ export interface ActivityTexts {
   now: string;
   penaltiesCleared: string;
   unknown: string;
-  sentences: Record<string, string>;
+  sentences: Record<AuditSentenceKey, string>;
 }
 
-export function sentenceKey(entry: AuditEntry): string;
+export function sentenceKey(entry: AuditEntry): AuditSentenceKey;
 export function activityLine(options: {
   entry: AuditEntry;
   view: ActivityView;

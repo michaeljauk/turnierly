@@ -1178,12 +1178,12 @@ tr.sortable {
   margin: 12px 0;
 }
 
-/* Group boards are trays on the white step card: a faint tint, white team chips on it. */
+/* Group boards are boxes on the white step card: a thin full border, no tinted ground. */
 .group-box {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: var(--s3);
-  background: var(--surface-2);
+  background: var(--surface);
   min-height: 120px;
 }
 
@@ -2197,6 +2197,11 @@ body:has(> .topbar) > main.page.narrow {
   gap: 8px;
 }
 
+/* Buttons of the helper's lists are tapped with a thumb: at least 44 px high. */
+.stuck .button.small {
+  min-height: 44px;
+}
+
 .not-sent-head {
   display: flex;
   flex-wrap: wrap;
@@ -2364,8 +2369,7 @@ h2 + .helper-card:not(.live, .done) button.big.primary {
 }
 
 /* A start button that is off (the helper link ended) looks off, whichever card it sits on. */
-.helper-card:not(.live, .done) button.big.primary:disabled,
-h2 + .helper-card:not(.live, .done) button.big.primary:disabled {
+.helper-card:not(.live, .done) button.big.primary:disabled {
   background: var(--surface-2);
   border-color: var(--line);
   color: var(--ink-2);
