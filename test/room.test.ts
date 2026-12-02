@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { finalRanking } from "../src/core/final-ranking";
 import { evaluateTournament } from "../src/core/resolve";
 import type { TournamentState } from "../src/core/types";
-import type { AdminSnapshot, PublicSnapshot } from "../src/room/snapshot";
+import type { AdminSnapshot, HelperSnapshot, PublicSnapshot } from "../src/room/snapshot";
 import type { AuditEntry } from "../src/tournament-room";
 import { call, command, json, setUpCup, signInAs } from "./helpers/api";
 
@@ -394,3 +394,73 @@ describe("lots and the public snapshot", () => {
     expect(pub.helperLinks).toBeUndefined();
   });
 });
+
+describe("the helper snapshot", () => {
+  const STORED_IDS = 50;
+  const ENTRIES = STORED_IDS + 5;
+
+  it("names the link's own entries, newest first, at most 50, and no other snapshot names any", async () => {
+    const { cookie } = await signInAs();
+    const slug = "helper-snapshot-ids";
+    const { token } = await setUpCup(cookie, slug);
+    const first = (await helperState(token)).matches.find((m) => m.groupId !== null);
+    if (!first) throw new Error("the cup has a group match");
+    expect((await helperCommand(token, { type: "startMatch", matchId: first.id })).status).toBe(
+      200,
+    );
+    const other = await secondHelperLink(cookie, slug);
+    const goal = { type: "goal", matchId: first.id, side: "home", delta: 1 };
+    const idOf = (n: number) => `own-${String(n).padStart(4, "0")}`;
+    for (let n = 0; n < ENTRIES; n++) {
+      expect((await helperCommand(token, { ...goal, clientId: idOf(n) })).status).toBe(200);
+    }
+    expect((await helperCommand(other, { ...goal, clientId: "other-0001" })).status).toBe(200);
+
+    const mine = await helperState(token);
+    const theirs = await helperState(other);
+    expect(mine.storedClientIds).toEqual(
+      Array.from({ length: STORED_IDS }, (_, n) => idOf(ENTRIES - 1 - n)),
+    );
+    expect(theirs.storedClientIds).toEqual(["other-0001"]);
+
+    const publish = await command(cookie, slug, {
+      type: "setVisibility",
+      visibility: "public",
+      expectedVersion: (await adminState(cookie, slug)).version,
+    });
+    expect(publish.status).toBe(200);
+    const adminText = await (
+      await call(`/api/v1/admin/tournaments/${slug}/state`, { cookie })
+    ).text();
+    const adminAnswer = await call(`/api/v1/admin/tournaments/${slug}/commands`, {
+      cookie,
+      body: {
+        type: "goal",
+        matchId: first.id,
+        side: "away",
+        delta: 1,
+        expectedVersion: (await adminState(cookie, slug)).version,
+      },
+    });
+    expect(adminAnswer.status).toBe(200);
+    const publicRead = await call(`/api/v1/tournaments/${slug}`);
+    expect(publicRead.status).toBe(200);
+    for (const text of [adminText, await adminAnswer.text(), await publicRead.text()]) {
+      expect(text).not.toContain("storedClientIds");
+    }
+  });
+});
+
+async function helperState(token: string): Promise<HelperSnapshot> {
+  return json<HelperSnapshot>(await call(`/api/v1/helper/${token}/state`));
+}
+
+/** A second helper link of the tournament; the first one keeps working. */
+async function secondHelperLink(cookie: string, slug: string): Promise<string> {
+  const res = await command(cookie, slug, {
+    type: "rotateHelperLink",
+    label: "Feld 2",
+    expectedVersion: (await adminState(cookie, slug)).version,
+  });
+  return (await json<{ data: { token: string } }>(res)).data.token;
+}
