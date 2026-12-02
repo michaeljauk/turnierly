@@ -934,6 +934,21 @@ export function applyResultCommand(
 }
 
 /**
+ * A helper changes the shoot-out only while the match runs. After Abpfiff the result stands, and
+ * only the organisers correct it.
+ */
+export function assertHelperMayChangePenalties(state: TournamentState, matchId: string): void {
+  const match = findMatch(state, matchId);
+  if (match.status === "final") {
+    throw new CommandError(
+      "penaltiesFinal",
+      `match ${match.number} is final; only the organisers change its shoot-out`,
+      409,
+    );
+  }
+}
+
+/**
  * A shoot-out result fits a match that may record one (`penaltiesAllowed`), after a level score,
  * and only when it names a winner.
  */

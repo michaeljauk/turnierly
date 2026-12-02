@@ -54,6 +54,29 @@ describe("penalties in the room", () => {
     expect(deciding.status).toBe(200);
   });
 
+  it("lets only the organisers change the shoot-out after Abpfiff", async () => {
+    const { cookie } = await signInAs();
+    const { token } = await setUpCup(cookie, "pens-final");
+    await playGroups(cookie, "pens-final", token);
+    const seen = await levelKnockout(token, SEMIFINAL);
+    const pens = (penalties: { home: number; away: number }, expectedVersion: number) => ({
+      type: "setPenalties",
+      matchId: SEMIFINAL,
+      penalties,
+      expectedVersion,
+    });
+    expect((await helperCommand(token, pens({ home: 4, away: 3 }, seen))).status).toBe(200);
+    const finished = await helperCommand(token, { type: "finishMatch", matchId: SEMIFINAL });
+    const { version } = await json<{ version: number }>(finished);
+    const helper = await helperCommand(token, pens({ home: 5, away: 3 }, version));
+    expect({ status: helper.status, code: (await json(helper)).code }).toEqual({
+      status: 409,
+      code: "penaltiesFinal",
+    });
+    const organiser = await command(cookie, "pens-final", pens({ home: 5, away: 3 }, version));
+    expect(organiser.status).toBe(200);
+  });
+
   it("refuses a shoot-out in a group match", async () => {
     const { cookie } = await signInAs();
     const { token } = await setUpCup(cookie, "pens-group");

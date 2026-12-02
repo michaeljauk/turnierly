@@ -105,8 +105,9 @@ describe("Abpfiff in a level knockout match", () => {
   it("opens the shoot-out entry, refuses a level shoot-out, then asks with the full result", () => {
     const p = page();
     const finish = () => p.actions.finish({ match: knockout, shown: level, version: 30 });
+    expect(p.actions.penaltyCounts(knockout, level)).toBeNull();
     finish();
-    expect(p.actions.fullTime(M)).toBe(true);
+    expect(p.actions.penaltyCounts(knockout, level)).toEqual({ home: 0, away: 0 });
     expect(p.questions).toEqual([]);
     finish();
     expect(p.toasts.at(-1)?.text).toBe("Beim Neunmeterschießen braucht es einen Sieger.");
@@ -117,6 +118,33 @@ describe("Abpfiff in a level knockout match", () => {
       { type: "setPenalties", matchId: M, penalties: { home: 1, away: 0 }, expectedVersion: 30 },
       { type: "finishMatch", matchId: M },
     ]);
+  });
+
+  it("after the confirmed Abpfiff shows no counter and offers no second Abpfiff", () => {
+    const p = page();
+    const finish = () => p.actions.finish({ match: knockout, shown: level, version: 30 });
+    p.actions.countPenalty({ matchId: M, counts: { home: 1, away: 0 }, side: "home", delta: 1 });
+    finish();
+    expect(p.actions.finishing(M)).toBe(true);
+    expect(p.actions.penaltyCounts(knockout, level)).toBeNull();
+    p.actions.countPenalty({ matchId: M, counts: { home: 2, away: 0 }, side: "away", delta: 1 });
+    expect(p.actions.penaltyCounts(knockout, level)).toBeNull();
+    finish();
+    expect(p.questions).toHaveLength(1);
+    expect(p.queue().map((e) => e.command.type)).toEqual(["setPenalties", "finishMatch"]);
+  });
+
+  it("offers Abpfiff again once the queued one is taken back", () => {
+    const p = page();
+    p.actions.finish({
+      match: knockout,
+      shown: { ...level, score: { home: 2, away: 1 } },
+      version: 30,
+    });
+    expect(p.actions.finishing(M)).toBe(true);
+    const last = p.actions.lastEntry(M);
+    if (last) p.actions.undoEntry(M, last);
+    expect(p.actions.finishing(M)).toBe(false);
   });
 
   it("sends nothing when the helper says no", () => {
@@ -130,8 +158,8 @@ describe("Abpfiff in a level knockout match", () => {
     const p = page();
     p.actions.countPenalty({ matchId: M, counts: { home: 0, away: 0 }, side: "away", delta: 1 });
     p.actions.forgetEnded([M]);
-    expect(p.actions.draft(M)).toEqual({ home: 0, away: 1 });
+    expect(p.actions.penaltyCounts(knockout, level)).toEqual({ home: 0, away: 1 });
     p.actions.forgetEnded([]);
-    expect(p.actions.draft(M)).toBeNull();
+    expect(p.actions.penaltyCounts(knockout, level)).toBeNull();
   });
 });

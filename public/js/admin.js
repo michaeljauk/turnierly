@@ -27,6 +27,7 @@ import { createReload, takeNewerSnapshot } from "./adopt-answer.js";
 import { createSender } from "./command-sender.js";
 import { issueItems } from "./error-text.js";
 import { helperLinkUrl, planFields } from "./helper-view.js";
+import { penaltiesAllowed } from "./match-rules.js";
 import { problemsState } from "./publish-problems.js";
 import { connectShared } from "./live-pool.js";
 import "./nav.js";
@@ -1428,6 +1429,15 @@ function scoreInputs(m, key, value) {
   );
 }
 
+/**
+ * The shoot-out field of a result row: at a level score, and only in a match that may record a
+ * shoot-out (`penaltiesAllowed`), so the page never offers what the room refuses.
+ */
+const offersPenalties = (m) =>
+  Boolean(m.score) &&
+  m.score.home === m.score.away &&
+  penaltiesAllowed(m, snap.state.settings.tiebreakOrder);
+
 function renderResults() {
   const rows = snap.matches.map((m) => {
     const row = h("tr", { class: m.status });
@@ -1458,7 +1468,7 @@ function renderResults() {
           "button ghost small",
         ),
       );
-      if (m.score && m.score.home === m.score.away) {
+      if (offersPenalties(m)) {
         actions.push(
           button(
             t.helper.savePenalties,
@@ -1503,7 +1513,7 @@ function renderResults() {
         "td",
         {},
         m.status === "scheduled" ? "" : scoreInputs(m, "s", m.score),
-        m.score && m.score.home === m.score.away
+        offersPenalties(m)
           ? h("span", { class: "pen" }, `${t.helper.penalties} `, scoreInputs(m, "p", m.penalties))
           : null,
         m.needsPenalties ? h("small", { class: "warn", text: t.helper.finishBlocked }) : null,

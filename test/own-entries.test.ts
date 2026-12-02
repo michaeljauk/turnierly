@@ -137,20 +137,25 @@ describe("taking back a named entry", () => {
 });
 
 describe("the shown result", () => {
+  const shown = (
+    queue: Parameters<typeof shownResult>[0]["queue"],
+    storedClientIds: string[] = [],
+  ) => shownResult({ match, queue, storedClientIds });
+
   it("adds queued goals and drops a goal that a queued undo takes back", () => {
-    expect(shownResult(match, [queued("c-1")]).score).toEqual({ home: 2, away: 0 });
+    expect(shown([queued("c-1")]).score).toEqual({ home: 2, away: 0 });
     const undo = queued("u-1", { type: "undo", matchId: M });
-    expect(shownResult(match, [queued("c-1"), undo]).score).toEqual({ home: 1, away: 0 });
+    expect(shown([queued("c-1"), undo]).score).toEqual({ home: 1, away: 0 });
   });
 
   it("drops a stored goal that a queued undo names", () => {
     const undo = queued("u-1", { type: "undo", matchId: M, entryVersion: 7 }, { undoes: goal() });
-    expect(shownResult(match, [undo]).score).toEqual({ home: 0, away: 0 });
+    expect(shown([undo]).score).toEqual({ home: 0, away: 0 });
   });
 
   it("shows nothing for an undo narrowed to a discarded entry before its answer", () => {
     const undo = queued("u-1", { type: "undo", matchId: M }, { target: "c-0", undoes: goal() });
-    expect(shownResult(match, [undo]).score).toEqual({ home: 1, away: 0 });
+    expect(shown([undo]).score).toEqual({ home: 1, away: 0 });
   });
 
   it("shows queued penalties", () => {
@@ -159,17 +164,33 @@ describe("the shown result", () => {
       matchId: M,
       penalties: { home: 4, away: 3 },
     });
-    expect(shownResult(match, [pens]).penalties).toEqual({ home: 4, away: 3 });
+    expect(shown([pens]).penalties).toEqual({ home: 4, away: 3 });
+  });
+
+  it("does not count a queued goal again that the snapshot holds", () => {
+    expect(shown([queued("c-1")], ["c-1"]).score).toEqual({ home: 1, away: 0 });
+  });
+
+  it("does not take back a goal again when the snapshot holds the undo", () => {
+    const undo = queued("u-1", { type: "undo", matchId: M, entryVersion: 7 }, { undoes: goal() });
+    expect(shown([undo], ["u-1"]).score).toEqual({ home: 1, away: 0 });
+  });
+
+  it("takes back a goal the snapshot holds when its undo is not stored yet", () => {
+    const undo = queued("u-1", { type: "undo", matchId: M }, { undoes: goal() });
+    expect(shown([queued("c-1"), undo], ["c-1"]).score).toEqual({ home: 0, away: 0 });
+  });
+
+  it("takes back the goal the undo names, not an older queued one", () => {
+    const away = queued("c-0", { type: "goal", matchId: M, side: "away", delta: 1 });
+    const undo = queued("u-1", { type: "undo", matchId: M }, { undoes: goal() });
+    expect(shown([away, queued("c-1"), undo], ["c-1"]).score).toEqual({ home: 0, away: 1 });
   });
 });
 
 describe("one request of the queue", () => {
-  it("starts no request while the browser is offline", () => {
-    expect(prepareSend(state([queued("c-1")]), false)).toBeNull();
-  });
-
   it("marks the entry as sent before the request starts", () => {
-    const request = prepareSend(state([queued("c-1")]), true);
+    const request = prepareSend(state([queued("c-1")]));
     expect(request?.queue.map((e) => e.attempted)).toEqual([true]);
     expect(request?.body).toEqual({ ...goal(), clientId: "c-1" });
   });
@@ -186,5 +207,52 @@ describe("one request of the queue", () => {
     });
     expect(result.state.entries[M]).toEqual([12]);
     expect(known).toEqual({ 12: { clientId: "c-1", command: goal() } });
+  });
+
+  it("keeps an entry for the next try when the request got no answer", () => {
+    const request = prepareSend(state([queued("c-1")]));
+    if (!request) throw new Error("a request expected");
+    const { result } = takeAnswer({
+      state: state(request.queue),
+      known: {},
+      entry: request.entry,
+      command: request.command,
+      status: 0,
+      body: null,
+    });
+    expect(result.outcome).toBe("retry");
+    expect(result.state.queue).toEqual([{ ...queued("c-1"), attempted: true }]);
+  });
+});
+
+describe("a refused shoot-out", () => {
+  const pens = queued("p-1", {
+    type: "setPenalties",
+    matchId: M,
+    penalties: { home: 4, away: 3 },
+    expectedVersion: 9,
+  });
+  const finish = queued("f-1", { type: "finishMatch", matchId: M });
+  const other = queued("g-2", { type: "goal", matchId: "B-r1-1", side: "home", delta: 1 });
+  const answer = (status: number, body: object) =>
+    takeAnswer({
+      state: state([{ ...pens, attempted: true }, finish, other]),
+      known: {},
+      entry: pens,
+      command: pens.command,
+      status,
+      body,
+    });
+
+  it("takes the Abpfiff confirmed with it out of the queue", () => {
+    const { result, finishDropped } = answer(409, { code: "versionConflict" });
+    expect(finishDropped).toBe(true);
+    expect(result.state.queue).toEqual([other]);
+  });
+
+  it("leaves the Abpfiff in the queue when the shoot-out is stored", () => {
+    const { result, finishDropped } = answer(200, { changed: true, version: 10 });
+    expect(finishDropped).toBe(false);
+    expect(result.state.queue).toEqual([finish, other]);
   });
 });

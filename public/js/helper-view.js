@@ -84,8 +84,19 @@ function recentMatches(snapshot) {
 }
 
 /**
- * One field. The current match is the live one, else the next to start. While a match runs on
- * the field, no other match of the field offers Anpfiff: one field plays one match at a time.
+ * True when no match runs on the field. Only then does a match of the field offer Anpfiff: one
+ * field plays one match at a time. Both views use it.
+ *
+ * @param {ViewMatch[]} matches
+ * @param {number} field
+ * @returns {boolean}
+ */
+export function fieldFree(matches, field) {
+  return !matches.some((m) => m.field === field && m.status === "live");
+}
+
+/**
+ * One field. The current match is the live one, else the next to start.
  *
  * @param {ViewSnapshot} snapshot
  * @param {number} field
@@ -98,7 +109,7 @@ function oneField(snapshot, field) {
   const done = recentMatches(snapshot)
     .filter((m) => m.field === field)
     .slice(0, RECENT);
-  const free = live.length === 0;
+  const free = fieldFree(snapshot.matches, field);
   const upcomingCards = upcoming.map((m, i) =>
     card(m, "upcoming", { canStart: free, lead: i === 0 }),
   );
@@ -120,7 +131,7 @@ function oneField(snapshot, field) {
 
 /**
  * Every field, grouped by field: the live matches, the next matches of the plan and the newest
- * finished ones, as on a page without a field.
+ * finished ones. A field with a live match offers no Anpfiff (`fieldFree`).
  *
  * @param {ViewSnapshot} snapshot
  * @returns {AllView}
@@ -132,9 +143,10 @@ function allFields(snapshot) {
   const done = recentMatches(snapshot).slice(0, RECENT);
   const fields = planFields(snapshot).map((field) => {
     const mine = (/** @type {ViewMatch[]} */ list) => list.filter((m) => m.field === field);
+    const canStart = fieldFree(snapshot.matches, field);
     const cards = [
       ...mine(live).map((m) => card(m, "live")),
-      ...mine(upcoming).map((m, i) => card(m, "upcoming", { canStart: true, lead: i === 0 })),
+      ...mine(upcoming).map((m, i) => card(m, "upcoming", { canStart, lead: i === 0 })),
       ...mine(done).map((m) => card(m, "done")),
     ];
     return { field, cards };

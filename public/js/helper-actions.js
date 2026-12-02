@@ -3,7 +3,7 @@
 // link under the score takes back the newest own entry; Abpfiff asks with the full result.
 // Refusals show as a toast too: it sits near the thumb, where the helper tapped.
 
-import { finishStep, countPenalty } from "./penalty-entry.js";
+import { countPenalty, finishQueued, finishStep, penaltyEntry } from "./penalty-entry.js";
 import { newestOwnEntry, takeBack } from "./own-entries.js";
 import { addEntry } from "./policy.js";
 
@@ -42,6 +42,20 @@ export function createHelperActions(deps) {
   const { load, save, known, drafts, newClientId, changed, toast, ask, texts } = deps;
   /** Matches whose Abpfiff was tapped at a level score: the shoot-out entry shows. */
   const fullTime = new Set();
+
+  /**
+   * What the shoot-out rules (`penalty-entry.js`) need to know about the match on this phone.
+   *
+   * @param {PenaltyMatch} match
+   * @param {Shown} shown
+   */
+  const entryInput = (match, shown) => ({
+    match,
+    shown,
+    draft: drafts.load()[match.id] ?? null,
+    fullTime: fullTime.has(match.id),
+    finishQueued: finishQueued(load().queue, match.id),
+  });
 
   /**
    * Queues the commands in order. An undo that the Undo gate refuses is not queued.
@@ -112,34 +126,42 @@ export function createHelperActions(deps) {
     undoEntry: (matchId, entry) => takeBackEntry(matchId, entry),
 
     /**
-     * The shoot-out counts the phone holds for the match, or null.
+     * True while an Abpfiff of the match waits in the queue: the card offers no second one.
      *
      * @param {string} matchId
      */
-    draft: (matchId) => drafts.load()[matchId] ?? null,
-
-    /** @param {string} matchId */
-    fullTime: (matchId) => fullTime.has(matchId),
+    finishing: (matchId) => finishQueued(load().queue, matchId),
 
     /**
-     * +1 or -1 in the shoot-out. The counts stay on the phone until Abpfiff.
+     * The counts the shoot-out entry of the match shows (`penaltyEntry`), or null for none.
+     *
+     * @param {PenaltyMatch} match
+     * @param {Shown} shown
+     */
+    penaltyCounts: (match, shown) => penaltyEntry(entryInput(match, shown)),
+
+    /**
+     * +1 or -1 in the shoot-out. The counts stay on the phone until Abpfiff. While an Abpfiff of
+     * the match waits in the queue, the counts are what the queue sends and do not change.
      *
      * @param {{ matchId: string, counts: Score, side: "home" | "away", delta: 1 | -1 }} tap
      */
     countPenalty({ matchId, counts, side, delta }) {
+      if (finishQueued(load().queue, matchId)) return;
       drafts.save({ ...drafts.load(), [matchId]: countPenalty(counts, side, delta) });
       changed();
     },
 
     /**
      * Abpfiff (`finishStep`): opens the shoot-out entry, refuses a level shoot-out, or asks with
-     * the full result and sends the shoot-out and the end of the match.
+     * the full result and sends the shoot-out and the end of the match. After the confirmed
+     * Abpfiff the phone drops its counts: the queue holds them now.
      *
      * @param {{ match: PenaltyMatch, shown: Shown, version: number }} input
      */
     finish({ match, shown, version }) {
-      const draft = drafts.load()[match.id] ?? null;
-      const step = finishStep({ match, shown, draft, fullTime: fullTime.has(match.id), version });
+      const step = finishStep({ ...entryInput(match, shown), version });
+      if (step.kind === "queued") return;
       if (step.kind === "openPenalties") {
         fullTime.add(match.id);
         changed();
@@ -150,6 +172,9 @@ export function createHelperActions(deps) {
         return;
       }
       if (!ask(texts.finishQuestion(match, shown, step.penalties))) return;
+      const { [match.id]: _sent, ...kept } = drafts.load();
+      drafts.save(kept);
+      fullTime.delete(match.id);
       enqueue(step.commands);
     },
 

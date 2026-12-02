@@ -345,7 +345,7 @@ export const en = {
       intro:
         "A helper link enters results for this tournament, without an account. Anyone with the link can enter results.",
       label: "Label (e.g. Field 1)",
-      forField: "Opens only this field",
+      forField: "Shows only this field",
       create: "Create link",
       once: "The link shows only now. Copy it or let the helper scan the QR code.",
       revoke: "Revoke",
@@ -512,6 +512,7 @@ export const en = {
         "The tournament is not ready to be published. Add first what the list says is missing.",
       penaltiesLevel: "A penalty shoot-out needs a winner. Enter the result with the winner.",
       penaltiesInGroupMatch: "A group match has no penalty shoot-out. Enter only the score.",
+      penaltiesFinal: "The match has ended. Only the organisers change its shoot-out now.",
       alreadyDrawn: "The lots are drawn and stand. Ask the organisers if it is wrong.",
       reasonRequired: "A place by hand needs a reason. Enter a reason.",
       cannotSchedule:
@@ -630,6 +631,8 @@ export const en = {
       undo: "Undo",
       finishBlocked: "Level: enter the penalties before full time.",
       finishConfirm: "Full time for match {n} at {score}?",
+      finishQueued: "Full time is entered and is being sent.",
+      finishNotSent: "Full time not sent: {message}",
       queued: "{n} entries wait for the network.",
       queuedOne: "1 entry waits for the network.",
       resending: "{n} entries are being sent again.",

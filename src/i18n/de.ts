@@ -335,7 +335,7 @@ export const de: Messages = {
       intro:
         "Ein Helferlink trägt Ergebnisse für dieses Turnier ein, ohne Konto. Wer den Link hat, kann Ergebnisse eintragen.",
       label: "Bezeichnung (z. B. Feld 1)",
-      forField: "Öffnet nur dieses Feld",
+      forField: "Zeigt nur dieses Feld",
       create: "Link erstellen",
       once: "Der Link ist nur jetzt zu sehen. Kopiere ihn oder lass den Helfer den QR-Code scannen.",
       revoke: "Widerrufen",
@@ -512,6 +512,8 @@ export const de: Messages = {
         "Beim Neunmeterschießen braucht es einen Sieger. Trage das Ergebnis mit dem Sieger ein.",
       penaltiesInGroupMatch:
         "In einem Gruppenspiel gibt es kein Neunmeterschießen. Trage nur den Spielstand ein.",
+      penaltiesFinal:
+        "Das Spiel ist schon abgepfiffen. Das Neunmeterschießen ändert jetzt nur die Turnierleitung.",
       alreadyDrawn:
         "Das Los ist schon gezogen und gilt. Frag die Turnierleitung, wenn es nicht stimmt.",
       reasonRequired: "Ein Platz von Hand braucht einen Grund. Trage einen Grund ein.",
@@ -639,6 +641,8 @@ export const de: Messages = {
       undo: "Rückgängig",
       finishBlocked: "Unentschieden: trage vor dem Abpfiff das Neunmeterschießen ein.",
       finishConfirm: "Abpfiff für Spiel {n} beim Stand {score}?",
+      finishQueued: "Abpfiff ist eingetragen und wird gesendet.",
+      finishNotSent: "Abpfiff nicht gesendet: {message}",
       queued: "{n} Eingaben warten auf das Netz.",
       queuedOne: "1 Eingabe wartet auf das Netz.",
       resending: "{n} Eingaben werden erneut gesendet.",

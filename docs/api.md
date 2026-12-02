@@ -465,9 +465,21 @@ revoke one link without the others.
 
 | Method | Path                      |                                            |
 | ------ | ------------------------- | ------------------------------------------ |
-| GET    | `/helper/:token/state`    | public snapshot, also for a draft          |
+| GET    | `/helper/:token/state`    | helper snapshot, also for a draft          |
 | POST   | `/helper/:token/commands` | result commands only, else `403 forbidden` |
-| GET    | `/helper/:token/ws`       | WebSocket with public snapshots            |
+| GET    | `/helper/:token/ws`       | WebSocket with helper snapshots            |
+
+The **helper snapshot** is the public snapshot plus `storedClientIds`: the client ids of the
+link's newest stored entries, newest first, at most 50. The state, the live updates and the
+command answers of a helper link all carry it. A helper page shows its queued entries on top of
+the snapshot and skips an entry whose client id is in the list: the snapshot already holds it,
+also when the live update arrives before the answer to the entry. Public pages never get the list.
+
+After Abpfiff a helper cannot change the shoot-out of the match: `setPenalties` on a final match
+answers `409 penaltiesFinal`. Organisers can.
+
+A helper link may name a field: `/h/<token>?field=N`. The page then shows that field only. The
+field is a view of the page, not a limit of the link: the link enters results for every match.
 
 ## Speed beacon
 

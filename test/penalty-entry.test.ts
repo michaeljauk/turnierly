@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { countPenalty, finishStep, penaltyEntry } from "../public/js/penalty-entry.js";
+import {
+  countPenalty,
+  finishQueued,
+  finishStep,
+  penaltyEntry,
+} from "../public/js/penalty-entry.js";
 import { resultLine } from "../public/js/score.js";
 
 /** The shoot-out on the helper page: only where the match needs a winner, by +1 per side. */
@@ -9,28 +14,43 @@ const group = { id: "A-r1-1", number: 1, groupId: "A", status: "live" };
 const level = { score: { home: 2, away: 2 }, penalties: null };
 const ahead = { score: { home: 2, away: 1 }, penalties: null };
 
+const entry = (input: Omit<Parameters<typeof penaltyEntry>[0], "finishQueued">) =>
+  penaltyEntry({ ...input, finishQueued: false });
+
 describe("the shoot-out entry", () => {
   it("never shows in a group match", () => {
-    expect(penaltyEntry({ match: group, shown: level, draft: null, fullTime: true })).toBeNull();
+    expect(entry({ match: group, shown: level, draft: null, fullTime: true })).toBeNull();
     expect(
-      penaltyEntry({ match: group, shown: level, draft: { home: 1, away: 0 }, fullTime: true }),
+      entry({ match: group, shown: level, draft: { home: 1, away: 0 }, fullTime: true }),
     ).toBeNull();
   });
 
   it("shows in a level knockout match once full time came", () => {
-    expect(
-      penaltyEntry({ match: knockout, shown: level, draft: null, fullTime: false }),
-    ).toBeNull();
-    expect(penaltyEntry({ match: knockout, shown: level, draft: null, fullTime: true })).toEqual({
+    expect(entry({ match: knockout, shown: level, draft: null, fullTime: false })).toBeNull();
+    expect(entry({ match: knockout, shown: level, draft: null, fullTime: true })).toEqual({
       home: 0,
       away: 0,
     });
     const draft = { home: 3, away: 2 };
-    expect(penaltyEntry({ match: knockout, shown: level, draft, fullTime: false })).toEqual(draft);
+    expect(entry({ match: knockout, shown: level, draft, fullTime: false })).toEqual(draft);
   });
 
   it("hides when the score is not level", () => {
-    expect(penaltyEntry({ match: knockout, shown: ahead, draft: null, fullTime: true })).toBeNull();
+    expect(entry({ match: knockout, shown: ahead, draft: null, fullTime: true })).toBeNull();
+  });
+
+  it("hides while an Abpfiff of the match waits in the queue", () => {
+    const draft = { home: 3, away: 2 };
+    const input = { match: knockout, shown: level, draft, fullTime: true };
+    expect(penaltyEntry({ ...input, finishQueued: true })).toBeNull();
+    expect(penaltyEntry({ ...input, finishQueued: false })).toEqual(draft);
+  });
+
+  it("knows an Abpfiff of the match in the queue, sent or not", () => {
+    const sent = { command: { type: "finishMatch", matchId: knockout.id }, attempted: true };
+    const other = { command: { type: "finishMatch", matchId: group.id } };
+    expect(finishQueued([other, sent], knockout.id)).toBe(true);
+    expect(finishQueued([other], knockout.id)).toBe(false);
   });
 
   it("counts with +1 and -1 per side, never below 0", () => {
@@ -47,6 +67,7 @@ describe("Abpfiff", () => {
       shown: level,
       draft: null,
       fullTime: false,
+      finishQueued: false,
       version: 40,
       ...input,
     });
@@ -83,6 +104,10 @@ describe("Abpfiff", () => {
       penalties: { home: 4, away: 3 },
       commands: [{ type: "finishMatch", matchId: knockout.id }],
     });
+  });
+
+  it("does nothing while an Abpfiff of the match waits in the queue", () => {
+    expect(step({ draft: { home: 4, away: 3 }, finishQueued: true })).toEqual({ kind: "queued" });
   });
 
   it("asks at once in a group match, also at a level score", () => {

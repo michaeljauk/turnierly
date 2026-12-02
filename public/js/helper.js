@@ -27,7 +27,6 @@ import { fieldOf, helperView, planFields } from "./helper-view.js";
 import { connectLive } from "./live.js";
 import { COMMAND_TIMEOUT_MS } from "./net.js";
 import { laterSnapshot, rollsBack, snapshotGate } from "./optimistic.js";
-import { penaltyEntry } from "./penalty-entry.js";
 import {
   closeNotSent,
   connectionState,
@@ -402,8 +401,7 @@ async function flush() {
       if (linkEnded) break;
       inRequest = true;
       const queued = loadState();
-      // Offline no request starts: the `online` event sends the queue.
-      const request = prepareSend(queued, navigator.onLine);
+      const request = prepareSend(queued);
       if (!request) {
         // Nothing waits (another tab may have sent it): a failed try no longer says anything.
         lastTry = lastTryAfterChange(queued.queue, lastTry);
@@ -472,6 +470,10 @@ async function flush() {
       } else if (linkEnded) {
         // The notice no longer shows single answers: the entry joins the ones the link ended on.
         reportDropped([entry]);
+      } else if (answer.finishDropped) {
+        // The Abpfiff confirmed with the refused shoot-out did not go: said near the thumb.
+        notice("");
+        toast({ text: fmt(t.helper.finishNotSent, { message: errorText(res.body) }) });
       } else {
         // A refused goal or penalty entry left the shown score: say that it is back.
         const refused = fmt(t.helper.dropped, {
@@ -561,12 +563,7 @@ function goalRow(match, side) {
  * until Abpfiff sends them.
  */
 function penaltyBlock(match, shown) {
-  const counts = penaltyEntry({
-    match,
-    shown,
-    draft: actions.draft(match.id),
-    fullTime: actions.fullTime(match.id),
-  });
+  const counts = actions.penaltyCounts(match, shown);
   if (!counts) return null;
   const row = (side) => {
     const count = (delta) => () => actions.countPenalty({ matchId: match.id, counts, side, delta });
@@ -635,7 +632,11 @@ function matchHead(match) {
  * shoot-out when it needs one, and Abpfiff in its own row at the bottom.
  */
 function liveCard(match) {
-  const shown = shownResult(match, shownQueue());
+  const shown = shownResult({
+    match,
+    queue: shownQueue(),
+    storedClientIds: snapshot.storedClientIds,
+  });
   return h(
     "article",
     { class: "helper-card live", "data-match": match.id },
@@ -655,16 +656,13 @@ function liveCard(match) {
     h(
       "div",
       { class: "finish-row" },
-      bigButton(
-        t.helper.finish,
-        () =>
-          actions.finish({
-            match,
-            shown,
-            version: snapshot.version,
-          }),
-        { class: "primary" },
-      ),
+      actions.finishing(match.id)
+        ? h("p", { class: "muted", text: t.helper.finishQueued })
+        : bigButton(
+            t.helper.finish,
+            () => actions.finish({ match, shown, version: snapshot.version }),
+            { class: "primary" },
+          ),
     ),
   );
 }
@@ -815,8 +813,8 @@ function viewCard({ match, kind, canStart, lead }) {
 }
 
 /**
- * The matches of one field: the current match, the next one below it, the rest folded under
- * "Weitere Spiele".
+ * The matches of one field under its name: the current match, the next one below it, the rest
+ * folded under "Weitere Spiele".
  */
 function fieldSections(view) {
   if (!view.current && view.more.length === 0) return [noMatches()];
@@ -830,6 +828,7 @@ function fieldSections(view) {
     moreOpen = more.open;
   });
   return [
+    h("h2", { text: fmt(t.common.field, { n: view.field }) }),
     view.current ? viewCard(view.current) : null,
     view.next ? [h("h2", { text: t.helper.afterThis }), viewCard(view.next)] : null,
     view.more.length > 0 ? more : null,
@@ -853,8 +852,9 @@ function showLink() {
   const open = live?.connected ? "online" : liveStatus === "online" ? "connecting" : liveStatus;
   const base = linkEnded ? "linkRevoked" : open;
   const state = connectionState(base, navigator.onLine, lastTry?.status);
-  // The banner says that entries wait for the network: not when only the live socket is down.
-  const noNetwork = !navigator.onLine || lastTry?.status === 0;
+  // The banner says that entries wait for the network: after a try that got no answer, not on
+  // the browser's guess alone and not when only the live socket is down.
+  const noNetwork = lastTry?.status === 0;
   slot("offline").hidden = !noNetwork || state !== "offline";
   if (snapshot) showConnection(state, snapshot);
 }
@@ -867,6 +867,8 @@ function render() {
   const select = slot("field-filter");
   const fields = planFields(snapshot);
   const field = fieldOf(location.search);
+  // A link for one field shows that field only: no choice of another field.
+  slot("field-choice").hidden = field !== null;
   if (select.options.length !== fields.length + 1) {
     select.replaceChildren(
       select.options[0],
