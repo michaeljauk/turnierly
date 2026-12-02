@@ -20,7 +20,7 @@ export const NUM_RUNS = 100;
 /** Options for `fc.assert`: the same seed and run count in every property file. */
 export const runOptions = { seed: SEED, numRuns: NUM_RUNS } as const;
 
-const START = "2027-01-09T09:00";
+export const START = "2027-01-09T09:00";
 
 /** Team ids `<prefix>1` to `<prefix>n`. */
 export const ids = (prefix: string, n: number): string[] =>
@@ -39,16 +39,28 @@ export function groupsOfSizes(sizes: readonly number[]): Group[] {
 
 export const goals = fc.integer({ min: 0, max: 7 });
 
+/** Points for a win, a draw and a loss, with loss <= draw <= win so a loss never beats a draw. */
 export const pointsRule = fc
-  .tuple(fc.integer({ min: 1, max: 5 }), fc.integer({ min: 0, max: 5 }))
-  .map(([win, draw]) => ({ win, draw: Math.min(draw, win), loss: 0 }));
+  .tuple(
+    fc.integer({ min: 1, max: 5 }),
+    fc.integer({ min: 0, max: 5 }),
+    fc.integer({ min: 0, max: 5 }),
+  )
+  .map(([win, draw, loss]) => {
+    const drawPoints = Math.min(draw, win);
+    return { win, draw: drawPoints, loss: Math.min(loss, drawPoints) };
+  });
 
-/** Criteria that rank by one number per team. Head-to-head needs the other teams, so it is not here. */
-export const SIMPLE_CRITERIA = ["points", "goalDifference", "goalsFor"] as const;
+/** Criteria that rank by one number per team. Head-to-head and penalties need the other teams. */
+const SIMPLE_CRITERIA = ["points", "goalDifference", "goalsFor"] as const;
 
-/** A non-empty selection of the simple criteria in any order, closed by lots so no tie is left. */
+/**
+ * A non-empty selection of criteria in any order, closed by lots so no tie is left. Head-to-head
+ * and penalties are in the pool: they have no value per team, so only the properties that need no
+ * such value (sums, total order, entry-order independence) can rely on them.
+ */
 export const tiebreakOrder: fc.Arbitrary<TiebreakCriterion[]> = fc
-  .shuffledSubarray([...SIMPLE_CRITERIA], { minLength: 1 })
+  .shuffledSubarray([...SIMPLE_CRITERIA, "headToHead", "penalties"] as const, { minLength: 1 })
   .map((order) => [...order, "lots"]);
 
 const playedFraction = fc.integer({ min: 0, max: 100 });
@@ -108,7 +120,14 @@ export const validTeamName: fc.Arbitrary<string> = fc
   .map(cleanTeamName)
   .filter((name) => name.length > 0);
 
+/** The longest short name the schema accepts. */
+const SHORT_NAME_MAX = 12;
+/** One run in this many has no short name. */
+const NO_SHORT_NAME_EVERY = 3;
+
 export const optionalShortName: fc.Arbitrary<string | null> = fc.option(
-  validTeamName.map((name) => cleanTeamName(name.slice(0, 5))).filter((name) => name.length > 0),
-  { nil: null },
+  validTeamName
+    .map((name) => cleanTeamName(name.slice(0, SHORT_NAME_MAX)))
+    .filter((name) => name.length > 0),
+  { nil: null, freq: NO_SHORT_NAME_EVERY },
 );

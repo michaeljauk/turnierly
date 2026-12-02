@@ -10,13 +10,14 @@ const MAX_MATCHES = 24;
 
 const finalMatch = (
   index: number,
-  [home, away, h, a]: [string, string, number, number],
+  [home, away, h, a, shootout]: [string, string, number, number, [number, number]],
 ): TableMatch => ({
   id: `m${index}`,
   homeTeamId: home,
   awayTeamId: away,
   score: { home: h, away: a },
-  penalties: null,
+  // Only a drawn match can have been decided on penalties.
+  penalties: h === a ? { home: shootout[0], away: shootout[1] } : null,
   status: "final",
 });
 
@@ -24,7 +25,9 @@ const finalMatch = (
 const group = fc.integer({ min: 2, max: 6 }).chain((n) => {
   const teamIds = ids("T", n);
   const team = fc.constantFrom(...teamIds);
-  const result = fc.tuple(team, team, goals, goals).filter(([home, away]) => home !== away);
+  const result = fc
+    .tuple(team, team, goals, goals, fc.tuple(goals, goals))
+    .filter(([home, away]) => home !== away);
   return fc.record({
     teamIds: fc.constant(teamIds),
     matches: fc
@@ -63,7 +66,63 @@ const value = (row: StandingRow, criterion: TiebreakCriterion): number => {
   }
 };
 
+const hasValue = (criterion: TiebreakCriterion): boolean =>
+  criterion === "points" || criterion === "goalDifference" || criterion === "goalsFor";
+
+/** The criteria before the first one that has no value per team (head-to-head, penalties, lots). */
+const valueCriteria = (order: readonly TiebreakCriterion[]): TiebreakCriterion[] => {
+  const end = order.findIndex((c) => !hasValue(c));
+  return order.slice(0, end === -1 ? order.length : end);
+};
+
+/** Each row beats the row below on the first criterion in which the two differ. */
+function expectRankedBy(
+  rows: readonly StandingRow[],
+  criteria: readonly TiebreakCriterion[],
+): void {
+  for (let i = 1; i < rows.length; i++) {
+    const above = rows[i - 1]!;
+    const below = rows[i]!;
+    const decisive = criteria.find((c) => value(above, c) !== value(below, c));
+    if (decisive !== undefined) {
+      expect(value(above, decisive)).toBeGreaterThan(value(below, decisive));
+    }
+  }
+}
+
 describe("group table sums", () => {
+  it("gives each team the points of its own results, seen from its side", () => {
+    fc.assert(
+      fc.property(group, (input) => {
+        const { win, draw, loss } = input.points;
+        for (const row of table(input)) {
+          const own = { won: 0, drawn: 0, lost: 0, points: 0 };
+          for (const m of input.matches) {
+            const { home, away } = m.score!;
+            const mine =
+              m.homeTeamId === row.teamId ? home : m.awayTeamId === row.teamId ? away : null;
+            if (mine === null) continue;
+            const theirs = mine === home ? away : home;
+            if (home === away) {
+              own.drawn++;
+              own.points += draw;
+            } else if (mine > theirs) {
+              own.won++;
+              own.points += win;
+            } else {
+              own.lost++;
+              own.points += loss;
+            }
+          }
+          expect({ won: row.won, drawn: row.drawn, lost: row.lost, points: row.points }).toEqual(
+            own,
+          );
+        }
+      }),
+      runOptions,
+    );
+  });
+
   it("adds the points of the rows up to the points the results give", () => {
     fc.assert(
       fc.property(group, (input) => {
@@ -150,19 +209,20 @@ describe("group table order", () => {
     );
   });
 
-  it("applies the tiebreak criteria in the configured order", () => {
+  it("applies the plain tiebreak criteria in the configured order", () => {
     fc.assert(
       fc.property(group, (input) => {
-        const criteria = input.order.filter((c) => c !== "lots");
-        const rows = table(input);
-        for (let i = 1; i < rows.length; i++) {
-          const above = rows[i - 1]!;
-          const below = rows[i]!;
-          const decisive = criteria.find((c) => value(above, c) !== value(below, c));
-          if (decisive !== undefined) {
-            expect(value(above, decisive)).toBeGreaterThan(value(below, decisive));
-          }
-        }
+        expectRankedBy(table(input), valueCriteria(input.order));
+      }),
+      runOptions,
+    );
+  });
+
+  it("ranks by the mini table of all teams when head-to-head comes first", () => {
+    fc.assert(
+      fc.property(group, (input) => {
+        const rows = table(input, { order: ["headToHead", "lots"] });
+        expectRankedBy(rows, ["points", "goalDifference", "goalsFor"]);
       }),
       runOptions,
     );

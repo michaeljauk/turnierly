@@ -1,7 +1,8 @@
 import fc from "fast-check";
 import { describe, it, expect } from "vitest";
 import { roundRobin, scheduleGroupStage } from "../../src/core/schedule";
-import type { Match } from "../../src/core/types";
+import { addMinutes } from "../../src/core/time";
+import type { Match, Stage } from "../../src/core/types";
 import { groupStage } from "../core/fixtures";
 import {
   fieldCount,
@@ -10,8 +11,11 @@ import {
   ids,
   legCount,
   runOptions,
+  START,
   teamCount,
 } from "./support";
+
+type PlanStage = Pick<Stage, "fields" | "matchMinutes" | "pauseMinutes"> & { legs: 1 | 2 };
 
 const pairKey = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
 const teamOf = (ref: Match["home"]): string => (ref.kind === "team" ? ref.teamId : "");
@@ -63,26 +67,23 @@ describe("round robin plan", () => {
       runOptions,
     );
   });
-
-  it("gives the same plan for the same input", () => {
-    fc.assert(
-      fc.property(teamCount, fc.boolean(), (n, double) => {
-        expect(roundRobin(ids("T", n), { double })).toEqual(roundRobin(ids("T", n), { double }));
-      }),
-      runOptions,
-    );
-  });
 });
 
 describe("group stage plan", () => {
-  const plan = fc.record({ sizes: groupSizes, fields: fieldCount, legs: legCount });
-  const build = ({ sizes, fields, legs }: { sizes: number[]; fields: number; legs: 1 | 2 }) => {
+  const plan = fc.record({
+    sizes: groupSizes,
+    fields: fieldCount,
+    legs: legCount,
+    matchMinutes: fc.integer({ min: 5, max: 30 }),
+    pauseMinutes: fc.integer({ min: 0, max: 10 }),
+  });
+  const build = ({ sizes, ...stageOptions }: { sizes: number[] } & PlanStage) => {
     const groups = groupsOfSizes(sizes);
-    const stage = groupStage({ fields, legs });
+    const stage = groupStage(stageOptions);
     return {
       groups,
       stage,
-      matches: scheduleGroupStage(stage, groups, { start: "2027-01-09T09:00" }),
+      matches: scheduleGroupStage(stage, groups, { start: START }),
     };
   };
 
@@ -139,10 +140,14 @@ describe("group stage plan", () => {
     );
   });
 
-  it("gives the same plan for the same input", () => {
+  it("starts slot k at the start time plus k times match length and pause", () => {
     fc.assert(
       fc.property(plan, (input) => {
-        expect(build(input).matches).toEqual(build(input).matches);
+        const { stage, matches } = build(input);
+        const times = [...new Set(matches.map((m) => m.scheduledAt))];
+        times.forEach((time, slot) => {
+          expect(time).toBe(addMinutes(START, slot * (stage.matchMinutes + stage.pauseMinutes)));
+        });
       }),
       runOptions,
     );

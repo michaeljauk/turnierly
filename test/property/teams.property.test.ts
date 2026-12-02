@@ -1,9 +1,11 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { cleanTeamName } from "../../public/js/team-name.js";
 import { tournamentStateSchema } from "../../src/core/schema";
 import { renameTeam } from "../../src/core/teams";
 import type { TournamentState } from "../../src/core/types";
 import { validateTournament } from "../../src/core/validate";
+import { adminCommandSchema, applyAdminCommand, CommandError } from "../../src/room/commands";
 import { optionalShortName, plannedTournament, runOptions, validTeamName } from "./support";
 
 const rename = fc.record({
@@ -15,14 +17,25 @@ const rename = fc.record({
 
 type Rename = typeof rename extends fc.Arbitrary<infer T> ? T : never;
 
-/** Renames one team the way the room does: only the team list changes. */
+/** Renames one team with the command the room receives. Undefined when the room refuses it. */
 function renamed(
   state: TournamentState,
   teamId: string,
   names: { name: string; shortName: string | null },
 ): TournamentState | undefined {
-  const result = renameTeam(state.teams, { teamId, names });
-  return result.ok ? { ...state, teams: result.teams } : undefined;
+  const cmd = adminCommandSchema.parse({
+    type: "renameTeam",
+    expectedVersion: 0,
+    teamId,
+    ...names,
+  });
+  if (cmd.type !== "renameTeam") throw new Error(`parsed as ${cmd.type}`);
+  try {
+    return applyAdminCommand(state, cmd).state;
+  } catch (error) {
+    if (error instanceof CommandError) return undefined;
+    throw error;
+  }
 }
 
 /** Runs `check` for every generated rename that the rules accept. */
@@ -33,6 +46,45 @@ const acceptedRename = (check: (input: Rename, teamId: string, after: Tournament
     fc.pre(after !== undefined);
     check(input, target.id, after!);
   });
+
+/** Distance from an ASCII character to its fullwidth form. */
+const FULLWIDTH_OFFSET = 0xfee0;
+
+/** Spellings of one name that the room must read as the same team name. */
+const spellings: Record<string, (name: string) => string> = {
+  same: (name) => name,
+  upper: (name) => name.toUpperCase(),
+  lower: (name) => name.toLowerCase(),
+  spaced: (name) => `  ${name.replaceAll(" ", "   ")} `,
+  fullwidth: (name) =>
+    name.replace(/[!-~]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + FULLWIDTH_OFFSET)),
+};
+
+describe("rename a team to a name another team has", () => {
+  it("refuses every spelling of that name and leaves the teams as they were", () => {
+    fc.assert(
+      fc.property(
+        plannedTournament,
+        fc.nat(),
+        fc.nat(),
+        fc.constantFrom(...Object.keys(spellings)),
+        (state, targetPick, ownerPick, spelling) => {
+          const target = state.teams[targetPick % state.teams.length]!;
+          const others = state.teams.filter((t) => t.id !== target.id);
+          const owner = others[ownerPick % others.length]!;
+          const before = structuredClone(state.teams);
+          const result = renameTeam(state.teams, {
+            teamId: target.id,
+            names: { name: cleanTeamName(spellings[spelling]!(owner.name)) },
+          });
+          expect(result).toEqual({ ok: false, reason: "duplicateTeamName" });
+          expect(state.teams).toEqual(before);
+        },
+      ),
+      runOptions,
+    );
+  });
+});
 
 describe("rename a team in a planned tournament", () => {
   it("starts from a tournament that validates", () => {

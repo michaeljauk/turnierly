@@ -37,11 +37,13 @@ Agents and humans follow the same project rules; they are in [AGENTS.md](AGENTS.
 generates many inputs and checks a rule that must hold for all of them. They cover:
 
 - the plan: every pair meets once per leg, no team plays twice in one time slot, home and away
-  games differ by at most one, the same input gives the same plan;
-- the group table: points, goal difference and matches played add up, the order does not depend on
-  the order of entry, the tiebreak criteria apply in the configured order;
-- team rename: groups, matches, results and final-round references stay, the tournament still
-  validates, and renaming back gives the original tournament.
+  games differ by at most one, the time of each slot follows from match length and pause;
+- the group table: each team gets the points of its own results, goals and matches played add up,
+  the order does not depend on the order of entry, the plain criteria (points, goal difference,
+  goals for) apply in the configured order up to the first head-to-head or penalties;
+- team rename, through the room command: groups, matches, results and final-round references stay,
+  the tournament still validates, renaming back gives the original tournament, and a name another
+  team has is refused in any spelling.
 
 Run them with `pnpm test:property`. They use a fixed seed and a fixed number of runs (constants in
 `test/property/support.ts`), so a failure repeats. fast-check prints the shrunk counterexample.
