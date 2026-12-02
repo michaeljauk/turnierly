@@ -236,6 +236,8 @@ export const en = {
       sponsor: "Sponsor",
       sponsorName: "Sponsor name",
       sponsorLogo: "Sponsor logo (https address)",
+      sponsorLogoInvalid:
+        "The logo address must start with https://, for example https://example.org/logo.png.",
       hideRanking: "Hide ranking",
       hideRankingHint: "For youth tournaments: tables and the final ranking are not public.",
       saveDetails: "Save details",
@@ -643,11 +645,11 @@ export const en = {
         "This helper link has ended. {n} entries were not sent. Ask the organisers for the new QR code.",
       droppedAllOne:
         "This helper link has ended. 1 entry was not sent. Ask the organisers for the new QR code.",
-      retrying: "Sending again: {message}",
+      retrying: "Sending again shortly. You do not need to do anything.",
       waitingRepair:
         "Entries are waiting: the tournament does not load right now. They are sent once the organisers have repaired it.",
       notSentHint:
-        "These entries were not sent: the server answered with an error several times. Later entries of the same match wait behind them.",
+        'These entries did not arrive, even after several tries. Tap "Send again" or "Discard". Later entries of the same match wait behind them.',
       notSent: "{entry}: not sent",
       notSentListHint:
         "Not sent: these undo entries referred to an entry that was discarded or not accepted.",

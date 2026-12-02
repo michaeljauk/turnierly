@@ -32,6 +32,7 @@ import {
   discardEntry,
   lastTryAfterChange,
   nextSendable,
+  noteNotSent,
   notSentMarks,
   pendingEntries,
   queuedKey,
@@ -57,6 +58,11 @@ let live = null;
 let liveStatus = "connecting";
 /** True once any path learned that the link is gone for good (`endLink`). */
 let linkEnded = false;
+/**
+ * Entries that left the queue unsent because the link ended, in the order the page learned of
+ * them. The notice names all of them, whichever path reports the end first.
+ */
+let endedEntries = [];
 /**
  * The queue's last failed try: its HTTP status (0 without network or after the deadline) and the
  * `code` of the answer. Undefined after an answer the queue accepted and when nothing waits. The
@@ -244,9 +250,10 @@ function shownQueue() {
 }
 
 /** The link no longer works: the entries that could not leave, by count and one per line. */
-function showDropped(entries) {
+function showDropped() {
   const node = slot("notice");
   if (!node) return;
+  const entries = endedEntries;
   const head =
     entries.length === 1 ? t.helper.droppedAllOne : fmt(t.helper.droppedAll, { n: entries.length });
   fill(
@@ -263,8 +270,22 @@ function showDropped(entries) {
   node.hidden = false;
 }
 
+/**
+ * Names entries that left the queue unsent because the link ended. They also go into the stored
+ * "not sent" list, so a reload still names them. Entries named before stay named.
+ */
+function reportDropped(entries) {
+  if (entries.length > 0) {
+    const before = loadState();
+    saveState(before, { ...before, notSent: noteNotSent(before.notSent, entries) });
+    const ids = new Set(entries.map((e) => e.clientId));
+    endedEntries = [...endedEntries.filter((e) => !ids.has(e.clientId)), ...entries];
+  }
+  showDropped();
+}
+
 /** Slots with buttons that send something to the room. */
-const ACTION_SLOTS = ["matches", "stuck", "not-sent"];
+const ACTION_SLOTS = ["matches", "stuck"];
 
 /** Every button that sends something is off, so no tap fails. */
 function lockPage() {
@@ -274,16 +295,16 @@ function lockPage() {
 }
 
 /**
- * The room ended the link for good. Every path that learns it calls this once: the socket
- * closing for good, a poll answering 404, and a send answered with `linkRevoked` or
- * `linkInvalid`. The notice names the entries that were not sent and says what to do, the
- * buttons go off, and the queue sends nothing more.
+ * The room ended the link for good. Every path that learns it calls this: the socket closing for
+ * good, a poll answering 404, and a send answered with `linkRevoked` or `linkInvalid`. Paths
+ * can report in any order and more than once: the notice names every entry reported so far. It
+ * says what to do, the buttons go off, and the queue sends nothing more.
  * @param {{ command: object }[]} entries entries the queue dropped with the link; entries that
  *   stay in the queue show as not sent in their own list
  */
 function endLink(entries) {
   clearTimeout(retryTimer);
-  showDropped(entries);
+  reportDropped(entries);
   linkEnded = true;
   render();
 }
@@ -297,7 +318,7 @@ function endLink(entries) {
  * of other matches go on (see `nextSendable`).
  */
 async function flush() {
-  if (sending || linkEnded) return;
+  if (sending) return;
   sending = true;
   clearTimeout(retryTimer);
   /** True from loading the queue until the answer is stored; false while the page shows it. */
@@ -332,11 +353,7 @@ async function flush() {
         showLink();
         // Without network the banner and the header say so; a server answer gets a notice.
         if (res.status !== 0) {
-          notice(
-            code === "stateInvalid"
-              ? t.helper.waitingRepair
-              : fmt(t.helper.retrying, { message: errorText(res.body) }),
-          );
+          notice(code === "stateInvalid" ? t.helper.waitingRepair : t.helper.retrying);
         }
         if (result.stuck) {
           attempts = 0;
@@ -360,6 +377,9 @@ async function flush() {
           snapshot = res.body.snapshot;
         }
         notice("");
+      } else if (linkEnded) {
+        // The notice no longer shows single answers: the entry joins the ones the link ended on.
+        reportDropped([entry]);
       } else {
         notice(fmt(t.helper.dropped, { entry: describe(command), message: errorText(res.body) }));
       }
@@ -429,7 +449,9 @@ function undoButton(match) {
 }
 
 function undoHint(match) {
-  return undoable(match) ? null : h("p", { class: "muted", text: t.helper.undoOwnOnly });
+  return undoable(match) || linkEnded
+    ? null
+    : h("p", { class: "muted", text: t.helper.undoOwnOnly });
 }
 
 function goalRow(match, side) {
@@ -674,7 +696,9 @@ function renderStuck(entries) {
 function renderNotSent() {
   const node = slot("not-sent");
   if (!node) return;
-  const list = notSentEntries.load();
+  // The notice already names the entries the link ended on.
+  const named = new Set(endedEntries.map((e) => e.clientId));
+  const list = notSentEntries.load().filter((e) => !named.has(e.clientId));
   node.hidden = list.length === 0;
   fill(
     node,
@@ -787,6 +811,7 @@ function render() {
     );
     again?.focus();
   }
+  slot("intro").hidden = linkEnded;
   if (linkEnded) lockPage();
 }
 

@@ -225,6 +225,8 @@ export const de: Messages = {
       sponsor: "Sponsor",
       sponsorName: "Name des Sponsors",
       sponsorLogo: "Logo des Sponsors (https-Adresse)",
+      sponsorLogoInvalid:
+        "Die Logo-Adresse muss mit https:// beginnen, zum Beispiel https://example.org/logo.png.",
       hideRanking: "Rangliste ausblenden",
       hideRankingHint:
         "Für Nachwuchsturniere: Tabellen und Endstand sind öffentlich nicht zu sehen.",
@@ -651,11 +653,11 @@ export const de: Messages = {
         "Dieser Helferlink ist beendet. {n} Eingaben wurden nicht gesendet. Frag die Turnierleitung nach dem neuen QR-Code.",
       droppedAllOne:
         "Dieser Helferlink ist beendet. 1 Eingabe wurde nicht gesendet. Frag die Turnierleitung nach dem neuen QR-Code.",
-      retrying: "Wird erneut gesendet: {message}",
+      retrying: "Wird gleich noch einmal gesendet. Du musst nichts tun.",
       waitingRepair:
         "Eingaben warten: Das Turnier lässt sich gerade nicht laden. Sie werden gesendet, sobald die Turnierleitung es repariert hat.",
       notSentHint:
-        "Diese Eingaben wurden nicht gesendet, der Server hat mehrmals mit einem Fehler geantwortet. Spätere Eingaben desselben Spiels warten dahinter.",
+        "Diese Eingaben sind nicht angekommen, auch nach mehreren Versuchen. Tippe auf „Erneut senden“ oder „Verwerfen“. Spätere Eingaben desselben Spiels warten dahinter.",
       notSent: "{entry}: nicht gesendet",
       notSentListHint:
         "Nicht gesendet: Diese Rückgängig-Eingaben bezogen sich auf eine Eingabe, die verworfen oder nicht angenommen wurde.",

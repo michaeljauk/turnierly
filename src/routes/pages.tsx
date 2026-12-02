@@ -526,7 +526,12 @@ pages.get("/admin", async (c) => {
           <summary class="button">{t.newButton}</summary>
           <section class="card form" aria-labelledby="new-title">
             <h2 id="new-title">{t.newTitle}</h2>
-            <form data-form="create" class="grid-form" novalidate>
+            <form
+              data-form="create"
+              class="grid-form"
+              data-time-zone={DEFAULT_TIME_ZONE}
+              novalidate
+            >
               <label>
                 {t.name}
                 <input name="name" required maxlength={120} autocomplete="off" />
@@ -540,17 +545,17 @@ pages.get("/admin", async (c) => {
                   {t.slug}
                   <input name="slug" maxlength={64} autocomplete="off" spellcheck={false} />
                 </label>
-                <p class="hint" data-slot="slug-problem" role="alert" />
+                <p class="field-error" data-slot="slug-problem" role="alert" />
               </div>
               <label>
                 {t.date}
                 <input name="date" type="date" required value={dateIn(DEFAULT_TIME_ZONE)} />
-                <span class="hint" data-slot="date-problem" role="alert" />
+                <span class="field-error" data-slot="date-problem" role="alert" />
               </label>
               <label>
                 {t.startTime}
                 <input name="time" type="time" required value="09:00" />
-                <span class="hint" data-slot="time-problem" role="alert" />
+                <span class="field-error" data-slot="time-problem" role="alert" />
               </label>
               <label>
                 {t.venue}
@@ -707,7 +712,9 @@ pages.get("/h/:token", async (c) => {
         {t.offlineBanner}
       </div>
       <main id="main" class="page helper-main">
-        <p class="hint">{t.intro}</p>
+        <p class="hint" data-slot="intro">
+          {t.intro}
+        </p>
         <label class="field-filter">
           {t.field}
           <select data-slot="field-filter">

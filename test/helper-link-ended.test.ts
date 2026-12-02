@@ -156,7 +156,8 @@ describe("open helper page whose link gets revoked", () => {
 });
 
 describe("open helper page that learns the link is gone", () => {
-  const SLOTS = ["matches", "stuck", "not-sent"];
+  /** The slots with buttons that send something; the "not sent" list only closes itself. */
+  const SLOTS = ["matches", "stuck"];
   const QUEUE_KEY = "turnierwand-queue-AAAAAAAA";
   const NOT_SENT_KEY = "turnierwand-not-sent-AAAAAAAA";
   const goal = (clientId: string, extra: object = {}, matchId = "m1") => ({
@@ -298,5 +299,205 @@ describe("open helper page that learns the link is gone", () => {
     live.onSnapshot({ ...SNAPSHOT, version: 4 });
     windowEvents.online?.();
     expect(page.slot("notice").text()).toBe(ENDED);
+  });
+});
+
+describe("open helper page after the link ended", () => {
+  const QUEUE_KEY = "turnierwand-queue-AAAAAAAA";
+  const NOT_SENT_KEY = "turnierwand-not-sent-AAAAAAAA";
+  const goal = (clientId: string, matchId = "m1") => ({
+    clientId,
+    command: { type: "goal", matchId, side: "home", delta: 1 },
+    after: [],
+  });
+  const answer = (status: number, code: string) =>
+    vi.fn(async () => ({ status, json: async () => ({ ok: false, code }) }));
+  const everything = (page: FakeDocument) =>
+    ["notice", "stuck", "not-sent"].map((name) => page.slot(name).text()).join(" ");
+  const named = (page: FakeDocument) =>
+    everything(page).match(/Spiel 1: Tor Heim \+1/g)?.length ?? 0;
+
+  afterEach(() => vi.useRealTimers());
+
+  // Two signals that the link ended arrive in either order: a send answered 403 or 404, the
+  // socket closing for good, the poll answering 404. Whatever came first, the page keeps naming
+  // every entry that did not leave.
+  const signals = {
+    "send 403": { send: answer(403, "linkRevoked") },
+    "send 404": { send: answer(404, "linkInvalid") },
+    "socket 4403": { learn: () => live.onStatus("linkRevoked") },
+    "poll 404": { learn: () => live.onStatus(live.goneState as string) },
+  } as const;
+  type Signal = keyof typeof signals;
+  const pairs: [Signal, Signal][] = (Object.keys(signals) as Signal[]).flatMap((first) =>
+    (Object.keys(signals) as Signal[])
+      .filter((second) => second !== first)
+      .map((second) => [first, second] as [Signal, Signal]),
+  );
+
+  it.each(pairs)("never names fewer entries after %s and then %s", async (first, second) => {
+    vi.useFakeTimers();
+    // A send answer is what the page's own flush gets; the socket and the poll have no send.
+    const sends = [first, second]
+      .map((name) => signals[name])
+      .flatMap((signal) => ("send" in signal ? [signal.send] : []));
+    const fetchMock = sends[0] ?? answer(500, "internal");
+    vi.stubGlobal("fetch", fetchMock);
+    const queued = [goal("c1"), goal("c2")];
+    const page = await openHelperPage({
+      [QUEUE_KEY]: JSON.stringify(queued),
+    });
+    const sendFirst = "send" in signals[first];
+    if (!sendFirst) {
+      // The socket or poll comes first: the entries stay in the queue and show as not sent.
+      (signals[first] as { learn: () => void }).learn();
+    }
+    await vi.advanceTimersByTimeAsync(0);
+    let seen = named(page);
+    expect(seen).toBeGreaterThanOrEqual(2);
+    const second_ = signals[second];
+    if ("learn" in second_) second_.learn();
+    else windowEvents.online?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(named(page)).toBeGreaterThanOrEqual(seen);
+    seen = named(page);
+    // The reverse signals again, and a redraw: still nothing leaves the page.
+    (signals["socket 4403"] as { learn: () => void }).learn();
+    (signals["poll 404"] as { learn: () => void }).learn();
+    live.onSnapshot({ ...SNAPSHOT, version: 9 });
+    expect(named(page)).toBeGreaterThanOrEqual(seen);
+  });
+
+  it("names the entries a send dropped after the poll learned the end", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", answer(403, "linkRevoked"));
+    const page = await openHelperPage({
+      [QUEUE_KEY]: JSON.stringify([goal("c1"), goal("c2")]),
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(page.slot("notice").text()).toContain("2 Eingaben wurden nicht gesendet");
+    live.onStatus("linkRevoked");
+    expect(page.slot("notice").text()).toContain("2 Eingaben wurden nicht gesendet");
+    expect(page.slot("notice").text()).toContain("Frag die Turnierleitung nach dem neuen QR-Code.");
+  });
+
+  it("keeps the dropped entries in the stored not-sent list, so a reload names them", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", answer(403, "linkRevoked"));
+    await openHelperPage({
+      [QUEUE_KEY]: JSON.stringify([goal("c1"), goal("c2")]),
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(JSON.parse(localStorage.getItem(NOT_SENT_KEY) ?? "[]")).toHaveLength(2);
+    const stored = localStorage.getItem(NOT_SENT_KEY) as string;
+    vi.stubGlobal("fetch", answer(404, "linkInvalid"));
+    const reopened = await openHelperPage({ [NOT_SENT_KEY]: stored });
+    expect(reopened.slot("not-sent").text()).toContain("Spiel 1: Tor Heim +1: nicht gesendet");
+    expect(named(reopened)).toBe(2);
+  });
+
+  it("names an entry that is refused for good after the lock", async () => {
+    vi.useFakeTimers();
+    let answerSend: () => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise((resolve) => {
+            answerSend = () =>
+              resolve({
+                status: 422,
+                json: async () => ({ ok: false, code: "matchFinal" }),
+              });
+          }),
+      ),
+    );
+    const page = await openHelperPage({
+      [QUEUE_KEY]: JSON.stringify([goal("c1"), goal("c2")]),
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    live.onStatus("linkRevoked");
+    expect(named(page)).toBe(2);
+    answerSend();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(named(page)).toBe(2);
+    expect(page.slot("notice").text()).toContain("Frag die Turnierleitung nach dem neuen QR-Code.");
+  });
+
+  it("sends no second entry when the lock arrives while the first is in flight", async () => {
+    vi.useFakeTimers();
+    let sent = 0;
+    const fetchMock = vi.fn(async () => {
+      sent += 1;
+      if (sent === 1) live.onStatus("linkRevoked");
+      return {
+        status: 200,
+        json: async () => ({ ok: true, version: 3 + sent }),
+      };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await openHelperPage({
+      [QUEUE_KEY]: JSON.stringify([goal("c1"), goal("c2"), goal("c3")]),
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock.mock.calls.length).toBe(1);
+  });
+
+  it("schedules no send when a retry answer arrives after the lock", async () => {
+    vi.useFakeTimers();
+    let answerSend: () => void = () => {};
+    const fetchMock = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          answerSend = () =>
+            resolve({
+              status: 503,
+              json: async () => ({ ok: false, code: "internal" }),
+            });
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    await openHelperPage({ [QUEUE_KEY]: JSON.stringify([goal("c1")]) });
+    await vi.advanceTimersByTimeAsync(0);
+    live.onStatus("linkRevoked");
+    answerSend();
+    await vi.advanceTimersByTimeAsync(200_000);
+    expect(fetchMock.mock.calls.length).toBe(1);
+  });
+
+  it("keeps the button that closes the not-sent list usable", async () => {
+    vi.stubGlobal("fetch", answer(500, "internal"));
+    const entries = [{ clientId: "n1", command: goal("n1").command }];
+    const page = await openHelperPage({
+      [NOT_SENT_KEY]: JSON.stringify(entries),
+    });
+    live.onStatus("linkRevoked");
+    const close = page.slot("not-sent").querySelectorAll("button");
+    expect(close.map((b) => b.text())).toEqual(["Schließen"]);
+    expect(close[0]?.disabled).toBe(false);
+    await close[0]?.fire("click");
+    expect(page.slot("not-sent").hidden).toBe(true);
+  });
+
+  it("hides the tap hint and the undo hint once the link ended", async () => {
+    vi.stubGlobal("fetch", answer(500, "internal"));
+    const page = await openHelperPage();
+    expect(page.slot("intro").hidden).toBe(false);
+    expect(page.slot("matches").text()).toContain("Nur eigene Einträge");
+    live.onStatus("linkRevoked");
+    expect(page.slot("intro").hidden).toBe(true);
+    expect(page.slot("matches").text()).not.toContain("Nur eigene Einträge");
+  });
+
+  it("tells a volunteer that a failing send needs nothing from them", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", answer(500, "internal"));
+    const page = await openHelperPage({
+      [QUEUE_KEY]: JSON.stringify([goal("c1")]),
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(page.slot("notice").text()).toBe(
+      "Wird gleich noch einmal gesendet. Du musst nichts tun.",
+    );
   });
 });
