@@ -1646,6 +1646,16 @@ body:has(> main.page.narrow) > .page-footer {
   }
 }
 
+/* The account page has the organiser bar above its narrow column: the bar keeps its own height
+   and the column starts below it. */
+body:has(> .topbar):has(> main.page.narrow) {
+  grid-template-rows: auto 1fr auto;
+}
+
+body:has(> .topbar) > main.page.narrow {
+  align-self: start;
+}
+
 /* On wide screens the sign-in pages put the form beside the sample scoreboard. */
 @media (width >= 1100px) {
   body:has(> main.page.narrow) > main.auth {
