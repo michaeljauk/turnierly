@@ -279,7 +279,8 @@
 }
 
 .next-match,
-.next-decision {
+.next-decision,
+.next-waiting {
   display: grid;
   grid-template-columns: 8.5rem minmax(0, 1fr) auto;
   grid-template-areas:
@@ -292,6 +293,18 @@
   border-radius: var(--radius-s);
   color: var(--ink);
   text-decoration: none;
+}
+
+.next-waiting {
+  color: var(--ink-2);
+}
+
+.next-waiting .next-go {
+  color: var(--ink-2);
+}
+
+.next-waiting .next-go::after {
+  content: none;
 }
 
 .next-decision {
@@ -380,7 +393,8 @@
 }
 
 @media (width < 700px) {
-  .next-match {
+  .next-match,
+  .next-waiting {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
       "when go"

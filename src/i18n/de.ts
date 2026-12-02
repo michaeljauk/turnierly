@@ -222,6 +222,7 @@ export const de: Messages = {
         results: "Alle Ergebnisse",
       },
       enterResult: "Ergebnis eintragen",
+      waitingForTeams: "Wartet auf die Teams",
       versus: "gegen",
       decisionLots: "{group}: Gleichstand, das Los entscheidet",
       decisionShootout: "{group}: Gleichstand, ein Neunmeterschießen entscheidet",

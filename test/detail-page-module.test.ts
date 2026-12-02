@@ -7,8 +7,13 @@ import { FakeDocument, FakeNode } from "./helpers/fake-dom";
  * Each test drives the page like a person and reads what it drew.
  */
 
-const live = vi.hoisted(() => ({}));
-vi.mock("../public/js/live.js", () => ({ connectLive: () => live }));
+const live = vi.hoisted(() => ({}) as { onSnapshot?: (snapshot: unknown) => void });
+vi.mock("../public/js/live.js", () => ({
+  connectLive: (options: { onSnapshot: (snapshot: unknown) => void }) => {
+    live.onSnapshot = options.onSnapshot;
+    return live;
+  },
+}));
 
 const SLUG = "cup";
 
@@ -114,11 +119,15 @@ async function openAdmin(options: {
   match?: string;
   teams?: number;
   day?: boolean;
+  /** Changes the day snapshot before the page opens, for example to make the tournament a draft. */
+  change?: (snapshot: ReturnType<typeof daySnapshot>) => void;
 }) {
   vi.resetModules();
   let version = 10;
   const sent: Sent[] = [];
   const snapshot = options.day ? daySnapshot() : snapshotOf(options.teams ?? 0);
+  if (options.day) options.change?.(snapshot as ReturnType<typeof daySnapshot>);
+  FakeNode.focused = null;
   vi.stubGlobal("fetch", async (path: string, init: { body?: string }) => {
     const reply = (status: number, body: unknown) => ({ status, json: async () => body });
     if (path.endsWith("/commands")) {
@@ -141,11 +150,17 @@ async function openAdmin(options: {
   const pushed: string[] = [];
   vi.stubGlobal("Node", FakeNode);
   vi.stubGlobal("FormData", FakeFormData);
-  vi.stubGlobal("location", { pathname: `/admin/t/${SLUG}`, search: `?${search.toString()}` });
+  const where = { pathname: `/admin/t/${SLUG}`, search: `?${search.toString()}` };
+  const listeners: Record<string, () => void> = {};
+  vi.stubGlobal("location", where);
   vi.stubGlobal("history", {
     pushState: (_: unknown, __: string, url: string) => pushed.push(url),
   });
-  vi.stubGlobal("window", { addEventListener: () => {} });
+  vi.stubGlobal("window", {
+    addEventListener: (type: string, listener: () => void) => {
+      listeners[type] = listener;
+    },
+  });
   vi.stubGlobal("confirm", () => true);
   vi.stubGlobal("document", page);
   await import("../public/js/admin.js");
@@ -161,6 +176,11 @@ async function openAdmin(options: {
     status: page.slot("visibility"),
     linkIn,
     focused: () => FakeNode.focused,
+    /** The browser's back or forward button: the address changes, then popstate fires. */
+    goToAddress: (query: string) => {
+      where.search = query;
+      listeners.popstate?.();
+    },
   };
 }
 
@@ -259,6 +279,73 @@ describe("overview on the tournament day", () => {
   it("opens the results on the match of the address", async () => {
     const page = await openAdmin({ day: true, step: "results", match: "m2" });
     expect(page.focused()?.attrs.name).toBe("s-home");
+  });
+
+  it("keeps a running match of a draft tournament and offers publishing next to it", async () => {
+    const page = await openAdmin({
+      day: true,
+      change: (snapshot) => {
+        snapshot.visibility = "draft";
+      },
+    });
+    const matchLinks = page.step.find((n) => n.tag === "a" && n.attrs["data-match"] !== undefined);
+    expect(matchLinks.map((a) => a.attrs["data-match"])).toEqual(["m2", "m3"]);
+    const publish = page.step.find(
+      (n) => n.attrs.class === "next-decision" && n.attrs["data-step"] === "publish",
+    )[0];
+    expect(publish?.text()).toContain("Veröffentlichen");
+    await publish?.fire("click");
+    expect(page.pushed.at(-1)).toBe("/admin/t/cup?step=publish");
+  });
+
+  it("shows a match whose teams are not decided as waiting, without a link", async () => {
+    const page = await openAdmin({
+      day: true,
+      change: (snapshot) => {
+        snapshot.matches[2] = { ...snapshot.matches[2], home: { kind: "matchWinner" } } as never;
+      },
+    });
+    const links = page.step.find((n) => n.tag === "a" && n.attrs["data-match"] !== undefined);
+    expect(links.map((a) => a.attrs["data-match"])).toEqual(["m2"]);
+    const [waiting] = page.step.find((n) => n.attrs.class === "next-waiting");
+    expect(waiting?.text()).toContain("Wartet auf die Teams");
+    expect(waiting?.find((n) => n.tag === "a")).toHaveLength(0);
+  });
+
+  it("puts the focus on the step when the match of the address cannot start yet", async () => {
+    const page = await openAdmin({
+      day: true,
+      step: "results",
+      match: "m3",
+      change: (snapshot) => {
+        snapshot.matches[2] = { ...snapshot.matches[2], home: { kind: "matchWinner" } } as never;
+      },
+    });
+    expect(page.focused()).toBe(page.step);
+  });
+
+  it("opens the match that the browser's back button returns to: row marked and control focused", async () => {
+    const page = await openAdmin({ day: true });
+    page.goToAddress("?step=results&match=m3");
+    const row = page.step.find((n) => n.tag === "tr" && n.attrs["data-match"] === "m3")[0];
+    expect(row?.attrs.class).toBe("scheduled focus");
+    expect(page.focused()?.text()).toBe("Anpfiff");
+    expect(page.focused()?.parent?.parent).toBe(row);
+  });
+
+  it("finds the row of a match id with a quote in it", async () => {
+    const id = 'm"3';
+    const page = await openAdmin({
+      day: true,
+      change: (snapshot) => {
+        snapshot.matches[2] = { ...snapshot.matches[2], id } as never;
+      },
+    });
+    const link = page.step.find((n) => n.tag === "a" && n.attrs["data-match"] === id)[0];
+    await link?.fire("click");
+    const row = page.step.find((n) => n.tag === "tr" && n.attrs["data-match"] === id)[0];
+    expect(page.focused()?.text()).toBe("Anpfiff");
+    expect(page.focused()?.parent?.parent).toBe(row);
   });
 
   it("opens a scheduled match on its kick-off button", async () => {

@@ -59,7 +59,7 @@ describe("step addresses", () => {
     expect(resolveStep("settings")).toBe("settings");
   });
 
-  it("takes a match id from the address and nothing that could break a selector", () => {
+  it("takes a match id from the address and nothing that is not shaped like one", () => {
     expect(matchParam("?step=results&match=ga-r2-2")).toBe("ga-r2-2");
     for (const search of ["", "?match=", '?match=m2"]', "?match=a%20b", "?match=x,tr"]) {
       expect(matchParam(search)).toBeNull();

@@ -95,6 +95,8 @@ export class FakeNode {
   }
   setAttribute(name: string, value: string): void {
     this.attrs[name] = value;
+    const data = /^data-(.+)$/.exec(name)?.[1];
+    if (data) this.dataset[data.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())] = value;
   }
   /** The message of a control that is wrong, as `setCustomValidity` sets it; "" means valid. */
   validationMessage = "";

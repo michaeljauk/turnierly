@@ -1900,17 +1900,26 @@ function goTo(next, match) {
   notice("");
   history.pushState(null, "", stepHref(location, next, match));
   render();
-  if (!focusOnMatch()) slot("step").focus?.();
+  focusStep();
 }
 
-/** Puts the focus on the first control of the focused match row. False when there is none. */
+/**
+ * Puts the focus on the focused match row: its first enabled control, else the step itself (a
+ * match whose teams are not decided has none). False when the row is not on the page.
+ */
 function focusOnMatch() {
-  const row = focusMatch && slot("step").querySelector(`tr[data-match="${focusMatch}"]`);
+  const rows = focusMatch ? slot("step").querySelectorAll("tr") : [];
+  const row = [...rows].find((candidate) => candidate.dataset.match === focusMatch);
   if (!row) return false;
   row.scrollIntoView?.({ block: "center" });
-  const control = row.querySelector("input") ?? row.querySelector("button");
-  control?.focus();
-  return Boolean(control);
+  const controls = [...row.querySelectorAll("input"), ...row.querySelectorAll("button")];
+  (controls.find((control) => !control.disabled) ?? slot("step")).focus?.();
+  return true;
+}
+
+/** Moves the focus into the step that just opened: the focused match row, else the step. */
+function focusStep() {
+  if (!focusOnMatch()) slot("step").focus?.();
 }
 
 for (const link of document.querySelectorAll("[data-step]")) {
@@ -1939,6 +1948,7 @@ const onPopState = () => {
   focusMatch = matchFromUrl();
   draft = {};
   render();
+  focusStep();
 };
 window.addEventListener("popstate", onPopState);
 onLeave(() => window.removeEventListener("popstate", onPopState));

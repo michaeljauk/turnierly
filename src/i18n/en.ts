@@ -234,6 +234,7 @@ export const en = {
         results: "All results",
       },
       enterResult: "Enter result",
+      waitingForTeams: "Waiting for the teams",
       versus: "vs",
       decisionLots: "{group}: a tie, lots decide",
       decisionShootout: "{group}: a tie, a shoot-out decides",

@@ -1,13 +1,18 @@
 // What "Als Nächstes" on the overview offers. Before the tournament day it is the one next step
 // of the setup. On the day it leads with the work at the field: open decisions, the running
-// matches and the next ones, each opening its own result entry. Pure, so that a test can run it
-// without a page.
+// matches and the next ones, each opening its own result entry. The day starts when the results
+// step is next, or when a match is running or played, also while the tournament is a draft. Pure,
+// so that a test can run it without a page.
 
 import { fieldFree } from "../field-free.js";
 import { nextStep, overviewCounts } from "./overview-model.js";
 
 /**
- * @typedef {{ id: string, number: number, field: number, scheduledAt: string, status: string }} DayMatch
+ * @typedef {{ kind: string }} Participant
+ * @typedef {{
+ *   id: string, number: number, field: number, scheduledAt: string, status: string,
+ *   home: Participant, away: Participant,
+ * }} DayMatch
  * @typedef {{ id: string, name: string, table: { rows: { needsDecider?: string | null }[] } }} DayGroup
  * @typedef {Omit<import("./overview-model.js").OverviewSnapshot, "groups"> & {
  *   matches: DayMatch[], groups: DayGroup[],
@@ -15,6 +20,7 @@ import { nextStep, overviewCounts } from "./overview-model.js";
  * @typedef {{ kind: "step", step: string }
  *   | { kind: "decision", step: "decisions", group: DayGroup, decider: string }
  *   | { kind: "match", step: "results", match: DayMatch, live: boolean }
+ *   | { kind: "waiting", step: "results", match: DayMatch }
  *   | { kind: "done", step: "results" }} NextAction
  */
 
@@ -22,18 +28,28 @@ import { nextStep, overviewCounts } from "./overview-model.js";
 const byKickOff = (a, b) => a.scheduledAt.localeCompare(b.scheduledAt) || a.number - b.number;
 
 /**
+ * True when both sides of the match are teams: only then can it start.
+ *
+ * @param {DayMatch} match
+ */
+const teamsKnown = (match) => match.home.kind === "team" && match.away.kind === "team";
+
+/**
  * The actions "Als Nächstes" shows, in order. On the tournament day: every open decision, then
  * the running matches, then the first upcoming match of each field without a running match
  * (a field plays one match at a time; a match whose time has passed stays offered until it
- * starts). A match action opens the result entry of that match. When every match is played and nothing is open,
- * one action leads to the results.
+ * starts). A match action opens the result entry of that match. An upcoming match whose teams
+ * are not decided yet is a waiting action: it holds its field and opens nothing. A tournament
+ * that is still a draft gets the step that publishes it as one more action after these. When
+ * every match is played and nothing is open, one action leads to the results.
  *
  * @param {DaySnapshot} snap
  * @returns {NextAction[]}
  */
 export function nextActions(snap) {
-  const step = nextStep(overviewCounts(snap));
-  if (step !== "results") return [{ kind: "step", step }];
+  const counts = overviewCounts(snap);
+  const step = nextStep(counts);
+  if (step !== "results" && counts.live + counts.played === 0) return [{ kind: "step", step }];
   const decisions = snap.groups.flatMap((group) => {
     const decider = group.table.rows.find((row) => row.needsDecider)?.needsDecider;
     return decider
@@ -48,16 +64,18 @@ export function nextActions(snap) {
   const upcoming = fields
     .flatMap((field) => matches.find((m) => m.field === field && m.status === "scheduled") ?? [])
     .sort(byKickOff);
-  const matchActions = [...live, ...upcoming].map(
-    (match) =>
-      /** @type {const} */ ({
-        kind: "match",
-        step: "results",
-        match,
-        live: match.status === "live",
-      }),
+  const matchActions = [...live, ...upcoming].map((match) =>
+    teamsKnown(match)
+      ? /** @type {const} */ ({
+          kind: "match",
+          step: "results",
+          match,
+          live: match.status === "live",
+        })
+      : /** @type {const} */ ({ kind: "waiting", step: "results", match }),
   );
   /** @type {NextAction[]} */
   const actions = [...decisions, ...matchActions];
-  return actions.length > 0 ? actions : [{ kind: "done", step: "results" }];
+  if (actions.length === 0) return [{ kind: "done", step: "results" }];
+  return counts.isPublic ? actions : [...actions, { kind: "step", step: "publish" }];
 }

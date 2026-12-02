@@ -41,7 +41,7 @@ export function resolveStep(requested) {
 
 /**
  * The match an address opens the results on: the `match` parameter when it has the shape of a
- * match id. Anything else opens no match, so the value is safe inside a selector.
+ * match id. Anything else opens no match.
  *
  * @param {string} search
  * @returns {string | null}

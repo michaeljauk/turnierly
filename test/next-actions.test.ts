@@ -15,6 +15,8 @@ function match(number: number, status: Status = "scheduled") {
     scheduledAt: `2027-01-09T${String(9 + slot).padStart(2, "0")}:00`,
     status,
     groupId: "ga",
+    home: { kind: "team" },
+    away: { kind: "team" },
   };
 }
 
@@ -40,9 +42,11 @@ const shown = (snap: DaySnapshot) =>
   nextActions(snap).map((a) =>
     a.kind === "match"
       ? `${a.live ? "live" : "next"} ${a.match.number} -> ${a.step}`
-      : a.kind === "decision"
-        ? `decide ${a.group.name} by ${a.decider} -> ${a.step}`
-        : `${a.kind} -> ${a.step}`,
+      : a.kind === "waiting"
+        ? `waiting ${a.match.number} -> ${a.step}`
+        : a.kind === "decision"
+          ? `decide ${a.group.name} by ${a.decider} -> ${a.step}`
+          : `${a.kind} -> ${a.step}`,
   );
 
 describe("next actions", () => {
@@ -104,6 +108,28 @@ describe("next actions", () => {
     expect(shown(day([match(1, "final"), match(2, "final")]))).toEqual(["done -> results"]);
     expect(shown(day([match(1, "final")], { tie: true }))).toEqual([
       "decide Gruppe A by lots -> decisions",
+    ]);
+  });
+
+  it("shows the running match of a draft tournament, with the step that publishes it next to the matches", () => {
+    const draft = { visibility: "draft" };
+    expect(shown(day([match(1, "live"), match(2)], draft))).toEqual([
+      "live 1 -> results",
+      "next 2 -> results",
+      "step -> publish",
+    ]);
+    expect(shown(day([match(1, "final"), match(2)], draft))).toEqual([
+      "next 2 -> results",
+      "step -> publish",
+    ]);
+    expect(shown(day([match(1, "final"), match(2, "final")], draft))).toEqual(["done -> results"]);
+  });
+
+  it("shows a match whose teams are not decided as waiting, and keeps its field closed for later matches", () => {
+    const undecided = { ...match(3), home: { kind: "matchWinner" } };
+    expect(shown(day([match(1, "final"), match(2), undecided, match(5)]))).toEqual([
+      "next 2 -> results",
+      "waiting 3 -> results",
     ]);
   });
 

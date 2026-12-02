@@ -63,36 +63,95 @@ function overviewLine(nav, { step, counts, snap, done }) {
   );
 }
 
-/** One match of the tournament day as a link to its result entry: when, who, score. */
-function matchLink(nav, snap, match, live) {
+/** The parts of a match row of the tournament day: when, who, score, and the closing part. */
+function matchParts(snap, match, { live, closing }) {
   const field = hasSeveralFields(snap.matches) ? fmt(t.common.field, { n: match.field }) : null;
+  return [
+    h(
+      "span",
+      { class: "next-when" },
+      live
+        ? h("span", { class: "live-badge", text: t.plan.statusLive })
+        : h("span", { class: "next-time", text: timeOf(match.scheduledAt) }),
+      field ? h("span", { text: field }) : null,
+    ),
+    h(
+      "span",
+      { class: "next-teams" },
+      h("span", { text: participantName(snap, match.home) }),
+      h("strong", { class: "next-score", text: live ? scoreText(match) : t.detail.versus }),
+      h("span", { text: participantName(snap, match.away) }),
+    ),
+    h("span", {
+      class: "next-meta",
+      text: `${fmt(t.common.matchNumber, { n: match.number })} · ${matchContext(snap, match)}`,
+    }),
+    closing,
+  ];
+}
+
+/** One match of the tournament day as a link to its result entry. */
+function matchLink(nav, snap, match, live) {
   return stepLink(nav, {
     step: "results",
     match: match.id,
     className: `next-match${live ? " live" : ""}`,
+    content: matchParts(snap, match, {
+      live,
+      closing: h("span", { class: "next-go", text: t.detail.enterResult }),
+    }),
+  });
+}
+
+/** A match whose teams are not decided yet: it names what it waits for and opens nothing. */
+function waitingRow(snap, match) {
+  return h(
+    "div",
+    { class: "next-waiting" },
+    matchParts(snap, match, {
+      live: false,
+      closing: h("span", { class: "next-go", text: t.detail.waitingForTeams }),
+    }),
+  );
+}
+
+/** The step that a draft tournament still needs, next to the matches of the day. */
+function stepRow(nav, step) {
+  return stepLink(nav, {
+    step,
+    className: "next-decision",
     content: [
-      h(
-        "span",
-        { class: "next-when" },
-        live
-          ? h("span", { class: "live-badge", text: t.plan.statusLive })
-          : h("span", { class: "next-time", text: timeOf(match.scheduledAt) }),
-        field ? h("span", { text: field }) : null,
-      ),
-      h(
-        "span",
-        { class: "next-teams" },
-        h("span", { text: participantName(snap, match.home) }),
-        h("strong", { class: "next-score", text: live ? scoreText(match) : t.detail.versus }),
-        h("span", { text: participantName(snap, match.away) }),
-      ),
-      h("span", {
-        class: "next-meta",
-        text: `${fmt(t.common.matchNumber, { n: match.number })} · ${matchContext(snap, match)}`,
-      }),
-      h("span", { class: "next-go", text: t.detail.enterResult }),
+      h("span", { class: "next-problem", text: t.detail.nextText[step] }),
+      h("span", { class: "next-go", text: t.detail.nextAction[step] }),
     ],
   });
+}
+
+/** One row of the tournament day list for an action of `nextActions`. */
+function dayRow(nav, snap, action) {
+  switch (action.kind) {
+    case "match":
+      return matchLink(nav, snap, action.match, action.live);
+    case "waiting":
+      return waitingRow(snap, action.match);
+    case "step":
+      return stepRow(nav, action.step);
+    default:
+      return stepLink(nav, {
+        step: action.step,
+        className: "next-decision",
+        content: [
+          h("span", {
+            class: "next-problem",
+            text: fmt(
+              action.decider === "lots" ? t.detail.decisionLots : t.detail.decisionShootout,
+              { group: action.group.name },
+            ),
+          }),
+          h("span", { class: "next-go", text: t.detail.decide }),
+        ],
+      });
+  }
 }
 
 /** "Als Nächstes": the parts of the section for the actions of `nextActions`. */
@@ -120,28 +179,7 @@ function nextParts(snap, nav) {
     h(
       "ul",
       { class: "next-list" },
-      actions.map((action) =>
-        h(
-          "li",
-          {},
-          action.kind === "match"
-            ? matchLink(nav, snap, action.match, action.live)
-            : stepLink(nav, {
-                step: action.step,
-                className: "next-decision",
-                content: [
-                  h("span", {
-                    class: "next-problem",
-                    text: fmt(
-                      action.decider === "lots" ? t.detail.decisionLots : t.detail.decisionShootout,
-                      { group: action.group.name },
-                    ),
-                  }),
-                  h("span", { class: "next-go", text: t.detail.decide }),
-                ],
-              }),
-        ),
-      ),
+      actions.map((action) => h("li", {}, dayRow(nav, snap, action))),
     ),
     stepLink(nav, { step: "results", label: t.detail.nextAction.results, className: "next-all" }),
   ];
