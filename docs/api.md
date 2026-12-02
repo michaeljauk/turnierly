@@ -236,9 +236,8 @@ reload. `url` is `null` when the token no longer opens, e.g. after `SESSION_SECR
 organiser then replaces the link. Only this route and the share step of the organiser page carry
 helper URLs: no snapshot, socket message or audit entry does. Revoking a link drops its token.
 
-`rotateHelperLink` answers the new token once, to the organiser who made the link, so a script can
-hand it out without a second request. The organiser page does not read it; it loads the address
-from the share route.
+`rotateHelperLink` answers the id of the new link only, never its token. A script reads the address
+of the link from the share route.
 
 Audit entries with a `before` or `after` value over 2000 characters show
 `{ "truncated": true, "length": n }` in its place.
@@ -292,7 +291,7 @@ Entries that the sender names in `after` (see "Client ids") do not count. A chan
 | `setShootout`           | `groupId`, `teamIds` (best first, null removes)                                            |
 | `drawLots`              | draws the lot seed once, from a cryptographic source                                       |
 | `setVisibility`         | `visibility`: `draft` / `public`; no teams or plan: `422 notReady` with `missing`          |
-| `rotateHelperLink`      | `label`, `field?` (1-32), `replaces?`; answers `data.token` and `data.linkId`, see below   |
+| `rotateHelperLink`      | `label`, `field?` (1-32), `replaces?`; answers `data.linkId`, see below                    |
 | `revokeHelperLink`      | `linkId`                                                                                   |
 
 **Final round.** `replaceFinalRound` removes every stage except `sourceStageId` (none of their

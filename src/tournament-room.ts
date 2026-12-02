@@ -775,7 +775,7 @@ export class TournamentRoom extends DurableObject<Env> {
             changed: true,
             subject: linkId,
             after: { link, revoked: cmd.replaces ?? null },
-            data: { linkId, token },
+            data: { linkId },
           },
           next,
           extra,

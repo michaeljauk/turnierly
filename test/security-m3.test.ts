@@ -6,7 +6,7 @@ import { env } from "cloudflare:workers";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { SESSION_COOKIE } from "../src/auth/session";
-import { call, command, json, ORIGIN, setUpCup, signInAs } from "./helpers/api";
+import { call, command, helperTokenOf, json, ORIGIN, setUpCup, signInAs } from "./helpers/api";
 import { SoftAuthenticator } from "./helpers/passkey";
 
 interface Answer {
@@ -153,7 +153,7 @@ describe("undo ownership", () => {
   it("names the entry: a stale entryVersion is refused, the right one works", async () => {
     const { cookie } = await signInAs();
     const { version, token } = await setUpCup(cookie, "sx-undo");
-    const second = await json<{ data: { token: string } }>(
+    const second = await json<{ data: { linkId: string } }>(
       await command(cookie, "sx-undo", {
         type: "rotateHelperLink",
         expectedVersion: version,
@@ -166,7 +166,12 @@ describe("undo ownership", () => {
       await helperCommand(token, { type: "goal", matchId, side: "home", delta: 1 }),
     );
     // Another helper enters a goal after mine.
-    await helperCommand(second.data.token, { type: "goal", matchId, side: "away", delta: 1 });
+    await helperCommand(await helperTokenOf(cookie, "sx-undo", second.data.linkId), {
+      type: "goal",
+      matchId,
+      side: "away",
+      delta: 1,
+    });
     const stale = await helperCommand(token, { type: "undo", matchId, entryVersion: mine.version });
     expect(stale.status).toBe(409);
     expect((await json(stale)).code).toBe("undoStale");

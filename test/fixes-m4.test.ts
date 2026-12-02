@@ -14,7 +14,7 @@ import {
   safeNextPath,
 } from "../public/js/policy.js";
 import type { AdminSnapshot, PublicSnapshot } from "../src/room/snapshot";
-import { call, command, json, ORIGIN, setUpCup, signInAs } from "./helpers/api";
+import { call, command, helperTokenOf, json, ORIGIN, setUpCup, signInAs } from "./helpers/api";
 
 interface Answer {
   ok: boolean;
@@ -192,7 +192,7 @@ describe("duplicates", () => {
   it("still refuses an undo after another link's later entry", async () => {
     const { cookie } = await signInAs();
     const { version, token } = await setUpCup(cookie, "dup-undo-other");
-    const second = await json<{ data: { token: string } }>(
+    const second = await json<{ data: { linkId: string } }>(
       await command(cookie, "dup-undo-other", {
         type: "rotateHelperLink",
         expectedVersion: version,
@@ -205,7 +205,12 @@ describe("duplicates", () => {
       await helperCommand(token, { type: "goal", matchId, side: "home", delta: 1 }),
     );
     await helperCommand(token, { type: "goal", matchId, side: "home", delta: 1 });
-    await helperCommand(second.data.token, { type: "goal", matchId, side: "away", delta: 1 });
+    await helperCommand(await helperTokenOf(cookie, "dup-undo-other", second.data.linkId), {
+      type: "goal",
+      matchId,
+      side: "away",
+      delta: 1,
+    });
     const undo = await helperCommand(token, { type: "undo", matchId, entryVersion: mine.version });
     expect(undo.status).toBe(409);
     expect((await json(undo)).code).toBe("undoStale");

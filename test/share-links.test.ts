@@ -9,7 +9,7 @@ import { openToken, sealToken } from "../src/auth/sealed-token";
 import { publicOrigin } from "../src/http";
 import type { AdminSnapshot } from "../src/room/snapshot";
 import type { ShareTargets } from "../src/routes/share-targets";
-import { call, command, json, ORIGIN, setUpCup, signInAs } from "./helpers/api";
+import { call, command, helperTokenOf, json, ORIGIN, setUpCup, signInAs } from "./helpers/api";
 
 const SECRET = "test-session-secret-with-at-least-32-chars";
 
@@ -27,7 +27,7 @@ async function adminState(cookie: string, slug: string): Promise<AdminSnapshot> 
 async function run(cookie: string, slug: string, cmd: Record<string, unknown>) {
   const { version } = await adminState(cookie, slug);
   const res = await command(cookie, slug, { ...cmd, expectedVersion: version });
-  const body = await json<{ data: { linkId: string; token: string } | null; code?: string }>(res);
+  const body = await json<{ data: { linkId: string } | null; code?: string }>(res);
   return { status: res.status, ...body };
 }
 
@@ -44,11 +44,12 @@ async function cupWithLinks(slug: string) {
   const first = await setUpCup(cookie, slug);
   const second = await run(cookie, slug, { type: "rotateHelperLink", label: "Feld 2", field: 2 });
   if (!second.data) throw new Error("no second link");
-  return { cookie, orgId, first, second: second.data };
+  const secondToken = await helperTokenOf(cookie, slug, second.data.linkId);
+  return { cookie, orgId, first, second: { linkId: second.data.linkId, token: secondToken } };
 }
 
 describe("helper links on the share page", () => {
-  it("shows a created link again after a reload, at the address of the request", async () => {
+  it("shows a created link again after a reload, at the public address", async () => {
     const { cookie, first, second } = await cupWithLinks("sl-reload");
     const targets = await share(cookie, "sl-reload");
     expect(targets.helpers).toEqual([
@@ -182,9 +183,20 @@ describe("helper links on the share page", () => {
     });
     if (!renewed.data) throw new Error("no new link");
     expect((await call(`/api/v1/helper/${first.token}/state`)).status).toBe(404);
-    expect((await share(cookie, "sl-revoke")).helpers).toEqual([
-      { linkId: renewed.data.linkId, url: `${ORIGIN}/h/${renewed.data.token}?field=1` },
-    ]);
+    const [renewedLink, ...others] = (await share(cookie, "sl-revoke")).helpers;
+    expect(others).toEqual([]);
+    expect(renewedLink?.linkId).toBe(renewed.data.linkId);
+    expect(renewedLink?.url).toMatch(new RegExp(`^${ORIGIN}/h/[^/?]+\\?field=1$`));
+  });
+
+  it("answers a new link with its id only, not its token", async () => {
+    const { cookie } = await signInAs();
+    await setUpCup(cookie, "sl-answer");
+    const res = await run(cookie, "sl-answer", { type: "rotateHelperLink", label: "Feld 3" });
+    expect(res.status).toBe(200);
+    const token = await helperTokenOf(cookie, "sl-answer", String(res.data?.linkId));
+    expect(Object.keys(res.data ?? {})).toEqual(["linkId"]);
+    expect(JSON.stringify(res)).not.toContain(token);
   });
 
   it("refuses a field outside 1 to 32", async () => {
