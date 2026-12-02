@@ -4,7 +4,18 @@ export type Panel = { kind: "now" | "tables" | "plan"; page: number };
 type Lane<M> = { field: number; live: M[]; next: M | null };
 export function fieldLanes<M extends { field: number; status: string }>(matches: M[]): Lane<M>[];
 export function splitPages<T>(items: T[], pages: number): T[][];
-export function panelSequence(input: { tablePages: number }): Panel[];
+export function panelSequence(input: { nowPages: number; tablePages: number }): Panel[];
+export function tickerMatches<M extends { field: number; number: number; status: string }>(
+  matches: M[],
+  shownFields: number[],
+): M[];
+export function pageOfField(runs: { field: number }[][], field: number): number;
+export function layoutKey(snapshot: {
+  matches: object[];
+  groups: object[];
+  teams: object[];
+  tournament: { name: string };
+}): string;
 type Scored = { id: string; score: { home: number; away: number } | null };
 export function changedScores(before: Scored[], after: Scored[]): string[];
 export function createRotation(input: {
@@ -12,6 +23,6 @@ export function createRotation(input: {
   ms?: number;
 }): {
   set: (panels: Panel[]) => void;
-  goal: () => void;
+  goal: (panel: Panel) => void;
   stop: () => void;
 };

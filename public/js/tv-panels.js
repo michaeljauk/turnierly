@@ -49,22 +49,54 @@ export function splitPages(items, pages) {
 }
 
 /**
- * The panels in the order they show: live and next matches, the table pages (when the ranking is
- * shown), the plan.
+ * The panels in the order they show: the pages of live and next matches, the table pages (when
+ * the ranking is shown), the plan.
  *
- * @param {{ tablePages: number }} input `tablePages` is 0 when the ranking is hidden.
+ * @param {{ nowPages: number, tablePages: number }} input `tablePages` is 0 when the ranking is
+ *   hidden or has no group yet.
  * @returns {Panel[]}
  */
-export function panelSequence({ tablePages }) {
-  return [
-    { kind: "now", page: 0 },
-    ...Array.from({ length: tablePages }, (_, page) => ({
-      kind: /** @type {const} */ ("tables"),
-      page,
-    })),
-    { kind: "plan", page: 0 },
-  ];
+export function panelSequence({ nowPages, tablePages }) {
+  const pages = (kind, count) => Array.from({ length: count }, (_, page) => ({ kind, page }));
+  return [...pages("now", nowPages), ...pages("tables", tablePages), { kind: "plan", page: 0 }];
 }
+
+/**
+ * The matches that run on a field no lane on screen shows, in field order. The ticker names them,
+ * so that a panel without their lane still tells the hall the score.
+ *
+ * @template {{ field: number, number: number, status: string }} M
+ * @param {M[]} matches
+ * @param {number[]} shownFields The fields of the lanes on screen.
+ * @returns {M[]}
+ */
+export function tickerMatches(matches, shownFields) {
+  return matches
+    .filter((m) => m.status === "live" && !shownFields.includes(m.field))
+    .sort((a, b) => a.field - b.field || a.number - b.number);
+}
+
+/**
+ * The page of `runs` that holds the lane of `field`, or 0.
+ *
+ * @param {{ field: number }[][]} runs
+ * @param {number} field
+ */
+export function pageOfField(runs, field) {
+  return Math.max(
+    0,
+    runs.findIndex((run) => run.some((lane) => lane.field === field)),
+  );
+}
+
+/**
+ * A key that changes when something the hall view draws changes: matches, groups, teams, name.
+ * Layout work (measuring panels) is skipped while the key stays the same.
+ *
+ * @param {{ matches: object[], groups: object[], teams: object[], tournament: { name: string } }} snapshot
+ */
+export const layoutKey = (snapshot) =>
+  JSON.stringify([snapshot.matches, snapshot.groups, snapshot.teams, snapshot.tournament.name]);
 
 /**
  * Ids of the matches that have a different score in `after` than in `before`: a goal, or a
@@ -88,8 +120,8 @@ const sameKey = (a, b) => a.kind === b.kind && a.page === b.page;
 /**
  * Rotates through panels: `show(panel, { fresh })` runs for the first panel at once and for the
  * next one every `ms`. `fresh` is true when a panel comes on screen, false when the panel on
- * screen is shown again with new content. A goal puts the "now" panel on screen and keeps it for a
- * full cycle from then on, so nobody misses the score.
+ * screen is shown again with new content. A goal puts the lanes of its match on screen and keeps
+ * them for a full cycle from then on, so nobody misses the score.
  *
  * @param {{ show: (panel: Panel, state: { fresh: boolean, index: number, count: number }) => void, ms?: number }} input
  */
@@ -120,11 +152,11 @@ export function createRotation({ show, ms = PANEL_MS }) {
       if (kept < 0) present();
       else show(panels[index], { fresh: false, index, count: panels.length });
     },
-    /** A goal fell: shows the "now" panel and holds it for one cycle. */
-    goal() {
-      const now = panels.findIndex((panel) => panel.kind === "now");
-      if (now < 0) return;
-      index = now;
+    /** A goal fell: shows `panel` (the lanes of that match) and holds it for one cycle. */
+    goal(panel) {
+      const at = panels.findIndex((candidate) => sameKey(candidate, panel));
+      if (at < 0) return;
+      index = at;
       present();
     },
     stop() {

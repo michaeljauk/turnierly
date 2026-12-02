@@ -2,4 +2,4 @@
 export function createHall(view: {
   plan: { render: (snapshot: object, force: boolean) => void };
   scrolls: () => boolean;
-}): { render: (snapshot: object) => void };
+}): { render: (snapshot: object, options?: { skipIfUnchanged?: boolean }) => void };

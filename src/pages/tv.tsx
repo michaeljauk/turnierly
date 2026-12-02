@@ -62,15 +62,18 @@ export function TvPage(props: {
               </section>
             </div>
             <footer class="tv-foot">
-              <div class="tv-qr" data-slot="qr" data-url={props.planUrl} />
-              <div class="tv-foot-text">
-                <p class="tv-foot-title">{t.qrTitle}</p>
-                <p class="tv-foot-name" data-slot="foot-name">
-                  {row.name}
-                </p>
-                <p class="tv-foot-url">{displayUrl(props.planUrl)}</p>
+              <ol class="tv-ticker" data-slot="ticker" aria-label={t.liveNow} />
+              <div class="tv-foot-row">
+                <div class="tv-qr" data-slot="qr" data-url={props.planUrl} />
+                <div class="tv-foot-text">
+                  <p class="tv-foot-title">{t.tvQrTitle}</p>
+                  <p class="tv-foot-name" data-slot="foot-name">
+                    {row.name}
+                  </p>
+                  <p class="tv-foot-url">{displayUrl(props.planUrl)}</p>
+                </div>
+                <ol class="tv-progress" data-slot="progress" aria-hidden="true" />
               </div>
-              <ol class="tv-progress" data-slot="progress" aria-hidden="true" />
             </footer>
           </>
         )}

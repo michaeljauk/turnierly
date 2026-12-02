@@ -27,12 +27,16 @@ const plan = createPlan({
 });
 const hall = full ? null : createHall({ plan, scrolls: () => phone.matches });
 
-function render(force) {
+/** Draws the view. `skipIfUnchanged`: a snapshot that repeats what is on screen costs nothing. */
+function draw({ force, skipIfUnchanged }) {
   if (!snapshot) return;
   renderHeader(snapshot, dateText);
-  if (hall) hall.render(snapshot);
+  if (hall) hall.render(snapshot, { skipIfUnchanged });
   else plan.render(snapshot, force);
 }
+
+/** The window, the fonts or the first load changed what fits: measure again. */
+const render = (force) => draw({ force, skipIfUnchanged: false });
 
 let wakeLock = null;
 async function keepAwake() {
@@ -67,7 +71,7 @@ connectLive({
   version: snapshot?.version ?? -1,
   onSnapshot: (next) => {
     snapshot = next;
-    render();
+    draw({ force: false, skipIfUnchanged: true });
   },
   onStatus: (state) => showConnection(state, snapshot),
 });

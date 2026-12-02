@@ -2,15 +2,18 @@
 // "now" and the tables fit side by side at the readable size, they stay on screen. Otherwise one
 // panel at a time shows full screen and the panels rotate (tv-panels.js).
 
-import { fill, fmt, h, slot, t } from "./core.js";
+import { fill, fmt, h, scoreText, slot, participantName, t } from "./core.js";
 import { emptyText } from "./empty-states.js";
 import {
   changedScores,
   createRotation,
   fieldLanes,
+  layoutKey,
   PANEL_MS,
+  pageOfField,
   panelSequence,
   splitPages,
+  tickerMatches,
 } from "./tv-panels.js";
 import { groupTables, matchList, qrCode } from "./views.js";
 
@@ -21,20 +24,21 @@ const PANELS = ["now", "tables", "plan"];
 const panelNode = (kind) => slot(`panel-${kind}`);
 const overflows = (node) => node.scrollHeight > node.clientHeight + 1;
 
-/** One field: what runs, what comes next. */
+/** One field: what runs, what comes next. A field without a live match says only that it rests. */
 function laneNode(snapshot, lane, withField) {
   const matches = (list, empty) =>
     matchList(snapshot, list, emptyText(snapshot, empty, t.plan), { short: true });
+  const running = lane.live.length > 0;
   return h(
     "section",
-    { class: lane.live.length > 0 ? "lane" : "lane lane-idle" },
+    { class: running ? "lane" : "lane lane-idle" },
     withField
       ? h("h3", { class: "lane-field", text: fmt(t.common.field, { n: lane.field }) })
       : null,
     h(
       "div",
       { class: "lane-live" },
-      h("h4", { class: "lane-label", text: t.plan.liveNow }),
+      running ? h("h4", { class: "lane-label", text: t.plan.liveNow }) : null,
       matches(lane.live, "noLive"),
     ),
     h(
@@ -43,6 +47,22 @@ function laneNode(snapshot, lane, withField) {
       h("h4", { class: "lane-label", text: t.plan.next }),
       matches(lane.next ? [lane.next] : [], "noNext"),
     ),
+  );
+}
+
+/** One live match as a line of the ticker: field, names (may end in an ellipsis), score. */
+function tickNode(snapshot, match) {
+  const name = (side, participant) => {
+    const text = participantName(snapshot, participant, true);
+    return h("span", { class: `team ${side}`, title: text, text });
+  };
+  return h(
+    "li",
+    { class: "tick", "data-match": match.id },
+    h("span", { class: "tick-field", text: fmt(t.plan.fieldShort, { n: match.field }) }),
+    name("home", match.home),
+    h("span", { class: "score", text: scoreText(match) }),
+    name("away", match.away),
   );
 }
 
@@ -55,8 +75,14 @@ function laneNode(snapshot, lane, withField) {
 export function createHall({ plan, scrolls }) {
   let snapshot = null;
   let before = null;
+  /** The layout key of the snapshot on screen. */
+  let drawn = null;
+  /** The lanes of each "now" page while the panels rotate. */
+  let laneRuns = [];
   /** The group ids of each table page while the panels rotate. */
   let runs = [];
+  /** Whether lanes name their field: more than one field plays. */
+  let namesFields = false;
 
   const qr = slot("qr");
   if (qr) fill(qr, qrCode(qr.dataset.url, QR_PX));
@@ -88,17 +114,30 @@ export function createHall({ plan, scrolls }) {
 
   function show(panel, state) {
     showOnly([panel.kind]);
+    const lanes = panel.kind === "now" ? (laneRuns[panel.page] ?? []) : [];
+    if (panel.kind === "now") drawLanes(lanes);
+    drawTicker(lanes);
     if (panel.kind === "tables") drawTables(runs[panel.page] ?? []);
     if (panel.kind === "plan") plan.render(snapshot, true);
     if (state.fresh) drawProgress(state);
   }
 
-  function drawLanes() {
-    const lanes = fieldLanes(snapshot.matches);
+  /** The live matches whose lane is not among `shown`, in the footer. */
+  function drawTicker(shown) {
+    const node = slot("ticker");
+    if (!node) return;
+    const fields = shown.map((lane) => lane.field);
+    fill(
+      node,
+      tickerMatches(snapshot.matches, fields).map((match) => tickNode(snapshot, match)),
+    );
+  }
+
+  function drawLanes(lanes) {
     const grid = h(
       "div",
-      { class: "lanes" },
-      lanes.map((lane) => laneNode(snapshot, lane, lanes.length > 1)),
+      { class: lanes.length === 1 ? "lanes lanes-solo" : "lanes" },
+      lanes.map((lane) => laneNode(snapshot, lane, namesFields)),
     );
     grid.style.setProperty("--lanes", String(Math.max(1, lanes.length)));
     fill(
@@ -109,28 +148,38 @@ export function createHall({ plan, scrolls }) {
     );
   }
 
-  /** The fewest pages of group tables that each fit the table panel, shown alone. */
-  function tablePages(groups) {
-    showOnly(["tables"]);
-    for (let pages = 1; pages < groups.length; pages++) {
-      const fits = splitPages(groups, pages).every((run) => {
-        drawTables(run);
-        return !overflows(panelNode("tables"));
+  /** The fewest pages of `items` that each fit `panel`, shown alone. `draw` shows one page. */
+  function fewestPages({ kind, items, draw }) {
+    showOnly([kind]);
+    for (let pages = 1; pages < items.length; pages++) {
+      const fits = splitPages(items, pages).every((run) => {
+        draw(run);
+        return !overflows(panelNode(kind));
       });
       if (fits) return pages;
     }
-    return Math.max(1, groups.length);
+    return Math.max(1, items.length);
   }
 
   return {
-    /** Draws `next`; a goal in it puts the "now" panel on screen for a full cycle. */
-    render(next) {
-      const goal = before !== null && changedScores(before, next.matches).length > 0;
+    /**
+     * Draws `next`; a goal in it puts the lanes of that match on screen for a full cycle. A
+     * snapshot that repeats the content on screen does nothing when `skipIfUnchanged` is set:
+     * measuring the panels is the costly part. After a resize or late fonts, leave it unset.
+     */
+    render(next, { skipIfUnchanged = false } = {}) {
+      const key = layoutKey(next);
+      if (skipIfUnchanged && key === drawn) return;
+      drawn = key;
+      const scored = before === null ? [] : changedScores(before, next.matches);
       snapshot = next;
       before = next.matches;
       const body = slot("hall");
       slot("foot-name").textContent = next.tournament.name;
-      drawLanes();
+      const lanes = fieldLanes(next.matches);
+      namesFields = lanes.length > 1;
+      drawLanes(lanes);
+      drawTicker(lanes);
 
       const hasTables = panelNode("tables") !== null;
       const groups = next.groups
@@ -147,9 +196,16 @@ export function createHall({ plan, scrolls }) {
         return;
       }
       body.dataset.rotation = "on";
-      runs = hasTables ? splitPages(groups, tablePages(groups)) : [];
-      rotation.set(panelSequence({ tablePages: runs.length }));
-      if (goal) rotation.goal();
+      laneRuns = splitPages(lanes, fewestPages({ kind: "now", items: lanes, draw: drawLanes }));
+      runs =
+        hasTables && groups.length > 0
+          ? splitPages(groups, fewestPages({ kind: "tables", items: groups, draw: drawTables }))
+          : [];
+      rotation.set(panelSequence({ nowPages: laneRuns.length, tablePages: runs.length }));
+      if (scored.length > 0) {
+        const field = next.matches.find((m) => m.id === scored[0])?.field ?? 0;
+        rotation.goal({ kind: "now", page: pageOfField(laneRuns, field) });
+      }
     },
   };
 }

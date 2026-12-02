@@ -600,6 +600,7 @@ export const en = {
       rankingHidden: "The ranking is hidden for this tournament.",
       rankingPending: "The final ranking shows once the first places are decided.",
       qrTitle: "Plan on your phone",
+      tvQrTitle: "Scan to follow along on your phone",
       qrHint: "Scan for the live plan",
       tvLink: "TV view",
       printLink: "Print",

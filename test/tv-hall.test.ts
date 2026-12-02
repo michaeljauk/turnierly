@@ -8,7 +8,17 @@ import { FakeDocument, FakeNode } from "./helpers/fake-dom";
 
 type Score = { home: number; away: number } | null;
 
-function snapshot(options: { goals?: number; groups?: number; fields?: number } = {}) {
+function snapshot(
+  options: {
+    goals?: number;
+    /** Only the live match on this field scores the goals. */
+    goalField?: number;
+    groups?: number;
+    fields?: number;
+    /** How many fields have a live match, from the first. */
+    live?: number;
+  } = {},
+) {
   const groups = Array.from({ length: options.groups ?? 2 }, (_, i) => ({
     id: `g${i}`,
     name: `Gruppe ${String.fromCharCode(65 + i)}`,
@@ -33,6 +43,7 @@ function snapshot(options: { goals?: number; groups?: number; fields?: number } 
   }));
   const score = (home: number): Score => ({ home, away: 0 });
   const fields = options.fields ?? 2;
+  const live = options.live ?? fields;
   return {
     version: 1,
     tournament: { name: "Example Cup" },
@@ -48,10 +59,17 @@ function snapshot(options: { goals?: number; groups?: number; fields?: number } 
       groupId: "g0",
       field: (i % fields) + 1,
       scheduledAt: "2027-01-09T09:00",
-      status: i < fields ? "live" : "scheduled",
+      status: i < live ? "live" : "scheduled",
       home: { kind: "team", teamId: "a0" },
       away: { kind: "team", teamId: "b0" },
-      score: i < fields ? score(options.goals ?? 0) : null,
+      score:
+        i < live
+          ? score(
+              !options.goalField || options.goalField === (i % fields) + 1
+                ? (options.goals ?? 0)
+                : 0,
+            )
+          : null,
       penalties: null,
     })),
   };
@@ -66,6 +84,8 @@ type Setup = {
   tablesFit?: number;
   /** Whether live matches and tables fit side by side. */
   sideBySideFits?: boolean;
+  /** How many lanes fit the live panel when it is shown alone. */
+  lanesFit?: number;
 };
 
 async function openHall(setup: Setup = {}) {
@@ -78,12 +98,19 @@ async function openHall(setup: Setup = {}) {
   ) as Record<"now" | "tables" | "plan", FakeNode>;
   const rotating = () => page.slot("hall").dataset.rotation === "on";
   const shownGroups = () => page.slot("tables").find((n) => n.tag === "h3").length;
+  const shownLanes = () => page.slot("lanes").find((n) => n.tag === "section").length;
+  /** How often the page code asked a panel for its size: the layout work. */
+  const reads = { count: 0 };
   const overflow = (node: FakeNode) => {
     Object.defineProperty(node, "clientHeight", { get: () => 100 });
     Object.defineProperty(node, "scrollHeight", {
       get: () => {
+        reads.count++;
         if (node === panels.tables && rotating()) {
           return shownGroups() > (setup.tablesFit ?? 99) ? 200 : 100;
+        }
+        if (node === panels.now && rotating()) {
+          return shownLanes() > (setup.lanesFit ?? 99) ? 200 : 100;
         }
         return rotating() || setup.sideBySideFits !== false ? 100 : 200;
       },
@@ -115,7 +142,14 @@ async function openHall(setup: Setup = {}) {
         .filter(([, node]) => !node.hidden)
         .map(([kind]) => kind),
     rotating,
-    lanes: () => page.slot("lanes").find((n) => n.attrs.class === "lane"),
+    reads,
+    /** The live matches in the ticker, as text. */
+    ticker: () =>
+      page
+        .slot("ticker")
+        .find((n) => n.tag === "li")
+        .map((n) => n.children.map((part) => part.text()).join(" ")),
+    lanes: () => page.slot("lanes").find((n) => n.tag === "section"),
     progress: () => page.slot("progress").children,
   };
 }
@@ -172,6 +206,145 @@ describe("hall view that fits", () => {
     hall.hall.render(snapshot());
     expect(hall.rotating()).toBe(false);
     expect(hall.visible()).toEqual(["now", "tables"]);
+  });
+});
+
+describe("idle lane", () => {
+  it("says only that the field rests, without the heading for a running match", async () => {
+    const hall = await openHall();
+    hall.hall.render(snapshot({ fields: 2, live: 1 }));
+    const [running, idle] = hall.lanes();
+    expect(running?.text()).toContain("Läuft gerade");
+    expect(idle?.text()).toContain("Gerade ist Pause.");
+    expect(idle?.text()).not.toContain("Läuft gerade");
+  });
+});
+
+describe("live ticker", () => {
+  it("names a live match on a panel that does not show its lane, with field, names and score", async () => {
+    const hall = await openHall({ sideBySideFits: false });
+    hall.hall.render(snapshot({ fields: 2, goals: 1 }));
+    vi.advanceTimersByTime(PANEL_MS);
+    expect(hall.visible()).toEqual(["tables"]);
+    expect(hall.ticker()).toEqual(["F1 Team A0 1:0 Team B0", "F2 Team A0 1:0 Team B0"]);
+    vi.advanceTimersByTime(PANEL_MS);
+    expect(hall.visible()).toEqual(["plan"]);
+    expect(hall.ticker()).toHaveLength(2);
+  });
+
+  it("has no line while every lane is on screen", async () => {
+    const hall = await openHall({ sideBySideFits: false });
+    hall.hall.render(snapshot({ fields: 2 }));
+    expect(hall.visible()).toEqual(["now"]);
+    expect(hall.ticker()).toEqual([]);
+  });
+
+  it("has no line side by side with the live panel", async () => {
+    const hall = await openHall();
+    hall.hall.render(snapshot({ fields: 2 }));
+    expect(hall.ticker()).toEqual([]);
+  });
+
+  it("keeps the score out of the shortened part: names carry the whole name in a title", async () => {
+    const hall = await openHall({ sideBySideFits: false });
+    hall.hall.render(snapshot({ fields: 1 }));
+    vi.advanceTimersByTime(PANEL_MS);
+    const names = hall.page.slot("ticker").find((n) => n.tag === "span" && Boolean(n.attrs.title));
+    expect(names.map((n) => n.attrs.title)).toEqual(["Team A0", "Team B0"]);
+  });
+
+  it("names only the matches of the lanes that are not on the live page", async () => {
+    const hall = await openHall({ sideBySideFits: false, lanesFit: 2 });
+    hall.hall.render(snapshot({ fields: 4 }));
+    expect(hall.lanes()).toHaveLength(2);
+    expect(hall.ticker().map((line) => line.slice(0, 2))).toEqual(["F3", "F4"]);
+    vi.advanceTimersByTime(PANEL_MS);
+    expect(hall.ticker().map((line) => line.slice(0, 2))).toEqual(["F1", "F2"]);
+  });
+});
+
+describe("live panel that does not fit alone", () => {
+  it("splits the lanes into the fewest pages that each fit, ahead of tables and plan", async () => {
+    const hall = await openHall({ sideBySideFits: false, lanesFit: 2 });
+    hall.hall.render(snapshot({ fields: 4 }));
+    expect(hall.progress()).toHaveLength(4);
+    expect(hall.lanes().map((lane) => lane.find((n) => n.tag === "h3")[0]?.text())).toEqual([
+      "Feld 1",
+      "Feld 2",
+    ]);
+    vi.advanceTimersByTime(PANEL_MS);
+    expect(hall.visible()).toEqual(["now"]);
+    expect(hall.lanes().map((lane) => lane.find((n) => n.tag === "h3")[0]?.text())).toEqual([
+      "Feld 3",
+      "Feld 4",
+    ]);
+    vi.advanceTimersByTime(PANEL_MS);
+    expect(hall.visible()).toEqual(["tables"]);
+  });
+
+  it("names the field on a page that holds a single lane", async () => {
+    const hall = await openHall({ sideBySideFits: false, lanesFit: 1 });
+    hall.hall.render(snapshot({ fields: 3 }));
+    expect(hall.lanes()).toHaveLength(1);
+    expect(hall.lanes()[0]?.text()).toContain("Feld 1");
+  });
+
+  it("keeps one page when all lanes fit the live panel alone", async () => {
+    const hall = await openHall({ sideBySideFits: false, lanesFit: 4 });
+    hall.hall.render(snapshot({ fields: 4 }));
+    expect(hall.progress()).toHaveLength(3);
+    expect(hall.lanes()).toHaveLength(4);
+  });
+
+  it("holds the page of the field that scored, from any panel", async () => {
+    const hall = await openHall({ sideBySideFits: false, lanesFit: 2 });
+    hall.hall.render(snapshot({ fields: 4 }));
+    vi.advanceTimersByTime(PANEL_MS * 3);
+    expect(hall.visible()).toEqual(["plan"]);
+    hall.hall.render(snapshot({ fields: 4, goals: 1, goalField: 4 }));
+    expect(hall.visible()).toEqual(["now"]);
+    expect(hall.lanes()[0]?.text()).toContain("Feld 3");
+    vi.advanceTimersByTime(PANEL_MS - 1);
+    expect(hall.lanes()[0]?.text()).toContain("Feld 3");
+  });
+});
+
+describe("hall view without groups", () => {
+  it("rotates live matches and plan, with no empty table page", async () => {
+    const hall = await openHall({ sideBySideFits: false });
+    hall.hall.render(snapshot({ groups: 0 }));
+    expect(hall.rotating()).toBe(true);
+    expect(hall.progress()).toHaveLength(2);
+    expect(hall.visible()).toEqual(["now"]);
+    vi.advanceTimersByTime(PANEL_MS);
+    expect(hall.visible()).toEqual(["plan"]);
+  });
+});
+
+describe("repeated snapshot", () => {
+  it("does no layout work for a snapshot that repeats what is on screen", async () => {
+    const hall = await openHall({ sideBySideFits: false });
+    hall.hall.render(snapshot());
+    const reads = hall.reads.count;
+    expect(reads).toBeGreaterThan(0);
+    hall.hall.render(snapshot(), { skipIfUnchanged: true });
+    expect(hall.reads.count).toBe(reads);
+  });
+
+  it("lays out again for a snapshot with a new score", async () => {
+    const hall = await openHall({ sideBySideFits: false });
+    hall.hall.render(snapshot());
+    const reads = hall.reads.count;
+    hall.hall.render(snapshot({ goals: 1 }), { skipIfUnchanged: true });
+    expect(hall.reads.count).toBeGreaterThan(reads);
+  });
+
+  it("lays out again after a resize, which repeats the snapshot", async () => {
+    const hall = await openHall({ sideBySideFits: false });
+    hall.hall.render(snapshot());
+    const reads = hall.reads.count;
+    hall.hall.render(snapshot());
+    expect(hall.reads.count).toBeGreaterThan(reads);
   });
 });
 

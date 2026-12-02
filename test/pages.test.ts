@@ -265,7 +265,7 @@ describe("public pages", () => {
     const german = await page("/t/qr-cup/tv");
     expect(german.html).toContain(`data-slot="qr" data-url="${ORIGIN}/t/qr-cup"`);
     expect(german.html).toContain("turnierwand.example/t/qr-cup");
-    expect(german.html).toContain("Plan aufs Handy");
+    expect(german.html).toContain("Zum Mitverfolgen am Handy scannen");
     const english = await page("/t/qr-cup/tv?lang=en");
     expect(english.html).toContain(`data-url="${ORIGIN}/t/qr-cup?lang=en"`);
     const full = await page("/t/qr-cup/tv?ansicht=voll");

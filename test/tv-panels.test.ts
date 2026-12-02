@@ -5,8 +5,11 @@ import {
   fieldLanes,
   PANEL_MS,
   type Panel,
+  layoutKey,
+  pageOfField,
   panelSequence,
   splitPages,
+  tickerMatches,
 } from "../public/js/tv-panels.js";
 
 const match = (
@@ -62,7 +65,7 @@ describe("splitPages", () => {
 
 describe("panelSequence", () => {
   it("shows live matches, every table page, then the plan", () => {
-    expect(panelSequence({ tablePages: 2 })).toEqual([
+    expect(panelSequence({ nowPages: 1, tablePages: 2 })).toEqual([
       { kind: "now", page: 0 },
       { kind: "tables", page: 0 },
       { kind: "tables", page: 1 },
@@ -70,8 +73,74 @@ describe("panelSequence", () => {
     ]);
   });
 
+  it("shows every page of live matches before the tables", () => {
+    expect(panelSequence({ nowPages: 2, tablePages: 1 })).toEqual([
+      { kind: "now", page: 0 },
+      { kind: "now", page: 1 },
+      { kind: "tables", page: 0 },
+      { kind: "plan", page: 0 },
+    ]);
+  });
+
   it("has no table panel when the ranking is hidden", () => {
-    expect(panelSequence({ tablePages: 0 }).map((panel) => panel.kind)).toEqual(["now", "plan"]);
+    expect(panelSequence({ nowPages: 1, tablePages: 0 }).map((panel) => panel.kind)).toEqual([
+      "now",
+      "plan",
+    ]);
+  });
+});
+
+describe("tickerMatches", () => {
+  const live = (id: string, field: number, number: number, status = "live") => ({
+    id,
+    field,
+    number,
+    status,
+  });
+
+  it("names every live match when no lane is on screen, in field order", () => {
+    const matches = [live("b", 2, 4), live("a", 1, 3), live("c", 1, 1, "scheduled")];
+    expect(tickerMatches(matches, []).map((m) => m.id)).toEqual(["a", "b"]);
+  });
+
+  it("leaves out the matches whose lane is on screen", () => {
+    const matches = [live("a", 1, 1), live("b", 2, 2), live("c", 3, 3)];
+    expect(tickerMatches(matches, [1, 2]).map((m) => m.id)).toEqual(["c"]);
+  });
+
+  it("is empty while every lane is on screen", () => {
+    expect(tickerMatches([live("a", 1, 1)], [1])).toEqual([]);
+  });
+});
+
+describe("pageOfField", () => {
+  const runs = [[{ field: 1 }, { field: 2 }], [{ field: 3 }]];
+
+  it("finds the page that holds the lane of a field", () => {
+    expect(pageOfField(runs, 3)).toBe(1);
+    expect(pageOfField(runs, 2)).toBe(0);
+  });
+
+  it("falls back to the first page for an unknown field", () => {
+    expect(pageOfField(runs, 9)).toBe(0);
+  });
+});
+
+describe("layoutKey", () => {
+  const snapshot = (home: number, name = "Cup") => ({
+    matches: [{ id: "a", score: { home, away: 0 } }],
+    groups: [],
+    teams: [],
+    tournament: { name },
+  });
+
+  it("stays the same for a snapshot with the same content", () => {
+    expect(layoutKey(snapshot(1))).toBe(layoutKey(snapshot(1)));
+  });
+
+  it("changes with a score and with the tournament name", () => {
+    expect(layoutKey(snapshot(2))).not.toBe(layoutKey(snapshot(1)));
+    expect(layoutKey(snapshot(1, "Other"))).not.toBe(layoutKey(snapshot(1)));
   });
 });
 
@@ -100,7 +169,7 @@ describe("changedScores", () => {
 });
 
 describe("createRotation", () => {
-  const PANELS: Panel[] = panelSequence({ tablePages: 1 });
+  const PANELS: Panel[] = panelSequence({ nowPages: 1, tablePages: 1 });
   let shown: string[];
 
   const start = (panels: Panel[] = PANELS) => {
@@ -137,7 +206,7 @@ describe("createRotation", () => {
   it("keeps the panel on screen and its timer when a new list still holds it", () => {
     const rotation = start();
     vi.advanceTimersByTime(PANEL_MS);
-    rotation.set(panelSequence({ tablePages: 1 }));
+    rotation.set(panelSequence({ nowPages: 1, tablePages: 1 }));
     expect(shown).toEqual(["now", "tables", "tables*"]);
     vi.advanceTimersByTime(PANEL_MS);
     expect(shown.at(-1)).toBe("plan");
@@ -146,7 +215,7 @@ describe("createRotation", () => {
   it("starts at the first panel when the new list lost the one on screen", () => {
     const rotation = start();
     vi.advanceTimersByTime(PANEL_MS);
-    rotation.set(panelSequence({ tablePages: 0 }));
+    rotation.set(panelSequence({ nowPages: 1, tablePages: 0 }));
     expect(shown.at(-1)).toBe("now");
   });
 
@@ -156,7 +225,7 @@ describe("createRotation", () => {
     vi.advanceTimersByTime(PANEL_MS);
     expect(shown.at(-1)).toBe("plan");
     vi.advanceTimersByTime(PANEL_MS - 1);
-    rotation.goal();
+    rotation.goal({ kind: "now", page: 0 });
     expect(shown.at(-1)).toBe("now");
     vi.advanceTimersByTime(PANEL_MS - 1);
     expect(shown.at(-1)).toBe("now");
@@ -164,10 +233,22 @@ describe("createRotation", () => {
     expect(shown.at(-1)).toBe("tables");
   });
 
+  it("holds the page of the scoring field, not the first live page", () => {
+    shown = [];
+    const rotation = createRotation({
+      show: (panel) => shown.push(`${panel.kind}${panel.page}`),
+    });
+    rotation.set(panelSequence({ nowPages: 2, tablePages: 0 }));
+    rotation.goal({ kind: "now", page: 1 });
+    expect(shown).toEqual(["now0", "now1"]);
+    vi.advanceTimersByTime(PANEL_MS - 1);
+    expect(shown.at(-1)).toBe("now1");
+  });
+
   it("holds the live panel again when a goal falls while it is on screen", () => {
     const rotation = start();
     vi.advanceTimersByTime(PANEL_MS - 1);
-    rotation.goal();
+    rotation.goal({ kind: "now", page: 0 });
     vi.advanceTimersByTime(PANEL_MS - 1);
     expect(shown.at(-1)).toBe("now");
     expect(shown.filter((entry) => entry === "tables")).toEqual([]);

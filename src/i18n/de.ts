@@ -610,6 +610,7 @@ export const de: Messages = {
       rankingHidden: "Die Rangliste ist für dieses Turnier ausgeblendet.",
       rankingPending: "Der Endstand erscheint, sobald die ersten Plätze entschieden sind.",
       qrTitle: "Plan aufs Handy",
+      tvQrTitle: "Zum Mitverfolgen am Handy scannen",
       qrHint: "Scannen für den Live-Plan",
       tvLink: "Fernsehansicht",
       printLink: "Drucken",
