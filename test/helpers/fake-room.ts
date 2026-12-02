@@ -207,6 +207,8 @@ export interface ResultMatch {
 export interface ResultSnapshot {
   version: number;
   matches: ResultMatch[];
+  /** Client ids of the link's newest stored entries (the helper snapshot). */
+  storedClientIds: string[];
 }
 
 interface ResultReply {
@@ -217,6 +219,8 @@ interface ResultReply {
 export class ResultNetwork {
   /** Live updates the socket has not delivered yet. */
   readonly frames: ResultSnapshot[] = [];
+  /** The version at which the room stored a request, by its client id, answered or not. */
+  readonly storedAt = new Map<string, number>();
   private readonly requests: { body: object; deliver: (reply: ResultReply) => void }[] = [];
   private readonly answers: (() => void)[] = [];
 
@@ -238,6 +242,10 @@ export class ResultNetwork {
     if (!request) throw new Error("no request to process");
     const res = await call(`/api/v1/helper/${this.token}/commands`, { body: request.body });
     const reply = { status: res.status, body: await json<ResultReply["body"]>(res) };
+    const { clientId } = request.body as { clientId?: string };
+    if (clientId && reply.body?.changed === true) {
+      this.storedAt.set(clientId, reply.body.version as number);
+    }
     this.answers.push(() => request.deliver(reply));
     this.frames.push(await this.roomState());
   }
@@ -313,29 +321,45 @@ export class HelperPage {
     });
   }
 
-  /** helper.js `flush`, one step: sends the next entry unless one is on its way. */
+  /**
+   * helper.js `flush`, one step: sends the next entry unless one is on its way. Without network
+   * the request fails at once and the entry waits for the next try.
+   */
   send(): void {
     if (this.inFlight) return;
-    const request = prepareSend(this.storage.state, this.online);
+    const request = prepareSend(this.storage.state);
     if (!request) return;
     this.storage.state = { ...this.storage.state, queue: request.queue };
+    if (!this.online) {
+      this.takeReply(request, { status: 0, body: null });
+      return;
+    }
     this.inFlight = true;
     this.network.receive(request.body, (reply) => {
       if (!this.alive) return;
       this.inFlight = false;
-      const { result, known } = takeAnswer({
-        state: this.storage.state,
-        known: this.storage.known,
-        entry: request.entry,
-        command: request.command,
-        status: reply.status,
-        body: reply.body as Parameters<typeof takeAnswer>[0]["body"],
-      });
-      this.storage.state = result.state;
-      this.storage.known = known;
-      const next = reply.body?.snapshot;
-      if (result.outcome === "sent" && next) this.receiveSnapshot(next);
+      this.takeReply(request, reply);
     });
+  }
+
+  /** The answer reaches the page: queue, known commands, snapshot and the refusal toast. */
+  private takeReply(
+    request: NonNullable<ReturnType<typeof prepareSend>>,
+    reply: ResultReply,
+  ): void {
+    const { result, known, finishDropped } = takeAnswer({
+      state: this.storage.state,
+      known: this.storage.known,
+      entry: request.entry,
+      command: request.command,
+      status: reply.status,
+      body: reply.body as Parameters<typeof takeAnswer>[0]["body"],
+    });
+    this.storage.state = result.state;
+    this.storage.known = known;
+    if (finishDropped) this.toasts.push({ text: "finishNotSent" });
+    const next = reply.body?.snapshot;
+    if (result.outcome === "sent" && next) this.receiveSnapshot(next);
   }
 
   /** A live update or a poll: an older snapshot never replaces a newer one. */
@@ -352,7 +376,12 @@ export class HelperPage {
   /** What the page shows for the match: score, penalties and status. */
   shown(id: string) {
     const m = this.match(id);
-    return { ...shownResult(m, this.storage.state.queue), status: m.status };
+    const shown = shownResult({
+      match: m,
+      queue: this.storage.state.queue,
+      storedClientIds: this.snap.storedClientIds,
+    });
+    return { ...shown, status: m.status };
   }
 
   /** The page loads again: same storage, a fresh read of the room, no toast. */

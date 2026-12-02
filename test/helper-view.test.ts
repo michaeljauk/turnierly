@@ -81,6 +81,23 @@ describe("a helper link for every field", () => {
   });
 });
 
+describe("Anpfiff on a field with a live match", () => {
+  it("is offered in neither view, and on a free field in both", () => {
+    const oneFieldLive = {
+      ...snapshot,
+      matches: snapshot.matches.map((m) => (m.id === "2" ? { ...m, status: "final" } : m)),
+      live: ["1"],
+    };
+    const startable = (field: number | null) =>
+      cards(helperView(oneFieldLive, field))
+        .filter((c) => c.canStart)
+        .map((c) => c.match.id);
+    expect(startable(1)).toEqual([]);
+    expect(startable(2)).toEqual(["4", "6", "8"]);
+    expect(startable(null)).toEqual(["4", "6"]);
+  });
+});
+
 describe("the field in the address", () => {
   it("reads a field number and ignores anything else", () => {
     expect(fieldOf("?field=2")).toBe(2);

@@ -682,12 +682,12 @@ pages.get("/h/:token", async (c) => {
   const token = c.req.param("token");
   if (!HELPER_TOKEN.test(token)) return helperLinkEnded(c, ctx);
   const link = await c.env.DB.prepare(
-    "SELECT tournament_id FROM helper_links WHERE token_hash = ? AND revoked_at IS NULL",
+    "SELECT id, tournament_id FROM helper_links WHERE token_hash = ? AND revoked_at IS NULL",
   )
     .bind(await sha256Hex(token))
-    .first<{ tournament_id: string }>();
+    .first<{ id: string; tournament_id: string }>();
   if (!link) return helperLinkEnded(c, ctx);
-  const snapshot = await room(c.env, link.tournament_id).publicSnapshot();
+  const snapshot = await room(c.env, link.tournament_id).helperSnapshot(link.id);
   if (snapshot.status !== 200) return notFound(c, ctx);
   const t = ctx.t.helper;
   return renderPage(
@@ -718,7 +718,7 @@ pages.get("/h/:token", async (c) => {
         <p class="hint" data-slot="intro">
           {t.intro}
         </p>
-        <label class="field-filter">
+        <label class="field-filter" data-slot="field-choice">
           {t.field}
           <select data-slot="field-filter">
             <option value="">{t.allFields}</option>

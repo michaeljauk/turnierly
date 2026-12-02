@@ -5,9 +5,10 @@ import { helperCommand, levelKnockout, playGroups } from "./helpers/cup";
 
 /**
  * Whatever the order of requests, answers, live updates and reloads, the helper page shows the
- * room's result as soon as nothing of its own waits: a goal, its undo from the toast or the
- * link, and a shoot-out with Abpfiff. The room is the real one; only the network is in the
- * test's hands.
+ * result of the snapshot it holds plus its own queued entries that the room did not store by
+ * that snapshot: after every step. Once nothing of its own waits, that is the room's result. The
+ * cases cover a goal, its undo from the toast or the link, and a shoot-out with Abpfiff. The
+ * room is the real one; only the network is in the test's hands.
  */
 
 type Step =
@@ -54,8 +55,43 @@ async function setUp(name: string, { knockout = false } = {}) {
   const quiet = () =>
     network.idle && network.frames.length === 0 && page.storage.state.queue.length === 0;
 
+  /**
+   * What the page must show: the result of its snapshot, plus each own queued entry that the
+   * room did not store by the snapshot's version (the network records where the room stored
+   * each request, answered or not).
+   */
+  const expectedShown = () => {
+    const m = page.match(matchId);
+    let score = { ...(m.score ?? { home: 0, away: 0 }) };
+    let penalties = m.penalties;
+    const inSnapshot = (clientId: string) =>
+      (network.storedAt.get(clientId) ?? Number.POSITIVE_INFINITY) <= page.snap.version;
+    type Goal = { side: "home" | "away"; delta: number };
+    const addGoal = (goal: Goal, sign: 1 | -1) => {
+      score = { ...score, [goal.side]: Math.max(0, score[goal.side] + sign * goal.delta) };
+    };
+    for (const entry of page.storage.state.queue) {
+      const command = entry.command as typeof entry.command &
+        Partial<Goal> & {
+          penalties?: typeof penalties;
+        };
+      if (command.matchId !== matchId || entry.stuck || inSnapshot(entry.clientId)) continue;
+      if (command.type === "goal") addGoal(command as Goal, 1);
+      if (command.type === "undo" && entry.undoes?.type === "goal") {
+        addGoal(entry.undoes as unknown as Goal, -1);
+      }
+      if (command.type === "setPenalties") penalties = command.penalties ?? null;
+    }
+    return { score, penalties, status: m.status };
+  };
+
   const apply = async (step: Step) => {
-    const counts = () => page.actions.draft(matchId) ?? { home: 0, away: 0 };
+    // The counts the shoot-out entry shows; the taps of a hidden entry change nothing.
+    const counts = () =>
+      page.actions.penaltyCounts(page.match(matchId), page.shown(matchId)) ?? {
+        home: 0,
+        away: 0,
+      };
     switch (step) {
       case "goal":
       case "goalAway":
@@ -120,19 +156,19 @@ async function setUp(name: string, { knockout = false } = {}) {
   };
 
   /**
-   * Runs the steps. After each one the page never goes back to an older version, and once
-   * nothing of its own waits and every answer and live update arrived, it shows the room's
-   * result.
+   * Runs the steps. After each one the page never goes back to an older version and shows its
+   * snapshot plus the own entries the snapshot does not hold (`expectedShown`). Once nothing of
+   * its own waits and every answer and live update arrived, it shows the room's result.
    */
   const run = async (steps: Step[]) => {
     let highest = page.snap.version;
-    for (const step of steps) {
+    for (const [i, step] of steps.entries()) {
       await apply(step);
-      expect(page.snap.version, `version of the page after ${step}`).toBeGreaterThanOrEqual(
-        highest,
-      );
+      const at = `after step ${i + 1} (${step})`;
+      expect(page.snap.version, `version of the page ${at}`).toBeGreaterThanOrEqual(highest);
       highest = page.snap.version;
-      if (quiet()) expect(page.shown(matchId), `result after ${step}`).toEqual(await roomShown());
+      expect(page.shown(matchId), `result ${at}`).toEqual(expectedShown());
+      if (quiet()) expect(page.shown(matchId), `room's result ${at}`).toEqual(await roomShown());
     }
   };
 
@@ -173,8 +209,23 @@ describe("a goal and its undo from the toast", () => {
       { home: 0, away: 0 },
     ],
     [
-      "offline: the goal never leaves the phone",
-      ["offline", "goal", "send", "toastUndo", "online", "send"],
+      "live update before the answer, undo after it",
+      ["goal", "send", "process", "frame", "answer", "toastUndo", "send", "process", "frame"],
+      { home: 0, away: 0 },
+    ],
+    [
+      "live update of the undo before its answer",
+      ["goal", "send", "process", "answer", "frame", "toastUndo", "send", "process", "frame"],
+      { home: 0, away: 0 },
+    ],
+    [
+      "offline: a goal taken back before its first try",
+      ["offline", "goal", "toastUndo", "online", "send"],
+      { home: 0, away: 0 },
+    ],
+    [
+      "offline: a goal whose try failed is taken back by an undo",
+      ["offline", "goal", "send", "toastUndo", "online", "send", "process", "frame", "answer"],
       { home: 0, away: 0 },
     ],
     [
@@ -189,11 +240,19 @@ describe("a goal and its undo from the toast", () => {
     expect((await t.roomShown()).score).toEqual(score);
   });
 
-  it("starts no request for a goal taken back offline", async () => {
+  it("starts no request for a goal taken back before its first try", async () => {
     const t = await setUp("toast-offline-no-request");
-    await t.run(["offline", "goal", "send", "toastUndo", "online", "send"]);
+    await t.run(["offline", "goal", "toastUndo", "online", "send"]);
     expect(t.network.idle).toBe(true);
     expect(t.page().storage.state.queue).toEqual([]);
+  });
+
+  it("tries to send while offline and keeps the goal for the next try", async () => {
+    const t = await setUp("toast-offline-try");
+    await t.run(["offline", "goal", "send"]);
+    expect(t.page().storage.state.queue.map((e) => e.attempted)).toEqual([true]);
+    await t.run(["online", "send", "process", "answer", "frame"]);
+    expect((await t.roomShown()).score).toEqual({ home: 1, away: 0 });
   });
 });
 
@@ -248,6 +307,7 @@ describe("a shoot-out counted with +1 and sent with Abpfiff", () => {
     ["in order", ["send", "process", "answer", "send", "process", "answer", "frame", "frame"]],
     ["live updates first", ["send", "process", "frame", "answer", "send", "process", "frame"]],
     ["reload in the middle", ["send", "process", "reload", "send", "process", "answer", "send"]],
+    ["a tap after Abpfiff", ["penaltyAway", "finish", "send", "process", "frame", "answer"]],
   ])("ends final with the shoot-out: %s", async (_name, steps) => {
     const t = await setUp("pens", { knockout: true });
     await t.run([...COUNT, ...steps]);
@@ -259,14 +319,16 @@ describe("a shoot-out counted with +1 and sent with Abpfiff", () => {
     });
   });
 
-  it("shows the room's result when another helper's goal makes the shoot-out stale", async () => {
+  it("does not end the match when another helper's goal makes the shoot-out stale", async () => {
     const t = await setUp("pens-stale", { knockout: true });
-    await t.run([...COUNT, "other", "send", "process", "answer", "send", "process", "answer"]);
+    await t.run([...COUNT, "other", "send", "process", "answer", "frame", "frame"]);
+    expect(t.page().storage.state.queue).toEqual([]);
+    expect(t.page().toasts.at(-1)?.text).toBe("finishNotSent");
     await t.drain();
     expect(await t.roomShown()).toEqual({
       score: { home: 1, away: 2 },
       penalties: null,
-      status: "final",
+      status: "live",
     });
   });
 });

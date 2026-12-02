@@ -68,6 +68,7 @@ export const ERROR_CODES = [
   "notLevel",
   "penaltiesLevel",
   "penaltiesInGroupMatch",
+  "penaltiesFinal",
   "nothingToUndo",
   "undoStale",
   "undoNotNewest",
