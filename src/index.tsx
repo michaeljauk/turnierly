@@ -5,6 +5,7 @@ import { admin } from "./routes/admin";
 import { auth } from "./routes/auth";
 import { helper } from "./routes/helper";
 import { theme } from "./pages/theme";
+import { oidc } from "./routes/oidc";
 import { pages } from "./routes/pages";
 import { publicApi } from "./routes/public";
 
@@ -29,6 +30,8 @@ app.route("/api/v1", auth);
 app.route("/api/v1", publicApi);
 app.route("/api/v1/admin", admin);
 app.route("/api/v1/helper", helper);
+// Browser routes of the optional OIDC sign-in. They answer 404 while OIDC is not set up.
+app.route("/auth/oidc", oidc);
 // Pages come before the `/h` API alias, so `/h/<token>` is the helper page. `/h/<token>/state`
 // and the other routes stay aliases of `/api/v1/helper/<token>/...`.
 app.route("/", theme);

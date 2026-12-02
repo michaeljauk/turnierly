@@ -45,7 +45,8 @@ export async function signInAs(
   await env.DB.prepare("INSERT INTO users (id, org_id, display_name, role) VALUES (?, ?, ?, ?)")
     .bind(userId, org, `Organiser ${userId.slice(0, 4)}`, role)
     .run();
-  const session = await createSession(env, userId);
+  // As after a passkey login: the session proves a real authentication now.
+  const session = await createSession(env, userId, Math.floor(Date.now() / 1000));
   return { cookie: `${SESSION_COOKIE}=${session.cookie}`, userId, orgId: org };
 }
 

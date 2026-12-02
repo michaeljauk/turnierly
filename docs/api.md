@@ -176,6 +176,40 @@ the invite open.
 Signing in ends a session the browser still holds. Logout ends the session and closes its
 organiser sockets in every room.
 
+### Sign-in with an OpenID Connect provider (optional)
+
+Only when `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` are set (see README). These are
+browser routes outside `/api/v1`; they answer 404 when the feature is off.
+
+| Method | Path                  | Query                                                    |
+| ------ | --------------------- | -------------------------------------------------------- |
+| GET    | `/auth/oidc/start`    | `next` (login), `invite=<token>` or `link=1` (signed in) |
+| GET    | `/auth/oidc/callback` | `code`, `state` from the provider                        |
+
+`start` stores a single-use `state`, `nonce` and PKCE verifier (10 minutes), sets the cookie
+`__Host-turnierwand_oidc` and redirects to the provider with a 302. `callback` needs the same
+browser: the cookie must match `state`. It exchanges the code, checks the ID token (RS256 or
+ES256, `iss`, `aud`, `exp`, `iat`, `nonce`, and `tid` for Entra ID) and ends in the same session
+as a passkey login. A failed sign-in shows a page with a short code for the administrator.
+For `link=1`, the session must come from a sign-in in the last 10 minutes; otherwise `start`
+redirects to `/login?reauth=1`. Invites, links and `reauth=1` send `max_age=0` (and `prompt`
+from `OIDC_PROMPT`) and need an `auth_time` after the start of the sign-in and in the last 5
+minutes (`notFresh` otherwise). `start` with `invite` or `link` needs `Sec-Fetch-Site:
+same-origin` (or a matching `Origin`). The callback of a link stores the account as pending (5
+minutes, bound to the session) and redirects to `/admin/account/link/<id>`, where the user
+confirms it.
+
+Account API, under `/api/v1/admin/account` (signed in, JSON, same origin):
+
+| Method | Path               | Body                         | Notes                                                                |
+| ------ | ------------------ | ---------------------------- | -------------------------------------------------------------------- |
+| POST   | `/oidc/confirm`    | `{ id }` of a pending link   | `403 reauthRequired`, `404 pendingLinkInvalid`, `409 identityLinked` |
+| POST   | `/oidc/unlink`     | `{ id }` of a linked account | `403 reauthRequired`, `409 lastSignInMethod`                         |
+| POST   | `/passkey/options` | `{}`                         | `403 reauthRequired` without a recent sign-in                        |
+| POST   | `/passkey/verify`  | `{ challengeId, response }`  | adds a passkey to the signed-in user                                 |
+
+The `oidc/*` routes answer 404 while OIDC is off.
+
 ### Tournaments
 
 | Method | Path                                | Answer                                                               |

@@ -3,6 +3,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { Context } from "hono";
 import { z } from "zod";
 import { randomId, randomToken, sameSecret, sha256Hex } from "../auth/crypto";
+import { groupGoverned, inviteNeedsOidc } from "../auth/oidc";
 import {
   createSession,
   readSession,
@@ -34,12 +35,17 @@ const credentialJson = z.looseObject({ id: z.string().min(1).max(1024), type: z.
 
 /**
  * Starts a session. A session the browser still holds ends first: one browser, one session,
- * and a fixated or shared older cookie stops working.
+ * and a fixated or shared older cookie stops working. `authAt` is the time of the real
+ * authentication behind the sign-in (unix seconds), or null if the caller has no proof of one.
  */
-async function signIn(c: Context<AppEnv>, userId: string): Promise<void> {
+export async function signIn(
+  c: Context<AppEnv>,
+  userId: string,
+  authAt: number | null,
+): Promise<void> {
   const previous = await readSession(c.env, getCookie(c, SESSION_COOKIE));
   if (previous) await revokeSession(c.env, previous.sessionId);
-  const session = await createSession(c.env, userId);
+  const session = await createSession(c.env, userId, authAt);
   setCookie(c, SESSION_COOKIE, session.cookie, {
     path: "/",
     httpOnly: true,
@@ -48,6 +54,9 @@ async function signIn(c: Context<AppEnv>, userId: string): Promise<void> {
     maxAge: SESSION_TTL_SECONDS,
   });
 }
+
+/** Now in unix seconds: the authentication time of a verified passkey ceremony. */
+const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
 /** Setup is open while SETUP_TOKEN is set and no first admin exists. */
 async function setupOpen(env: Env): Promise<boolean> {
@@ -130,7 +139,7 @@ auth.post("/setup/verify", async (c) => {
   } catch {
     return jsonError(c, 409, "setupClosed", "setup is already done");
   }
-  await signIn(c, credential.userId);
+  await signIn(c, credential.userId, nowSeconds());
   return c.json({ ok: true, userId: credential.userId, orgId });
 });
 
@@ -154,7 +163,11 @@ auth.post("/auth/login/verify", async (c) => {
     body.data.response as never,
   );
   if (!userId) return jsonError(c, 401, "loginFailed", "the passkey did not verify");
-  await signIn(c, userId);
+  // While the group gate is on, the provider's group check decides an organiser's access.
+  if (await groupGoverned(c.env, userId)) {
+    return jsonError(c, 403, "organisationSignInOnly", "sign in with the organisation account");
+  }
+  await signIn(c, userId, nowSeconds());
   return c.json({ ok: true, userId });
 });
 
@@ -177,7 +190,7 @@ auth.get("/auth/me", async (c) => {
 });
 
 /** Valid invite by token: not used, not expired. */
-async function findInvite(
+export async function findInvite(
   env: Env,
   token: string,
 ): Promise<{ id: string; org_id: string; role: SessionUser["role"] } | null> {
@@ -191,12 +204,18 @@ async function findInvite(
 
 const inviteOptionsBody = z.object({ token: z.string().min(1).max(64), displayName });
 
+/** The refusal of a passkey for an invite that only the organisation sign-in accepts. */
+const inviteNeedsOrganisation = (c: Context<AppEnv>): Response =>
+  jsonError(c, 403, "inviteNeedsOrganisation", "accept this invite with the organisation sign-in");
+
 auth.post("/invites/options", async (c) => {
   const body = inviteOptionsBody.safeParse(await readJson(c));
   if (!body.success) return jsonError(c, 400, "badRequest", z.prettifyError(body.error));
-  if (!(await findInvite(c.env, body.data.token))) {
+  const invite = await findInvite(c.env, body.data.token);
+  if (!invite) {
     return jsonError(c, 404, "inviteInvalid", "the invite is used, expired or unknown");
   }
+  if (inviteNeedsOidc(c.env, invite.role)) return inviteNeedsOrganisation(c);
   const user = { id: randomId(), displayName: body.data.displayName };
   return c.json(await startRegistration(c.env, relyingParty(c.env, c.req.raw), "invite", user));
 });
@@ -210,9 +229,12 @@ const inviteVerifyBody = z.object({
 auth.post("/invites/verify", async (c) => {
   const body = inviteVerifyBody.safeParse(await readJson(c));
   if (!body.success) return jsonError(c, 400, "badRequest", z.prettifyError(body.error));
-  if (!(await findInvite(c.env, body.data.token))) {
+  const open = await findInvite(c.env, body.data.token);
+  if (!open) {
     return jsonError(c, 404, "inviteInvalid", "the invite is used, expired or unknown");
   }
+  // Again here: the group setting may have changed after the options were sent.
+  if (inviteNeedsOidc(c.env, open.role)) return inviteNeedsOrganisation(c);
   const credential = await finishRegistration(
     c.env,
     relyingParty(c.env, c.req.raw),
@@ -268,7 +290,7 @@ auth.post("/invites/verify", async (c) => {
   if (!invite || results[0]?.meta.changes !== 1) {
     return jsonError(c, 404, "inviteInvalid", "the invite is used, expired or unknown");
   }
-  await signIn(c, credential.userId);
+  await signIn(c, credential.userId, nowSeconds());
   return c.json({ ok: true, userId: credential.userId, orgId: invite.org_id });
 });
 

@@ -1,8 +1,10 @@
 import { type Context, Hono } from "hono";
 import { getCookie } from "hono/cookie";
 import { sha256Hex } from "../auth/crypto";
-import { readSession, SESSION_COOKIE, type SessionUser } from "../auth/session";
+import { groupGoverned, inviteNeedsOidc, oidcConfig } from "../auth/oidc";
+import { readSession, recentSignIn, SESSION_COOKIE, type SessionUser } from "../auth/session";
 import { type AppEnv, room } from "../http";
+import { findInvite } from "./auth";
 import {
   Document,
   formatDate,
@@ -49,9 +51,14 @@ function OrganiserBar(props: { ctx: PageContext; user: SessionUser }) {
       <div class="topbar-inner">
         <Brand ctx={ctx} to="/admin" />
         <span class="topbar-user">{ctx.f(ctx.t.auth.signedInAs, { name: user.displayName })}</span>
-        <button type="button" class="button ghost" data-action="logout">
-          {ctx.t.auth.logout}
-        </button>
+        <span class="topbar-actions">
+          <a class="button ghost" href={href(ctx, "/admin/account")}>
+            {ctx.t.account.link}
+          </a>
+          <button type="button" class="button ghost" data-action="logout">
+            {ctx.t.auth.logout}
+          </button>
+        </span>
       </div>
     </header>
   );
@@ -139,8 +146,19 @@ pages.get("/setup", async (c) => {
   );
 });
 
+/** The OIDC button text: OIDC_LABEL, or the default of the page language. */
+const oidcButton = (ctx: PageContext, label: string | null): string =>
+  label ?? ctx.t.auth.oidcSubmit;
+
 pages.get("/login", (c) => {
   const ctx = pageContext(c);
+  const oidc = oidcConfig(c.env);
+  const next = c.req.query("next");
+  const startQuery = new URLSearchParams();
+  if (next) startQuery.set("next", next);
+  // "Sign in again" asks the provider for a fresh authentication too.
+  if (c.req.query("reauth") === "1") startQuery.set("reauth", "1");
+  const oidcStart = `/auth/oidc/start${startQuery.size > 0 ? `?${startQuery.toString()}` : ""}`;
   return renderPage(
     c,
     <Document ctx={ctx} title={ctx.t.auth.loginTitle} script="auth.js" langSwitch path={pathOf(c)}>
@@ -148,6 +166,11 @@ pages.get("/login", (c) => {
         <div class="auth-panel">
           <Brand ctx={ctx} to="/" />
           <h1>{ctx.t.auth.loginTitle}</h1>
+          {c.req.query("reauth") === "1" ? (
+            <p class="notice" data-kind="ok" role="status">
+              {ctx.t.auth.reauthNotice}
+            </p>
+          ) : null}
           <form class="card form" data-auth="login">
             <p>{ctx.t.auth.loginIntro}</p>
             <button class="button" type="submit">
@@ -155,6 +178,14 @@ pages.get("/login", (c) => {
             </button>
             <p class="form-status" role="status" aria-live="polite" />
           </form>
+          {oidc ? (
+            <div class="card form" data-oidc="login">
+              <p>{ctx.t.auth.oidcIntro}</p>
+              <a class="button ghost" href={href(ctx, oidcStart)}>
+                {oidcButton(ctx, oidc.label)}
+              </a>
+            </div>
+          ) : null}
         </div>
         <HomeBoard ctx={ctx} sample />
       </main>
@@ -162,8 +193,15 @@ pages.get("/login", (c) => {
   );
 });
 
-pages.get("/invite/:token", (c) => {
+pages.get("/invite/:token", async (c) => {
   const ctx = pageContext(c);
+  const oidc = oidcConfig(c.env);
+  const token = c.req.param("token");
+  // With the group gate on, an organiser invite is accepted through the provider only. The page
+  // looks the invite up only then; an unknown invite keeps the page as it was.
+  const gated = oidc !== null && oidc.allowedGroups !== null;
+  const invite = gated ? await findInvite(c.env, token) : null;
+  const oidcOnly = invite !== null && inviteNeedsOidc(c.env, invite.role);
   return renderPage(
     c,
     <Document ctx={ctx} title={ctx.t.auth.inviteTitle} script="auth.js" langSwitch path={pathOf(c)}>
@@ -171,19 +209,219 @@ pages.get("/invite/:token", (c) => {
         <div class="auth-panel">
           <Brand ctx={ctx} to="/" />
           <h1>{ctx.t.auth.inviteTitle}</h1>
-          <form class="card form" data-auth="invite">
-            <p>{ctx.t.auth.inviteIntro}</p>
-            <label>
-              {ctx.t.auth.displayName}
-              <input name="displayName" required maxlength={80} autocomplete="name" />
-            </label>
-            <button class="button" type="submit">
-              {ctx.t.auth.inviteSubmit}
-            </button>
-            <p class="form-status" role="status" aria-live="polite" />
-          </form>
+          {oidcOnly ? null : (
+            <form class="card form" data-auth="invite">
+              <p>{ctx.t.auth.inviteIntro}</p>
+              <label>
+                {ctx.t.auth.displayName}
+                <input name="displayName" required maxlength={80} autocomplete="name" />
+              </label>
+              <button class="button" type="submit">
+                {ctx.t.auth.inviteSubmit}
+              </button>
+              <p class="form-status" role="status" aria-live="polite" />
+            </form>
+          )}
+          {oidc ? (
+            <div class="card form" data-oidc="invite">
+              <p>{oidcOnly ? ctx.t.auth.oidcInviteOnlyIntro : ctx.t.auth.oidcInviteIntro}</p>
+              <a
+                class={oidcOnly ? "button" : "button ghost"}
+                href={href(ctx, `/auth/oidc/start?invite=${encodeURIComponent(token)}`)}
+              >
+                {oidcButton(ctx, oidc.label)}
+              </a>
+            </div>
+          ) : null}
         </div>
         <HomeBoard ctx={ctx} sample />
+      </main>
+    </Document>,
+  );
+});
+
+interface LinkedAccount {
+  id: string;
+  issuer: string;
+  subject: string;
+  email: string | null;
+  created_at: string;
+}
+
+/**
+ * The label of a linked or pending account: its verified address, or "address not verified"
+ * with the start of the subject, so a user cannot pass off an unverified address as theirs.
+ */
+const accountLabel = (ctx: PageContext, a: { email: string | null; subject: string }): string =>
+  a.email ?? `${ctx.t.account.unverifiedAccount} (${a.subject.slice(0, 8)})`;
+
+/** Host of an issuer URL, for the account list. */
+const issuerHost = (issuer: string): string => {
+  try {
+    return new URL(issuer).host;
+  } catch {
+    return issuer;
+  }
+};
+
+/** Sign-in methods of the signed-in user: passkeys and linked organisation accounts. */
+pages.get("/admin/account", async (c) => {
+  const user = await organiser(c);
+  if (user instanceof Response) return user;
+  const ctx = pageContext(c);
+  const t = ctx.t.account;
+  const oidc = oidcConfig(c.env);
+  const passkeys = await c.env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM passkey_credentials WHERE user_id = ?",
+  )
+    .bind(user.userId)
+    .first<{ n: number }>();
+  const passkeyCount = passkeys?.n ?? 0;
+  // While OIDC is off the page does not touch the OIDC tables: it works without migration 0004.
+  const linked = oidc
+    ? (
+        await c.env.DB.prepare(
+          `SELECT id, issuer, subject, email, created_at FROM oidc_identities
+           WHERE user_id = ? ORDER BY created_at`,
+        )
+          .bind(user.userId)
+          .all<LinkedAccount>()
+      ).results
+    : [];
+  // Only accounts of the configured issuer still sign in.
+  const active = (a: LinkedAccount): boolean =>
+    oidc !== null && a.issuer.replace(/\/+$/, "") === oidc.issuer;
+  const activeCount = linked.filter(active).length;
+  // While the group gate governs the user, passkeys do not sign in and none can be added.
+  const governed = await groupGoverned(c.env, user.userId);
+  const workingPasskeys = governed ? 0 : passkeyCount;
+  /** True if removing this account would leave no way to sign in that works now. */
+  const isLast = (a: LinkedAccount): boolean =>
+    workingPasskeys + activeCount - (active(a) ? 1 : 0) < 1;
+  const recent = recentSignIn(user);
+  return renderPage(
+    c,
+    <Document ctx={ctx} title={t.title} script="account.js" langSwitch path={pathOf(c)}>
+      <OrganiserBar ctx={ctx} user={user} />
+      <main id="main" class="page narrow">
+        <p class="crumbs">
+          <a href={href(ctx, "/admin")}>{ctx.t.admin.allTournaments}</a>
+        </p>
+        <h1>{t.title}</h1>
+        {c.req.query("linked") === "1" ? (
+          <p class="notice" data-kind="ok" role="status">
+            {t.linked}
+          </p>
+        ) : null}
+        {c.req.query("added") === "1" ? (
+          <p class="notice" data-kind="ok" role="status">
+            {t.passkeyAdded}
+          </p>
+        ) : null}
+        <div class="notice" data-slot="notice" role="alert" hidden />
+        <section class="card" aria-labelledby="passkeys-title">
+          <h2 id="passkeys-title">{t.methods}</h2>
+          <p data-slot="passkeys">{ctx.f(t.passkeys, { n: passkeyCount })}</p>
+          {governed ? (
+            <p class="hint" data-slot="passkeys-off">
+              {t.passkeysOff}
+            </p>
+          ) : null}
+          {recent && !governed ? (
+            <p>
+              <button type="button" class="button ghost" data-action="add-passkey">
+                {t.addPasskey}
+              </button>
+            </p>
+          ) : null}
+          {oidc ? (
+            <>
+              <h3>{t.organisationAccounts}</h3>
+              {linked.length === 0 ? (
+                <p class="muted">{t.noAccounts}</p>
+              ) : (
+                <ul class="account-list">
+                  {linked.map((a) => (
+                    <li data-account={a.id} data-active={active(a) ? "true" : "false"}>
+                      <span>
+                        <strong>{accountLabel(ctx, a)}</strong>
+                        <span class="hint"> {issuerHost(a.issuer)}</span>
+                        {active(a) ? null : <span class="hint"> ({t.inactiveAccount})</span>}
+                      </span>
+                      <button
+                        type="button"
+                        class="button ghost small"
+                        data-action="unlink"
+                        data-id={a.id}
+                        disabled={isLast(a) || !recent}
+                      >
+                        {t.unlink}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {linked.some(isLast) ? <p class="hint">{t.lastMethodHint}</p> : null}
+              {recent ? (
+                <p>
+                  <a class="button ghost" href={href(ctx, "/auth/oidc/start?link=1")}>
+                    {t.linkAccount}
+                  </a>
+                </p>
+              ) : null}
+            </>
+          ) : null}
+          {recent ? null : (
+            <p class="hint" data-slot="reauth">
+              {t.reauthHint}{" "}
+              <a href={href(ctx, "/login?next=%2Fadmin%2Faccount&reauth=1")}>{t.reauthLink}</a>
+            </p>
+          )}
+        </section>
+      </main>
+    </Document>,
+  );
+});
+
+/** Confirmation of a pending link: the user sees which account the provider sent back. */
+pages.get("/admin/account/link/:id", async (c) => {
+  const user = await organiser(c);
+  if (user instanceof Response) return user;
+  const ctx = pageContext(c);
+  if (!oidcConfig(c.env)) return notFound(c, ctx);
+  const pending = await c.env.DB.prepare(
+    `SELECT id, issuer, subject, email FROM oidc_pending_links
+     WHERE id = ? AND session_id = ? AND user_id = ? AND expires_at > ?`,
+  )
+    .bind(c.req.param("id"), user.sessionId, user.userId, Math.floor(Date.now() / 1000))
+    .first<{ id: string; issuer: string; subject: string; email: string | null }>();
+  if (!pending) return notFound(c, ctx);
+  const t = ctx.t.account;
+  return renderPage(
+    c,
+    <Document ctx={ctx} title={t.confirmTitle} script="account.js" langSwitch path={pathOf(c)}>
+      <OrganiserBar ctx={ctx} user={user} />
+      <main id="main" class="page narrow">
+        <h1>{t.confirmTitle}</h1>
+        <div class="notice" data-slot="notice" role="alert" hidden />
+        <section class="card form" data-pending={pending.id}>
+          <p>
+            {ctx.f(t.confirmText, {
+              account: accountLabel(ctx, pending),
+              host: issuerHost(pending.issuer),
+              name: user.displayName,
+            })}
+          </p>
+          <p class="hint">{t.confirmHint}</p>
+          <div class="form-actions">
+            <button type="button" class="button" data-action="confirm-link" data-id={pending.id}>
+              {t.confirm}
+            </button>
+            <a class="button ghost" href={href(ctx, "/admin/account")}>
+              {ctx.t.common.cancel}
+            </a>
+          </div>
+        </section>
       </main>
     </Document>,
   );

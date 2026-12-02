@@ -79,6 +79,66 @@ export const de: Messages = {
       working: "Warte auf den Passkey …",
       logout: "Abmelden",
       signedInAs: "Angemeldet als {name}",
+      oidcIntro: "Oder melde dich mit dem Konto deiner Organisation an.",
+      oidcSubmit: "Mit Organisation anmelden",
+      reauthNotice: "Melde dich neu an, um fortzufahren.",
+      oidcInviteIntro:
+        "Oder tritt mit dem Konto deiner Organisation bei. Dein Name kommt aus diesem Konto.",
+      oidcInviteOnlyIntro:
+        "Tritt mit dem Konto deiner Organisation bei. Dein Name kommt aus diesem Konto.",
+    },
+    account: {
+      link: "Konto",
+      title: "Konto",
+      methods: "Anmeldemethoden",
+      passkeys: "Passkeys: {n}",
+      organisationAccounts: "Organisationskonten",
+      noAccounts: "Kein Organisationskonto verknüpft.",
+      unverifiedAccount: "Adresse nicht bestätigt",
+      unlink: "Entfernen",
+      lastMethodHint: "Du brauchst mindestens eine Anmeldemethode, daher bleibt die letzte.",
+      linkAccount: "Organisationskonto verknüpfen",
+      linked: "Das Organisationskonto ist verknüpft. Du kannst dich jetzt damit anmelden.",
+      passkeyAdded: "Der Passkey ist angelegt. Du kannst dich jetzt damit anmelden.",
+      addPasskey: "Passkey hinzufügen",
+      passkeysOff:
+        "Dein Zugang läuft über das Organisationskonto und dessen Gruppe. Passkeys sind für dein Konto aus.",
+      inactiveAccount: "Anbieter nicht mehr eingerichtet",
+      reauthHint:
+        "Melde dich zuerst neu an, um einen Passkey hinzuzufügen oder ein Konto zu verknüpfen.",
+      reauthLink: "Neu anmelden",
+      confirmTitle: "Organisationskonto verknüpfen",
+      confirmText: "Das Konto {account} bei {host} mit deinem Benutzer {name} verknüpfen?",
+      confirmHint: "Danach meldet dieses Konto dich an. Bestätige nur dein eigenes Konto.",
+      confirm: "Konto verknüpfen",
+    },
+    oidc: {
+      errorTitle: "Anmeldung nicht möglich",
+      reason: "Code für den Admin:",
+      backToLogin: "Zurück zur Anmeldung",
+      backToAccount: "Zurück zum Konto",
+      unavailable:
+        "Der Anmeldedienst deiner Organisation antwortet nicht. Versuche es später noch einmal.",
+      stateInvalid: "Die Anmeldung ist abgelaufen oder wurde schon verwendet. Starte sie neu.",
+      providerDenied: "Deine Organisation hat die Anmeldung nicht erlaubt.",
+      tokenInvalid:
+        "Die Antwort deiner Organisation konnte nicht geprüft werden. Starte die Anmeldung neu.",
+      noAccount:
+        "Dieses Konto ist nicht mit turnierwand verknüpft. Bitte einen Admin um eine Einladung, oder verknüpfe das Konto nach einer Anmeldung mit Passkey auf deiner Kontoseite.",
+      domainNotAllowed: "Konten dieser Domain können sich hier nicht anmelden.",
+      inviteInvalid: "Die Einladung ist benutzt, abgelaufen oder unbekannt.",
+      identityLinked: "Dieses Organisationskonto ist schon mit einem anderen Benutzer verknüpft.",
+      linkSignedOut:
+        "Deine Sitzung ist abgelaufen. Melde dich neu an und verknüpfe das Konto dann.",
+      crossSite: "Starte die Anmeldung auf dieser Seite.",
+      failed: "Die Anmeldung hat nicht geklappt. Versuche es noch einmal.",
+      notFresh:
+        "Deine Organisation hat keine neue Anmeldung bestätigt. Starte neu und gib dein Passwort ein, wenn danach gefragt wird.",
+      notInGroup: "Kein Zugriff: dein Konto ist nicht in der Organisatoren-Gruppe.",
+      groupOverage:
+        "Kein Zugriff: dein Konto ist in so vielen Gruppen, dass deine Organisation die Gruppen nicht mitschickt (Gruppen-Überlauf). Bitte den Admin, das Konto aus nicht benötigten Gruppen zu nehmen.",
+      groupConfig:
+        "Die Anmeldung mit der Organisation ist falsch eingerichtet: die erlaubten Gruppen fehlen. Sag einem Admin Bescheid.",
     },
     admin: {
       title: "Turniere",
@@ -371,6 +431,17 @@ export const de: Messages = {
       inviteInvalid:
         "Die Einladung ist benutzt, abgelaufen oder unbekannt. Bitte um eine neue Einladung.",
       signedOut: "Bitte melde dich neu an.",
+      pendingLinkInvalid:
+        "Die Verknüpfung ist abgelaufen oder unbekannt. Starte sie auf deiner Kontoseite neu.",
+      identityLinked:
+        "Dieses Organisationskonto ist schon mit einem Benutzer verknüpft. Melde dich stattdessen mit ihm an.",
+      reauthRequired: "Melde dich zuerst neu an. Wiederhole dann diesen Schritt.",
+      inviteNeedsOrganisation:
+        "Diese Einladung nimmst du nur mit der Anmeldung über deine Organisation an, nicht mit einem Passkey.",
+      organisationSignInOnly:
+        "Dein Konto meldet sich nur über deine Organisation an. Nutze die Anmeldung mit der Organisation.",
+      lastSignInMethod:
+        "Du brauchst mindestens eine Anmeldemethode. Die letzte bleibt, also entferne sie nicht.",
       network: "Keine Verbindung. Prüfe das Netz und versuch es noch einmal.",
       timeout: "Der Server hat nicht rechtzeitig geantwortet. Versuch es gleich noch einmal.",
       unknownTeam: "Dieses Team steht nicht mehr in der Liste. Lade die Seite neu.",

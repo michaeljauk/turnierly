@@ -128,7 +128,7 @@ export function renderPage(
   c: Context<AppEnv>,
   page: Child,
   options: {
-    status?: 200 | 404;
+    status?: 200 | 400 | 403 | 404 | 502;
     frameAncestors?: "'none'" | "*";
     cache?: string;
   } = {},

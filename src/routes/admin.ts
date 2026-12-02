@@ -4,6 +4,7 @@ import { z } from "zod";
 import { randomId } from "../auth/crypto";
 import { readSession, recordSessionSocket, SESSION_COOKIE } from "../auth/session";
 import { type AppEnv, jsonError, readJson, room, roomResponse, upgradeToRoom } from "../http";
+import { account } from "./account";
 import { createInvite } from "./auth";
 
 /** Organiser API. Every route needs a session; tournaments are scoped to the user's org. */
@@ -27,6 +28,9 @@ admin.post("/invites", async (c) => {
   if (!body.success) return jsonError(c, 400, "badRequest", z.prettifyError(body.error));
   return c.json(await createInvite(c.env, user, body.data.role));
 });
+
+// Sign-in methods of the signed-in user: linked OIDC accounts and added passkeys.
+admin.route("/account", account);
 
 admin.get("/tournaments", async (c) => {
   const rows = await c.env.DB.prepare(

@@ -94,6 +94,63 @@ export const en = {
       working: "Waiting for the passkey …",
       logout: "Sign out",
       signedInAs: "Signed in as {name}",
+      oidcIntro: "Or sign in with the account of your organisation.",
+      oidcSubmit: "Sign in with organisation",
+      reauthNotice: "Sign in again to continue.",
+      oidcInviteIntro:
+        "Or join with the account of your organisation. Your name comes from that account.",
+      oidcInviteOnlyIntro:
+        "Join with the account of your organisation. Your name comes from that account.",
+    },
+    account: {
+      link: "Account",
+      title: "Account",
+      methods: "Sign-in methods",
+      passkeys: "Passkeys: {n}",
+      organisationAccounts: "Organisation accounts",
+      noAccounts: "No organisation account is linked.",
+      unverifiedAccount: "address not verified",
+      unlink: "Remove",
+      lastMethodHint: "You need at least one way to sign in, so the last one stays.",
+      linkAccount: "Link organisation account",
+      linked: "The organisation account is linked. You can now sign in with it.",
+      passkeyAdded: "The passkey is added. You can now sign in with it.",
+      addPasskey: "Add passkey",
+      passkeysOff:
+        "Your access runs through your organisation account and its group. Passkeys are off for your account.",
+      inactiveAccount: "provider no longer set up",
+      reauthHint: "To add a passkey or link an account, sign in again first.",
+      reauthLink: "Sign in again",
+      confirmTitle: "Link organisation account",
+      confirmText: "Link the account {account} at {host} to your user {name}?",
+      confirmHint: "After that, this account signs in as you. Only confirm your own account.",
+      confirm: "Link account",
+    },
+    oidc: {
+      errorTitle: "Sign-in failed",
+      reason: "Code for the administrator:",
+      backToLogin: "Back to sign-in",
+      backToAccount: "Back to the account",
+      unavailable: "The sign-in service of your organisation does not answer. Try again later.",
+      stateInvalid: "The sign-in expired or was used already. Start it again.",
+      providerDenied: "Your organisation did not allow the sign-in.",
+      tokenInvalid:
+        "The answer of your organisation could not be checked. Start the sign-in again.",
+      noAccount:
+        "This account is not linked to turnierwand. Ask an admin for an invite, or link the account on your account page after a passkey sign-in.",
+      domainNotAllowed: "Accounts of this domain cannot sign in here.",
+      inviteInvalid: "The invite is used, expired or unknown.",
+      identityLinked: "This organisation account is linked to another user already.",
+      linkSignedOut: "Your session ended. Sign in again and link the account then.",
+      crossSite: "Start the sign-in from this site.",
+      failed: "The sign-in did not work. Try again.",
+      notFresh:
+        "Your organisation did not confirm a fresh sign-in. Start again and enter your password when asked.",
+      notInGroup: "No access: your account is not in the organisers group.",
+      groupOverage:
+        "No access: your account is in so many groups that your organisation does not send them (group overage). Ask the admin to remove the account from groups it does not need.",
+      groupConfig:
+        "Sign-in with the organisation is set up wrongly: the allowed groups are missing. Tell an admin.",
     },
     admin: {
       title: "Tournaments",
@@ -371,6 +428,16 @@ export const en = {
       loginFailed: "The passkey did not verify. Try again.",
       inviteInvalid: "The invite is used, expired or unknown. Ask for a new invite.",
       signedOut: "Please sign in again.",
+      pendingLinkInvalid: "The link expired or is unknown. Start it again from your account page.",
+      identityLinked:
+        "This organisation account is linked to a user already. Sign in with it instead.",
+      reauthRequired: "Sign in again first. Then repeat this step.",
+      inviteNeedsOrganisation:
+        "Accept this invite with the sign-in of your organisation, not with a passkey.",
+      organisationSignInOnly:
+        "Your account signs in through your organisation only. Use the organisation sign-in.",
+      lastSignInMethod:
+        "You need at least one way to sign in, so the last one stays. Do not remove it.",
       network: "No connection. Check the network and try again.",
       timeout: "The server did not answer in time. Try again in a moment.",
       unknownTeam: "This team is no longer in the list. Reload the page.",

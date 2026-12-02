@@ -892,6 +892,43 @@ thead th.visually-hidden-text {
   font-size: 0.92rem;
 }
 
+/* Account page: linked organisation accounts. */
+.account-list {
+  list-style: none;
+  margin: 8px 0 16px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.account-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  overflow-wrap: anywhere;
+}
+
+.account-list .hint {
+  font-size: 0.9rem;
+}
+
+/* Account and logout stay together; on a narrow screen they wrap as one group. */
+.topbar-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.topbar-actions .button {
+  white-space: nowrap;
+}
+
 .status-line {
   display: flex;
   flex-wrap: wrap;
@@ -1607,6 +1644,16 @@ body:has(> main.page.narrow) > .page-footer {
   body:has(> main.page.narrow) > main {
     align-self: center;
   }
+}
+
+/* The account page has the organiser bar above its narrow column: the bar keeps its own height
+   and the column starts below it. */
+body:has(> .topbar):has(> main.page.narrow) {
+  grid-template-rows: auto 1fr auto;
+}
+
+body:has(> .topbar) > main.page.narrow {
+  align-self: start;
 }
 
 /* On wide screens the sign-in pages put the form beside the sample scoreboard. */
@@ -2388,15 +2435,18 @@ body.embed {
     padding-top: 16px;
   }
 
+  /* The organiser bar wraps instead of pushing the buttons off a narrow screen. */
   .topbar-inner {
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 8px 12px;
   }
 
   .topbar-user {
     display: none;
   }
 
-  .topbar-inner .button {
+  /* The actions sit at the right end, also on a second line. */
+  .topbar-actions {
     margin-left: auto;
   }
 

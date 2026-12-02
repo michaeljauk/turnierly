@@ -94,6 +94,19 @@ export function sameOriginRequest(request: Request, publicUrl: string | undefine
 }
 
 /**
+ * Stricter than `sameOriginRequest`: the request must prove that it comes from this site's own
+ * pages. `Sec-Fetch-Site` must be "same-origin", or without it `Origin` must be one of ours. A
+ * request with neither header is refused: an old browser without Fetch Metadata could otherwise
+ * follow a link from another site.
+ */
+export function provenSameOrigin(request: Request, publicUrl: string | undefined): boolean {
+  const site = request.headers.get("sec-fetch-site");
+  if (site !== null) return site === "same-origin";
+  const origin = request.headers.get("origin");
+  return origin !== null && allowedOrigins(request, publicUrl).includes(origin);
+}
+
+/**
  * CSRF protection for every state-changing request: it must come from our own origin and carry
  * a JSON body. A cross-site HTML form can send neither, and a cross-site script cannot send
  * JSON without a CORS preflight, which this Worker never grants.
