@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { uiCatalogJson } from "../src/i18n";
+import { problemsState } from "../public/js/publish-problems.js";
+import { revealInvalid } from "../public/js/settings-form.js";
+import { messagesFor, uiCatalogJson } from "../src/i18n";
 import { FakeDocument, FakeNode } from "./helpers/fake-dom";
 
 /**
@@ -21,15 +23,16 @@ interface Options {
   groups?: object[];
   matches?: object[];
   publishMissing?: string[];
+  issues?: object[];
   auditEntries?: object[];
   helperLinks?: object[];
 }
 
-function snapshotOf(o: Options) {
+function snapshotOf(o: Options, version = 10) {
   const teams = Array.from({ length: o.teams ?? 0 }, (_, i) => team(i + 1));
   const matches = o.matches ?? [];
   return {
-    version: 10,
+    version,
     updatedAt: "2027-01-09T09:00:00Z",
     tournament: {
       slug: SLUG,
@@ -57,7 +60,7 @@ function snapshotOf(o: Options) {
         startAt: "2027-01-09T09:00",
       },
     },
-    issues: [],
+    issues: o.issues ?? [],
     conflicts: [],
     helperLinks: o.helperLinks ?? [],
     publishMissing: o.publishMissing ?? [],
@@ -83,20 +86,56 @@ class FakeFormData {
 
 type Sent = Record<string, unknown> & { type: string };
 
-async function openAdmin(options: Options) {
-  vi.resetModules();
-  const snapshot = snapshotOf(options);
-  const sent: Sent[] = [];
-  let version = snapshot.version;
-  vi.stubGlobal("fetch", async (path: string, init: { method?: string; body?: string }) => {
-    const reply = (body: unknown) => ({ status: 200, json: async () => body });
-    if (path.endsWith("/commands")) {
-      sent.push(JSON.parse(init.body ?? "{}") as Sent);
-      version += 1;
-      return reply({ ok: true, version });
+/**
+ * A room that keeps what the page saves: stages and groups, one version per stored command. A
+ * command with a stale version is refused as a conflict, and a command type can be set to be
+ * refused once.
+ */
+class StoredRoom {
+  version = 10;
+  stages: object[];
+  groups: object[];
+  readonly refuseOnce = new Map<string, string>();
+
+  constructor(private readonly options: Options) {
+    this.stages = options.stages ?? [];
+    this.groups = options.groups ?? [];
+  }
+
+  snapshot() {
+    return snapshotOf({ ...this.options, stages: this.stages, groups: this.groups }, this.version);
+  }
+
+  apply(command: Sent & { expectedVersion: number }) {
+    if (command.expectedVersion !== this.version) {
+      return { status: 409, body: { ok: false, code: "versionConflict", version: this.version } };
     }
-    if (path.includes("/audit")) return reply({ entries: options.auditEntries ?? [] });
-    return reply({ ...snapshot, version });
+    const code = this.refuseOnce.get(command.type);
+    if (code) {
+      this.refuseOnce.delete(command.type);
+      return { status: 422, body: { ok: false, code } };
+    }
+    if (command.type === "setStages") this.stages = command.stages as object[];
+    if (command.type === "setGroups") this.groups = command.groups as object[];
+    this.version += 1;
+    return { status: 200, body: { ok: true, version: this.version } };
+  }
+}
+
+async function openAdmin(options: Options, room = new StoredRoom(options)) {
+  vi.resetModules();
+  const snapshot = room.snapshot();
+  const sent: Sent[] = [];
+  vi.stubGlobal("fetch", async (path: string, init: { method?: string; body?: string }) => {
+    const reply = (status: number, body: unknown) => ({ status, json: async () => body });
+    if (path.endsWith("/commands")) {
+      const command = JSON.parse(init.body ?? "{}") as Sent & { expectedVersion: number };
+      sent.push(command);
+      const answer = room.apply(command);
+      return reply(answer.status, answer.body);
+    }
+    if (path.includes("/audit")) return reply(200, { entries: options.auditEntries ?? [] });
+    return reply(200, room.snapshot());
   });
   const page = new FakeDocument({
     ui: { locale: "de", ui: JSON.parse(uiCatalogJson("de")) },
@@ -116,6 +155,7 @@ async function openAdmin(options: Options) {
   const step = page.slot("step");
   return {
     sent,
+    room,
     step,
     button: (text: string) => step.find((n) => n.tag === "button" && n.text() === text)[0],
     control: (name: string) => step.find((n) => n.attrs.name === name),
@@ -156,6 +196,47 @@ describe("groups step", () => {
     const groups = page.sent[1]?.groups as { entrants: unknown[] }[];
     expect(groups).toHaveLength(1);
     expect(groups[0]?.entrants).toHaveLength(4);
+  });
+});
+
+describe("groups step against a room that keeps what it is sent", () => {
+  /** The chips in each group box of the step, in order. */
+  const chipCounts = (page: Awaited<ReturnType<typeof openAdmin>>) =>
+    page.step
+      .find((n) => n.attrs.class === "group-box")
+      .map((box) => box.find((n) => n.attrs.class === "chip").length);
+  const roomCounts = (room: StoredRoom) =>
+    (room.groups as { entrants: unknown[] }[]).map((g) => g.entrants.length);
+
+  it("saves the stage first and the groups second, and the page shows what the room holds", async () => {
+    const page = await openAdmin({ step: "groups", teams: 4 });
+    await page.button("Gruppen speichern")?.fire("click");
+    expect(page.sent.map((c) => c.type)).toEqual(["setStages", "setGroups"]);
+    expect(page.room.stages).toHaveLength(1);
+    expect(chipCounts(page).slice(0, roomCounts(page.room).length)).toEqual(roomCounts(page.room));
+  });
+
+  it("keeps one stage when the groups are refused, and the retry ends with the room's groups", async () => {
+    const page = await openAdmin({ step: "groups", teams: 4 });
+    page.room.refuseOnce.set("setGroups", "invalidState");
+    await page.button("Gruppen speichern")?.fire("click");
+    expect(page.sent.map((c) => c.type)).toEqual(["setStages", "setGroups"]);
+    expect(page.room.stages).toHaveLength(1);
+    expect(page.room.groups).toHaveLength(0);
+
+    await page.button("Gruppen speichern")?.fire("click");
+    // The stage is saved again with the same id: the room still holds one stage.
+    expect(page.sent.map((c) => c.type)).toEqual([
+      "setStages",
+      "setGroups",
+      "setStages",
+      "setGroups",
+    ]);
+    expect(page.room.stages).toHaveLength(1);
+    // Every command named the version the room held then: the page took each answer over.
+    expect(page.sent.map((c) => c.expectedVersion)).toEqual([10, 11, 11, 12]);
+    expect(page.room.groups).toHaveLength(1);
+    expect(chipCounts(page).slice(0, roomCounts(page.room).length)).toEqual(roomCounts(page.room));
   });
 });
 
@@ -230,6 +311,16 @@ describe("settings step", () => {
     expect(zone?.options.map((o) => o.attrs.value)).toContain("Europe/Berlin");
   });
 
+  it("opens Erweitert when a field inside it is wrong, and leaves it closed for any other", async () => {
+    const page = await openAdmin({ step: "settings", teams: 0 });
+    const [advanced] = page.step.find((n) => n.tag === "details");
+    const [form] = page.step.find((n) => n.tag === "form");
+    await form?.fire("invalid", { target: page.control("name")[0] });
+    expect(advanced?.open).toBe(false);
+    await form?.fire("invalid", { target: page.control("sponsorLogo")[0] });
+    expect(advanced?.open).toBe(true);
+  });
+
   it("says the ranking hint in one short sentence", async () => {
     const page = await openAdmin({ step: "settings" });
     const hint = page.step.find(
@@ -248,10 +339,69 @@ describe("publish step", () => {
     expect(page.button("Veröffentlichen")?.disabled).toBe(true);
   });
 
+  it("does not claim that there are no problems while teams or the plan are missing", async () => {
+    const page = await openAdmin({ step: "publish", publishMissing: ["teams", "plan"] });
+    expect(page.text()).toContain("Noch nicht geprüft: Lege erst Teams und Spielplan an.");
+    expect(page.text()).not.toContain("Keine Probleme gefunden.");
+  });
+
+  it("says that the check found nothing once the plan is there", async () => {
+    const page = await openAdmin({ step: "publish", teams: 4 });
+    expect(page.text()).toContain("Keine Probleme gefunden.");
+    expect(page.text()).not.toContain("Noch nicht geprüft");
+  });
+
+  it("says that there are problems when none of them has a text", async () => {
+    const page = await openAdmin({
+      step: "publish",
+      teams: 4,
+      issues: [{ code: "codeOfANewerServer", severity: "error" }],
+    });
+    expect(page.text()).toContain("Es gibt Probleme, die sich hier nicht beschreiben lassen.");
+    expect(page.text()).not.toContain("Keine Probleme gefunden.");
+  });
+
   it("offers the publish button when nothing is missing", async () => {
     const page = await openAdmin({ step: "publish", teams: 4 });
     expect(page.text()).not.toContain("fehlt noch");
     expect(page.button("Veröffentlichen")?.disabled).toBe(false);
+  });
+});
+
+describe("problemsState", () => {
+  const ui = messagesFor("de").ui;
+  const known = { code: "duplicateMatchNumber", severity: "error" };
+  const unknown = { code: "codeOfANewerServer", severity: "error" };
+
+  it.each([
+    ["teams or plan are missing", { publishMissing: ["plan"], issues: [] }, "notChecked"],
+    ["missing wins over issues", { publishMissing: ["teams"], issues: [known] }, "notChecked"],
+    ["nothing is wrong", { publishMissing: [], issues: [] }, "none"],
+    ["an issue has a text", { publishMissing: [], issues: [unknown, known] }, "list"],
+    ["no issue has a text", { publishMissing: [], issues: [unknown] }, "unknown"],
+  ])("answers for the case: %s", (_case, snapshot, expected) => {
+    expect(problemsState(snapshot, ui)).toBe(expected);
+  });
+});
+
+describe("revealInvalid", () => {
+  const box = () => {
+    const details = new FakeNode("details");
+    const inside = new FakeNode("input");
+    details.append(inside);
+    return { details, inside };
+  };
+
+  it("opens the closed box that holds the control", () => {
+    const { details, inside } = box();
+    revealInvalid(inside);
+    expect(details.open).toBe(true);
+  });
+
+  it("does nothing for a control outside a box", () => {
+    const { details } = box();
+    revealInvalid(new FakeNode("input"));
+    expect(details.open).toBe(false);
   });
 });
 

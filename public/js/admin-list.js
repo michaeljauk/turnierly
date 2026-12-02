@@ -2,6 +2,7 @@
 
 import { api, errorText, fill, fmt, formText, h, slot, t, wireLogout, withLang } from "./core.js";
 import { EMPTY_SLUG_STATE, slugProblem, typeName, typeSlug } from "./slug.js";
+import { startProblem } from "./start-time.js";
 
 /** Defaults of a new tournament. The organiser changes them in the settings step. */
 const DEFAULT_TIEBREAK = ["points", "goalDifference", "goalsFor", "headToHead", "lots"];
@@ -60,25 +61,52 @@ function wireSlug(form) {
   };
 }
 
+/**
+ * The start date and time. A wrong field gets its hint under it and the focus; typing in it
+ * takes the hint away.
+ */
+function wireStart(form) {
+  const fields = ["date", "time"].map((name) => ({
+    name,
+    input: form.querySelector(`input[name="${name}"]`),
+    hint: slot(`${name}-problem`, form),
+  }));
+  for (const { input, hint } of fields) input.addEventListener("input", () => fill(hint, ""));
+  return {
+    /** The start as `{ date, time }`, or null after the problem was shown. */
+    checked() {
+      const start = { date: fields[0].input.value, time: fields[1].input.value };
+      const problem = startProblem(start);
+      for (const { name, hint } of fields) {
+        fill(hint, name === problem ? t.admin.startProblems[name] : "");
+      }
+      fields.find((f) => f.name === problem)?.input.focus();
+      return problem ? null : start;
+    },
+  };
+}
+
 const address = create ? wireSlug(create) : null;
+const start = create ? wireStart(create) : null;
 create?.addEventListener("submit", async (event) => {
   event.preventDefault();
   const slug = address?.checked();
   if (!slug) return;
+  const when = start?.checked();
+  if (!when) return;
   const data = new FormData(create);
   const status = create.querySelector(".form-status");
   const venue = formText(data, "venue", "").trim();
-  const date = formText(data, "date", "");
   const res = await api("/api/v1/admin/tournaments", {
     slug,
     name: formText(data, "name", "").trim(),
-    date,
+    date: when.date,
     ...(venue ? { venue } : {}),
     settings: {
       points: { win: 3, draw: 1, loss: 0 },
       tiebreakOrder: DEFAULT_TIEBREAK,
       timezone: "Europe/Vienna",
-      startAt: `${date}T${formText(data, "time", "09:00")}`,
+      startAt: `${when.date}T${when.time}`,
     },
   });
   if (res.status !== 200) {

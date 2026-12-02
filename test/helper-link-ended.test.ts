@@ -43,6 +43,7 @@ describe("helper link page for a link that does not work", () => {
 // The open helper page
 
 const live = vi.hoisted(() => ({
+  goneState: undefined as string | undefined,
   onStatus: (_state: string): void => {
     throw new Error("the page did not connect");
   },
@@ -53,9 +54,11 @@ const live = vi.hoisted(() => ({
 
 vi.mock("../public/js/live.js", () => ({
   connectLive: (options: {
+    goneState?: string;
     onStatus: (state: string) => void;
     onSnapshot: (snapshot: unknown) => void;
   }) => {
+    live.goneState = options.goneState;
     live.onStatus = options.onStatus;
     live.onSnapshot = options.onSnapshot;
     return { close: () => {} };
@@ -94,8 +97,12 @@ const SNAPSHOT = {
   recent: [],
 };
 
-async function openHelperPage(): Promise<FakeDocument> {
+const windowEvents: Record<string, () => void> = {};
+
+/** `stored`: what localStorage holds when the page opens, by key. */
+async function openHelperPage(stored: Record<string, string> = {}): Promise<FakeDocument> {
   vi.resetModules();
+  const storage = new Map(Object.entries(stored));
   const page = new FakeDocument({
     ui: { locale: "de", ui: JSON.parse(uiCatalogJson("de")) },
     data: { "turnierwand-snapshot": SNAPSHOT },
@@ -104,11 +111,13 @@ async function openHelperPage(): Promise<FakeDocument> {
   vi.stubGlobal("Node", FakeNode);
   vi.stubGlobal("location", { pathname: "/h/AAAAAAAAAAAAAAAAAAAAAA", search: "" });
   vi.stubGlobal("localStorage", {
-    getItem: () => null,
-    setItem: () => {},
-    removeItem: () => {},
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => void storage.set(key, value),
+    removeItem: (key: string) => void storage.delete(key),
   });
-  vi.stubGlobal("window", { addEventListener: () => {} });
+  vi.stubGlobal("window", {
+    addEventListener: (type: string, listener: () => void) => void (windowEvents[type] = listener),
+  });
   vi.stubGlobal("document", page);
   vi.stubGlobal("navigator", { onLine: true });
   vi.stubGlobal("confirm", () => true);
@@ -143,5 +152,125 @@ describe("open helper page whose link gets revoked", () => {
     live.onStatus("linkRevoked");
     live.onSnapshot({ ...SNAPSHOT, version: 4, matches: [match(1, "final"), match(2, "live")] });
     expect(buttons(page).every((b) => b.disabled)).toBe(true);
+  });
+});
+
+describe("open helper page that learns the link is gone", () => {
+  const SLOTS = ["matches", "stuck", "not-sent"];
+  const QUEUE_KEY = "turnierwand-queue-AAAAAAAA";
+  const NOT_SENT_KEY = "turnierwand-not-sent-AAAAAAAA";
+  const goal = (clientId: string, extra: object = {}, matchId = "m1") => ({
+    clientId,
+    command: { type: "goal", matchId, side: "home", delta: 1 },
+    after: [],
+    ...extra,
+  });
+
+  const allButtons = (page: FakeDocument) =>
+    SLOTS.flatMap((name) => page.slot(name).querySelectorAll("button"));
+  const answer = (status: number, code: string) =>
+    vi.fn(async () => ({ status, json: async () => ({ ok: false, code }) }));
+
+  /** A tap on "+1" of the running match. */
+  const tapGoal = (page: FakeDocument) =>
+    page
+      .slot("matches")
+      .querySelectorAll("button")
+      .find((b) => b.text() === "+1")
+      ?.fire("click");
+
+  const paths = [
+    {
+      name: "the socket closes for good",
+      learn: async (_page: FakeDocument) => live.onStatus("linkRevoked"),
+      fetchAnswer: answer(500, "serverError"),
+      queueStays: true,
+    },
+    {
+      name: "polling answers 404",
+      learn: async (_page: FakeDocument) => live.onStatus(live.goneState as string),
+      fetchAnswer: answer(500, "serverError"),
+      queueStays: true,
+    },
+    {
+      name: "a send is answered 403 linkRevoked",
+      learn: async (page: FakeDocument) => {
+        await tapGoal(page);
+      },
+      fetchAnswer: answer(403, "linkRevoked"),
+      queueStays: false,
+    },
+    {
+      name: "a send is answered 404 linkInvalid",
+      learn: async (page: FakeDocument) => {
+        await tapGoal(page);
+      },
+      fetchAnswer: answer(404, "linkInvalid"),
+      queueStays: false,
+    },
+  ];
+
+  afterEach(() => vi.useRealTimers());
+
+  it.each(paths)("locks the page and sends nothing more when $name", async (path) => {
+    vi.useFakeTimers();
+    const fetchMock = path.fetchAnswer;
+    vi.stubGlobal("fetch", fetchMock);
+    const page = await openHelperPage({
+      [QUEUE_KEY]: JSON.stringify([goal("c1", { tries: 8, stuck: true }, "m2")]),
+    });
+    // The first fetch of the page: the stuck entry waits, so nothing is sent yet.
+    await vi.advanceTimersByTimeAsync(0);
+    const before = fetchMock.mock.calls.length;
+    await path.learn(page);
+    await vi.advanceTimersByTimeAsync(0);
+    const afterLock = fetchMock.mock.calls.length;
+    expect(afterLock - before).toBe(path.queueStays ? 0 : 1);
+    const buttons = allButtons(page);
+    expect(buttons.map((b) => b.text())).toContain("+1");
+    if (path.queueStays) {
+      // The stuck entry stays in its list with its buttons, now off.
+      expect(buttons.map((b) => b.text())).toEqual(
+        expect.arrayContaining(["Erneut senden", "Verwerfen"]),
+      );
+    } else {
+      // The answer ended the queue: the notice names the entry that was stuck and the new one.
+      expect(page.slot("notice").text()).toContain("2 Eingaben wurden nicht gesendet");
+    }
+    expect(buttons.every((b) => b.disabled)).toBe(true);
+    expect(page.slot("connection").dataset.state).toBe("linkRevoked");
+    expect(page.slot("notice").hidden).toBe(false);
+    expect(page.slot("notice").text()).toContain("Dieser Helferlink ist beendet.");
+    expect(page.slot("notice").text()).toContain("Frag die Turnierleitung nach dem neuen QR-Code.");
+
+    // Nothing leaves any more: not on "online", not after the retry wait, not after a redraw.
+    windowEvents.online?.();
+    live.onSnapshot({ ...SNAPSHOT, version: 4 });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(fetchMock.mock.calls.length).toBe(afterLock);
+    expect(allButtons(page).every((b) => b.disabled)).toBe(true);
+    expect(page.slot("notice").text()).toContain("Frag die Turnierleitung nach dem neuen QR-Code.");
+  });
+
+  it("shows the entries of the queue as not sent after the socket closed for good", async () => {
+    vi.stubGlobal("fetch", answer(500, "serverError"));
+    const page = await openHelperPage({
+      [QUEUE_KEY]: JSON.stringify([goal("c1"), goal("c2")]),
+      [NOT_SENT_KEY]: "[]",
+    });
+    live.onStatus("linkRevoked");
+    expect(page.slot("stuck").hidden).toBe(false);
+    expect(page.slot("stuck").text()).toContain("nicht gesendet");
+    expect(page.slot("queue").hidden).toBe(true);
+  });
+
+  it("keeps its one notice when the queue is empty", async () => {
+    vi.stubGlobal("fetch", answer(500, "serverError"));
+    const page = await openHelperPage();
+    live.onStatus("linkRevoked");
+    expect(page.slot("notice").text()).toBe(ENDED);
+    live.onSnapshot({ ...SNAPSHOT, version: 4 });
+    windowEvents.online?.();
+    expect(page.slot("notice").text()).toBe(ENDED);
   });
 });

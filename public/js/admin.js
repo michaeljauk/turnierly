@@ -26,6 +26,7 @@ import { activityLine } from "./activity.js";
 import { createReload, takeNewerSnapshot } from "./adopt-answer.js";
 import { createSender } from "./command-sender.js";
 import { issueLines } from "./error-text.js";
+import { problemsState } from "./publish-problems.js";
 import { connectLive } from "./live.js";
 import { addTeams, nameTaken, teamLabel } from "./team-list.js";
 import { createRenamer } from "./team-rename.js";
@@ -34,7 +35,7 @@ import { toast } from "./toast.js";
 import { hasSeveralFields } from "./field-chip.js";
 import { defaultGroupCount, snakeAssignment } from "./groups-plan.js";
 import { finalsFields, finalsPreview } from "./finals-form.js";
-import { zoneOptions } from "./settings-form.js";
+import { revealInvalid, zoneOptions } from "./settings-form.js";
 import { fieldChip, qrCode } from "./views.js";
 
 const page = readData("turnierwand-page");
@@ -438,6 +439,8 @@ function renderSettings() {
       h("button", { type: "submit", class: "button", text: t.common.save }),
     ),
   );
+  // `invalid` does not bubble: listen in the capture phase.
+  form.addEventListener("invalid", (event) => revealInvalid(event.target), true);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const data = new FormData(form);
@@ -1756,10 +1759,22 @@ function renderPublish() {
       ),
     ),
     h("h3", { text: t.issues.title }),
-    (snap.issues ?? []).length === 0
-      ? h("p", { class: "muted", text: t.issues.none })
-      : issueList(snap.issues),
+    problemsSection(),
   );
+}
+
+/** The "Probleme" text or list of the publish step (`problemsState`). */
+function problemsSection() {
+  switch (problemsState(snap, t)) {
+    case "notChecked":
+      return h("p", { class: "muted", text: t.issues.notChecked });
+    case "none":
+      return h("p", { class: "muted", text: t.issues.none });
+    case "unknown":
+      return h("p", { class: "muted", text: t.issues.unknown });
+    default:
+      return issueList(snap.issues);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------

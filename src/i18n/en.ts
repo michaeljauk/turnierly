@@ -185,6 +185,10 @@ export const en = {
         tooLong: "The address is too long. Shorten it to 64 characters at most.",
       },
       startTime: "Start time",
+      startProblems: {
+        date: "The date is missing. Pick the day of the tournament.",
+        time: "The start time is missing. Enter when the tournament starts, for example 09:00.",
+      },
       create: "Create",
       inviteTitle: "Invite organisers",
       inviteRole: "Role",
@@ -435,6 +439,8 @@ export const en = {
       error: "Error",
       warning: "Warning",
       none: "No problems found.",
+      notChecked: "Not checked yet: add teams and create the schedule first.",
+      unknown: "There are problems that this page cannot describe. Reload the page.",
     },
     issueTexts: {
       duplicateId: "Two entries have the same identifier. Reload the page and save again.",
@@ -633,8 +639,10 @@ export const en = {
       upcoming: "Up next",
       done: "Full time",
       dropped: "Not accepted ({entry}): {message}",
-      droppedAll: "This helper link has ended. {n} entries were not sent:",
-      droppedAllOne: "This helper link has ended. 1 entry was not sent:",
+      droppedAll:
+        "This helper link has ended. {n} entries were not sent. Ask the organisers for the new QR code.",
+      droppedAllOne:
+        "This helper link has ended. 1 entry was not sent. Ask the organisers for the new QR code.",
       retrying: "Sending again: {message}",
       waitingRepair:
         "Entries are waiting: the tournament does not load right now. They are sent once the organisers have repaired it.",

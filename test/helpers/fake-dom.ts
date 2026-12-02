@@ -7,6 +7,7 @@
 
 export class FakeNode {
   children: FakeNode[] = [];
+  parent: FakeNode | null = null;
   attrs: Record<string, string> = {};
   dataset: Record<string, string> = {};
   private storedHidden: boolean | undefined;
@@ -69,7 +70,11 @@ export class FakeNode {
     return (this.attrs.class ?? "").split(" ").filter(Boolean);
   }
   append(...nodes: (FakeNode | undefined)[]): void {
-    this.children.push(...nodes.filter((n): n is FakeNode => n !== undefined));
+    for (const node of nodes) {
+      if (node === undefined) continue;
+      node.parent = this;
+      this.children.push(node);
+    }
   }
   replaceChildren(...nodes: (FakeNode | undefined)[]): void {
     this.own = "";
@@ -97,10 +102,16 @@ export class FakeNode {
       ...child.find(predicate),
     ]);
   }
-  closest(): null {
-    return null;
+  /** The nearest ancestor, or this node, that a compound selector accepts. */
+  closest(selector: string): FakeNode | null {
+    if (this.is(selector)) return this;
+    return this.parent?.closest(selector) ?? null;
   }
-  focus(): void {}
+  /** The node that has the focus in the page after `focus()`, so a test can read it. */
+  static focused: FakeNode | null = null;
+  focus(): void {
+    FakeNode.focused = this;
+  }
 
   /** One compound selector: `tag`, `.class` and `[name="value"]` parts, in any mix: `input[name="x"]`. */
   private is(part: string): boolean {

@@ -545,10 +545,12 @@ pages.get("/admin", async (c) => {
               <label>
                 {t.date}
                 <input name="date" type="date" required value={dateIn(DEFAULT_TIME_ZONE)} />
+                <span class="hint" data-slot="date-problem" role="alert" />
               </label>
               <label>
                 {t.startTime}
                 <input name="time" type="time" required value="09:00" />
+                <span class="hint" data-slot="time-problem" role="alert" />
               </label>
               <label>
                 {t.venue}

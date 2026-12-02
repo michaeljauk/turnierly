@@ -6,6 +6,7 @@ import {
   typeName,
   typeSlug,
 } from "../public/js/slug.js";
+import { startProblem } from "../public/js/start-time.js";
 import { uiCatalogJson } from "../src/i18n";
 import { slugSchema } from "../src/tournament-room";
 import { FakeDocument, FakeNode } from "./helpers/fake-dom";
@@ -65,6 +66,20 @@ describe("address while typing", () => {
   });
 });
 
+describe("startProblem", () => {
+  it.each([
+    [{ date: "2027-01-09", time: "09:00" }, null],
+    [{ date: "", time: "09:00" }, "date"],
+    [{ date: "2027-02-30", time: "09:00" }, "date"],
+    [{ date: "09.01.2027", time: "09:00" }, "date"],
+    [{ date: "2027-01-09", time: "" }, "time"],
+    [{ date: "2027-01-09", time: "24:00" }, "time"],
+    [{ date: "", time: "" }, "date"],
+  ])("answers for %j", (start, expected) => {
+    expect(startProblem(start)).toBe(expected);
+  });
+});
+
 // ---------------------------------------------------------------------------------------------
 // The create form of the tournament list
 
@@ -94,8 +109,18 @@ function createForm() {
       slugLabel,
       make("p", { "data-slot": "slug-problem" }),
     ),
-    make("input", { name: "date", value: "2027-01-09" }),
-    make("input", { name: "time", value: "09:00" }),
+    make(
+      "label",
+      {},
+      make("input", { name: "date", value: "2027-01-09" }),
+      make("span", { "data-slot": "date-problem" }),
+    ),
+    make(
+      "label",
+      {},
+      make("input", { name: "time", value: "09:00" }),
+      make("span", { "data-slot": "time-problem" }),
+    ),
     make("input", { name: "venue" }),
     make("p", { class: "form-status" }),
   );
@@ -103,19 +128,25 @@ function createForm() {
 
 describe("create form glue", () => {
   const requests: string[] = [];
+  const bodies: Record<string, unknown>[] = [];
+  let answer: { status: number; body: unknown } = { status: 200, body: {} };
 
   async function openList() {
     vi.resetModules();
     requests.length = 0;
+    bodies.length = 0;
+    answer = { status: 200, body: {} };
+    FakeNode.focused = null;
     const form = createForm();
     const page = new FakeDocument({ ui: { locale: "de", ui: JSON.parse(uiCatalogJson("de")) } });
     page.body.append(form);
     vi.stubGlobal("Node", FakeNode);
     vi.stubGlobal("document", page);
     vi.stubGlobal("location", { href: "" });
-    vi.stubGlobal("fetch", async (path: string) => {
+    vi.stubGlobal("fetch", async (path: string, init: { body?: string }) => {
       requests.push(path);
-      return { status: 200, json: async () => ({}) };
+      bodies.push(JSON.parse(init.body ?? "{}"));
+      return { status: answer.status, json: async () => answer.body };
     });
     vi.stubGlobal(
       "FormData",
@@ -130,6 +161,11 @@ describe("create form glue", () => {
       control,
       preview: () => form.find((n) => n.attrs["data-slot"] === "slug-preview")[0]?.text(),
       problem: () => form.find((n) => n.attrs["data-slot"] === "slug-problem")[0]?.text(),
+      hint: (field: "date" | "time") =>
+        form.find((n) => n.attrs["data-slot"] === `${field}-problem`)[0]?.text(),
+      refuseWith: (status: number, code: string) => {
+        answer = { status, body: { ok: false, code } };
+      },
       slugField: () => form.find((n) => n.classes().includes("slug-input"))[0] as FakeNode,
       type: async (name: string, value: string) => {
         control(name).value = value;
@@ -169,6 +205,66 @@ describe("create form glue", () => {
     );
     await page.form.fire("submit");
     expect(requests).toEqual([]);
+  });
+
+  it.each(["slugTaken", "exists"])(
+    "shows the address field again when the server says %s",
+    async (code) => {
+      const page = await openList();
+      await page.type("name", "Hallencup");
+      expect(page.slugField().hidden).toBe(true);
+      page.refuseWith(409, code);
+      await page.form.fire("submit");
+      expect(requests).toHaveLength(1);
+      expect(page.slugField().hidden).toBe(false);
+    },
+  );
+
+  it("keeps the address field hidden when the server refuses for another reason", async () => {
+    const page = await openList();
+    await page.type("name", "Hallencup");
+    page.refuseWith(422, "invalidState");
+    await page.form.fire("submit");
+    expect(page.slugField().hidden).toBe(true);
+  });
+
+  it.each([
+    ["date", ""],
+    ["time", ""],
+  ] as const)(
+    "says what to do when the %s is empty, focuses it and sends nothing",
+    async (field, value) => {
+      const page = await openList();
+      await page.type("name", "Hallencup");
+      await page.type(field, value);
+      await page.form.fire("submit");
+      expect(requests).toEqual([]);
+      expect(page.hint(field)).toContain("fehlt.");
+      expect(FakeNode.focused).toBe(page.control(field));
+      const other = field === "date" ? "time" : "date";
+      expect(page.hint(other)).toBe("");
+    },
+  );
+
+  it("takes the hint away when the organiser types in the field", async () => {
+    const page = await openList();
+    await page.type("name", "Hallencup");
+    await page.type("date", "");
+    await page.form.fire("submit");
+    await page.type("date", "2027-01-10");
+    expect(page.hint("date")).toBe("");
+  });
+
+  it("sends the start from the date and the time of the form", async () => {
+    const page = await openList();
+    await page.type("name", "Hallencup");
+    await page.type("date", "2027-02-03");
+    await page.type("time", "10:30");
+    await page.form.fire("submit");
+    expect(bodies[0]).toMatchObject({
+      date: "2027-02-03",
+      settings: { startAt: "2027-02-03T10:30" },
+    });
   });
 
   it("creates the tournament with the address made from the name", async () => {

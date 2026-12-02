@@ -173,6 +173,10 @@ export const de: Messages = {
         tooLong: "Die Adresse ist zu lang. Kürze sie auf höchstens 64 Zeichen.",
       },
       startTime: "Beginn",
+      startProblems: {
+        date: "Das Datum fehlt. Wähle den Tag, an dem das Turnier stattfindet.",
+        time: "Die Startzeit fehlt. Gib an, wann das Turnier beginnt, zum Beispiel 09:00.",
+      },
       create: "Anlegen",
       inviteTitle: "Veranstalter einladen",
       inviteRole: "Rolle",
@@ -426,6 +430,8 @@ export const de: Messages = {
       error: "Fehler",
       warning: "Hinweis",
       none: "Keine Probleme gefunden.",
+      notChecked: "Noch nicht geprüft: Lege erst Teams und Spielplan an.",
+      unknown: "Es gibt Probleme, die sich hier nicht beschreiben lassen. Lade die Seite neu.",
     },
     issueTexts: {
       duplicateId:
@@ -641,8 +647,10 @@ export const de: Messages = {
       upcoming: "Gleich dran",
       done: "Abgepfiffen",
       dropped: "Nicht angenommen ({entry}): {message}",
-      droppedAll: "Dieser Helferlink ist beendet. {n} Eingaben wurden nicht gesendet:",
-      droppedAllOne: "Dieser Helferlink ist beendet. 1 Eingabe wurde nicht gesendet:",
+      droppedAll:
+        "Dieser Helferlink ist beendet. {n} Eingaben wurden nicht gesendet. Frag die Turnierleitung nach dem neuen QR-Code.",
+      droppedAllOne:
+        "Dieser Helferlink ist beendet. 1 Eingabe wurde nicht gesendet. Frag die Turnierleitung nach dem neuen QR-Code.",
       retrying: "Wird erneut gesendet: {message}",
       waitingRepair:
         "Eingaben warten: Das Turnier lässt sich gerade nicht laden. Sie werden gesendet, sobald die Turnierleitung es repariert hat.",
