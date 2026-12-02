@@ -560,7 +560,7 @@ export const de: Messages = {
       config: "Der Server ist nicht fertig eingerichtet. Frag die Person, die ihn betreibt.",
       internal:
         "Auf dem Server ist ein Fehler aufgetreten. Lade die Seite neu und versuch es noch einmal.",
-      rateLimited: "Zu viele Anfragen. Bitte gleich noch einmal versuchen.",
+      rateLimited: "Zu viele Anfragen. Versuch es gleich noch einmal.",
     },
     plan: {
       schedule: "Spielplan",
