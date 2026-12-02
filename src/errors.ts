@@ -8,6 +8,7 @@ export const ERROR_CODES = [
   // Request and access
   "badRequest",
   "bodyTooLarge",
+  "rateLimited",
   "jsonOnly",
   "crossSite",
   "forbidden",

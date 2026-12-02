@@ -1,8 +1,14 @@
 // The account page: add a passkey, remove a linked organisation account, and confirm a pending
 // link. The server keeps the last sign-in method (409) and asks for a recent sign-in (403).
 
-import { api, errorText, slot, t, wireLogout, withLang } from "./core.js";
+import { api as request, errorText, slot, t, wireLogout, withLang } from "./core.js";
+import "./nav.js";
+import { pageLife, whileAlive } from "./page.js";
+import "./palette.js";
 import { creationOptions, credentialJson } from "./webauthn.js";
+
+// An answer that arrives after a page change must not send the next page to this one.
+const api = whileAlive(pageLife(), request);
 
 wireLogout();
 

@@ -2,6 +2,7 @@
 // (base64url fields); the browser answers with the credential as JSON.
 
 import { api, errorText, formText, t, withLang } from "./core.js";
+import "./nav.js";
 import { safeNextPath } from "./policy.js";
 import { creationOptions, credentialJson, requestOptions } from "./webauthn.js";
 

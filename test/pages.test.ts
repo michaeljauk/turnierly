@@ -89,7 +89,7 @@ describe("start, setup and login pages", () => {
     expect(setup.html).toContain("Einrichtungs-Token");
     const login = await page("/login?lang=en");
     expect(login.html).toContain("Sign in with passkey");
-    expect(login.html).toContain('src="/js/auth.js"');
+    expect(login.html).toContain('src="/v/a1b2c3d4e5f6/js/auth.js"');
   });
 
   it("sets a content security policy without inline scripts", async () => {
@@ -156,7 +156,7 @@ describe("helper page", () => {
     expect(ok.html).toContain("Tore eintragen");
     expect(ok.html).toContain('data-slot="intro"');
     expect(ok.html).toContain('id="notice"');
-    expect(ok.html).toContain('src="/js/helper.js"');
+    expect(ok.html).toContain('src="/v/a1b2c3d4e5f6/js/helper.js"');
     expect(embeddedSnapshot(ok.html).matches.length).toBeGreaterThan(0);
     expect(ok.res.headers.get("referrer-policy")).toBe("no-referrer");
     expect(ok.res.headers.get("cache-control")).toBe("no-store");
@@ -249,8 +249,8 @@ describe("public pages", () => {
     const split = await page("/t/tv-cup/tv");
     expect(split.res.status).toBe(200);
     expect(split.html).toContain('class="tv tv-split"');
-    expect(split.html).toContain('href="/css/tv.css"');
-    expect(split.html).toContain('src="/js/tv.js"');
+    expect(split.html).toContain('href="/v/a1b2c3d4e5f6/css/tv.css"');
+    expect(split.html).toContain('src="/v/a1b2c3d4e5f6/js/tv.js"');
     expect(split.html).toContain('data-slot="tables"');
     expect(split.html).toContain('data-slot="next"');
     // The hall sees no footer, so the TV header carries the brand.
@@ -264,7 +264,7 @@ describe("public pages", () => {
     await publicCup("print-cup");
     const { res, html } = await page("/t/print-cup/print");
     expect(res.status).toBe(200);
-    expect(html).toContain('href="/css/print.css"');
+    expect(html).toContain('href="/v/a1b2c3d4e5f6/css/print.css"');
     expect(html).toContain("Spielplan");
     expect(html).toContain('data-action="print"');
   });

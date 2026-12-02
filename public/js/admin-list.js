@@ -1,8 +1,28 @@
 // The tournament list: create a tournament and (admins) create invite links.
 
-import { api, errorText, fill, fmt, formText, h, slot, t, wireLogout, withLang } from "./core.js";
+import {
+  api as request,
+  errorText,
+  fill,
+  fmt,
+  formText,
+  h,
+  slot,
+  t,
+  wireLogout,
+  withLang,
+} from "./core.js";
+import { navigate } from "./nav.js";
+import { pageLife, whileAlive } from "./page.js";
+import "./palette.js";
 import { EMPTY_SLUG_STATE, slugProblem, typeName, typeSlug } from "./slug.js";
 import { startProblem } from "./start-time.js";
+
+/**
+ * Every request of this page. Once nav.js left the page, a later answer never arrives: it does
+ * not open the new tournament over the page the organiser went to (page.js).
+ */
+const api = whileAlive(pageLife(), request);
 
 /** Defaults of a new tournament. The organiser changes them in the settings step. */
 const DEFAULT_TIEBREAK = ["points", "goalDifference", "goalsFor", "headToHead", "lots"];
@@ -119,7 +139,7 @@ create?.addEventListener("submit", async (event) => {
     if (SLUG_REFUSALS.includes(res.body?.code)) address.reveal();
     return;
   }
-  location.href = withLang(`/admin/t/${slug}?step=settings`);
+  void navigate(withLang(`/admin/t/${slug}?step=settings`));
 });
 
 const invite = document.querySelector('form[data-form="invite"]');

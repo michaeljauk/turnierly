@@ -52,14 +52,22 @@ later, pnpm 10 and a Cloudflare account.
    Git ignores `wrangler.local.jsonc`, so your id stays out of the repository. Keep the copy in
    the repository folder: its paths are relative.
 
+   The copy needs the asset binding exactly as in `wrangler.jsonc`:
+   `"assets": { "directory": "./public", "binding": "ASSETS" }`. The Worker serves CSS and
+   JavaScript through it with a long cache. If you made your copy before this binding existed, add
+   it: the deploy script stops with a message when it is missing.
+
 4. Apply the migrations and deploy. Both steps use your copy:
 
    ```sh
    pnpm run deploy -- -c wrangler.local.jsonc
    ```
 
-   This runs `wrangler d1 migrations apply DB --remote -c wrangler.local.jsonc`, then
-   `wrangler deploy -c wrangler.local.jsonc`. Run the same command after every update.
+   This checks the config, runs `wrangler d1 migrations apply DB --remote -c wrangler.local.jsonc`,
+   then `wrangler deploy -c wrangler.local.jsonc`. Run the same command after every update. The
+   script also names the version of the CSS and JavaScript files (a hash of their content), so
+   browsers keep them until they change. A plain `wrangler deploy` works too, but then browsers
+   check the files on every page load and every page loads in full.
 
 5. Set the secrets. `SESSION_SECRET` signs the login cookie and needs at least 32 random
    characters (for example from `openssl rand -base64 48`). `SETUP_TOKEN` is a one-time password

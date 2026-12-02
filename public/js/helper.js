@@ -23,6 +23,7 @@ import {
 import { planPending } from "./empty-states.js";
 import { connectLive } from "./live.js";
 import { COMMAND_TIMEOUT_MS } from "./net.js";
+import { laterSnapshot, rollsBack, shownPenalties, snapshotGate } from "./optimistic.js";
 import {
   addEntry,
   applyAnswer,
@@ -48,6 +49,15 @@ const token = location.pathname.split("/")[2];
 const commandPath = `/api/v1/helper/${token}/commands`;
 const queueKey = `turnierwand-queue-${token.slice(0, 8)}`;
 let snapshot = readData("turnierwand-snapshot");
+/**
+ * Live snapshots that arrive while a command is on its way wait for its answer: the snapshot may
+ * already hold the entry that the queue still counts (`snapshotGate` in optimistic.js).
+ */
+const gate = snapshotGate();
+/** Shows `next` if it is at least as new as the snapshot on the page (`laterSnapshot`). */
+function showSnapshot(next) {
+  snapshot = laterSnapshot(snapshot, next);
+}
 let sending = false;
 let retryTimer = 0;
 /** Failed tries in a row, for the backoff. */
@@ -323,6 +333,12 @@ async function flush() {
   clearTimeout(retryTimer);
   /** True from loading the queue until the answer is stored; false while the page shows it. */
   let inRequest = false;
+  /**
+   * Live snapshots that came while the request was on its way. Shown after the answer, and also
+   * when anything below fails: the live connection counts them as delivered and does not send
+   * them again (`since`), so a dropped one would leave the page behind until the next change.
+   */
+  let held = null;
   try {
     for (;;) {
       if (linkEnded) break;
@@ -336,10 +352,17 @@ async function flush() {
       }
       const entry = queue[at];
       const command = sentCommand(entry, ownEntries.load());
-      // A request that hangs (network without uplink) counts as no network after the deadline.
-      const res = await api(commandPath, requestBody(entry, command), undefined, {
-        timeoutMs: COMMAND_TIMEOUT_MS,
-      });
+      gate.begin();
+      let res;
+      held = null;
+      try {
+        // A request that hangs (network without uplink) counts as no network after the deadline.
+        res = await api(commandPath, requestBody(entry, command), undefined, {
+          timeoutMs: COMMAND_TIMEOUT_MS,
+        });
+      } finally {
+        held = gate.end();
+      }
       const code = res.body?.code;
       // The state as stored now: another tab may have changed it during the request.
       const before = loadState();
@@ -348,6 +371,9 @@ async function flush() {
       // The try's outcome is recorded below before anything renders: an error from here on is
       // not a try without network.
       inRequest = false;
+      // After the answer is stored: the entry left the queue if the room stored or refused it.
+      showSnapshot(held);
+      held = null;
       if (result.outcome === "retry") {
         lastTry = { status: res.status, code };
         showLink();
@@ -373,19 +399,25 @@ async function flush() {
         break;
       }
       if (result.outcome === "sent") {
-        if (res.body?.snapshot && res.body.snapshot.version >= (snapshot?.version ?? -1)) {
-          snapshot = res.body.snapshot;
-        }
+        showSnapshot(res.body?.snapshot);
         notice("");
       } else if (linkEnded) {
         // The notice no longer shows single answers: the entry joins the ones the link ended on.
         reportDropped([entry]);
       } else {
-        notice(fmt(t.helper.dropped, { entry: describe(command), message: errorText(res.body) }));
+        // A refused goal or penalty entry left the shown score: say that it is back.
+        const refused = fmt(t.helper.dropped, {
+          entry: describe(command),
+          message: errorText(res.body),
+        });
+        notice(rollsBack(command) ? `${refused} ${t.helper.rolledBack}` : refused);
       }
       render();
     }
   } catch {
+    // A live snapshot kept for this request is shown anyway: at worst the entry counts twice
+    // until the resend's answer, as after a lost answer.
+    showSnapshot(held);
     // An unexpected error must not stop the queue: the queue tries again later. Only an error on
     // the request path (a browser API the request relies on is missing, storage fails) counts as
     // a try without network. An error while the page shows a stored answer (render, notice)
@@ -550,6 +582,8 @@ function matchHead(match) {
 
 function liveCard(match) {
   const score = shownScore(match);
+  // Penalties waiting in the queue show at once, as goals do.
+  const penalties = shownPenalties(match, pendingEntries(loadQueue()));
   const level = score.home === score.away;
   const blocked = match.needsPenalties && pendingFor(match.id) === 0;
   return h(
@@ -563,9 +597,7 @@ function liveCard(match) {
       h("strong", { text: `${score.home}:${score.away}` }),
       h("span", { text: participantName(snapshot, match.away) }),
     ),
-    match.penalties
-      ? h("p", { class: "muted", text: fmt(t.plan.afterPenalties, match.penalties) })
-      : null,
+    penalties ? h("p", { class: "muted", text: fmt(t.plan.afterPenalties, penalties) }) : null,
     goalRow(match, "home"),
     goalRow(match, "away"),
     level
@@ -849,7 +881,10 @@ live = connectLive({
   goneState: "linkRevoked",
   version: snapshot?.version ?? -1,
   onSnapshot: (next) => {
-    snapshot = next;
+    const shown = gate.offer(next);
+    if (!shown) return;
+    // Only a snapshot at least as new as the one shown: the command answer may have come first.
+    showSnapshot(shown);
     render();
   },
   onStatus: (state) => {

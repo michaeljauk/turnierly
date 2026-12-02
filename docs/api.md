@@ -34,7 +34,8 @@ WebSocket.
 ### WebSocket
 
 Connect to `/tournaments/:slug/ws`. The server sends one message right away and one after every
-change:
+change. With `?since=<version>`, the version the client shows already, the first message comes only
+if the tournament changed since; the pages send it, because they hold the snapshot in their HTML:
 
 ```json
 { "type": "snapshot", "version": 42, "snapshot": { "...": "public snapshot" } }
@@ -244,7 +245,9 @@ A command answer is
 ```
 
 `snapshot` is the new public snapshot. `changed: false` means the command changed nothing (no
-new version). Organiser commands carry `expectedVersion`, the version the organiser saw. If the
+new version). With `?include=adminSnapshot` on an organiser command, a `200` answer and a
+`409 versionConflict` also carry `adminSnapshot`, the admin snapshot after the command, so the
+organiser page needs no second request. Helper commands never carry it. Organiser commands carry `expectedVersion`, the version the organiser saw. If the
 tournament changed since, the answer is `409 versionConflict` with the current `version`. An
 `expectedVersion` above the current version is a conflict as well. For `setScore` and
 `setPenalties` the check is per match: they are refused only if an entry after `expectedVersion`
@@ -465,3 +468,30 @@ revoke one link without the others.
 | GET    | `/helper/:token/state`    | public snapshot, also for a draft          |
 | POST   | `/helper/:token/commands` | result commands only, else `403 forbidden` |
 | GET    | `/helper/:token/ws`       | WebSocket with public snapshots            |
+
+## Speed beacon
+
+`POST /api/v1/vitals` takes the speed metrics of the pages: `{ "m": [{ "r", "n", "v", "t"? }] }`
+with at most 12 values. `r` is a route template (`/t/:slug`, never a real path), `n` one of `LCP`,
+`INP`, `CLS` (the layout shift score) and `RDR` (milliseconds from a click on a link or step to
+the data of the new route), `v` the value and `t` an optional element name for attribution, built
+from tag, id, `data-slot` and one class (other text is dropped). The body may come as `text/plain`
+(from `navigator.sendBeacon`), but only from this site. The answer is `204`, also when the day's
+cap is reached; `429 rateLimited` when an isolate gets more than 60 beacons in 10 seconds. The
+Worker keeps counts per day, route template, metric and value bucket in D1 (no path, no person, no
+IP), and an element name only for a value over its budget. It stops at 5000 upserts a day (about
+10 000 written rows with the key index, a tenth of the D1 Free plan), and at 2000 a day for one
+pool: the organisation of a signed-in sender, or everyone without an account. So nobody without an
+account, and no single organisation, can use up the day for the others. Public views (plan, TV,
+print, embed, start page) send for one view in ten; organiser, helper and sign-in pages for every
+view. Admins see p75 and p90 against the budgets on `/admin/speed`.
+
+## Assets
+
+Pages load CSS and JavaScript from `/v/<build>/...`, where `<build>` is a content hash of `public/`
+that `scripts/deploy.sh` passes as `__ASSET_VERSION__`. The current build answers with
+`Cache-Control: public, max-age=31536000, immutable`; every other version, and a deployment
+without an asset version ("dev"), answers with `no-cache`, and its pages load every link in full.
+The Worker reads the files through the `ASSETS` binding; a config without it gets a `307` to the
+plain path (`/js/core.js`), which stays available. Pages themselves are never cached (`no-store`,
+public pages `no-cache`).

@@ -1,0 +1,141 @@
+/* Organiser command palette (public/js/palette.js) and the speed page. Light mode only, tokens from
+   app.css (scoreboard brand); the club colour comes through --primary-*. */
+
+.palette {
+  width: min(640px, calc(100vw - 2 * var(--gutter)));
+  max-height: min(72vh, 640px);
+  margin: 12vh auto auto;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 16px 48px rgb(23 32 27 / 18%);
+  overflow: hidden;
+}
+
+.palette[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.palette::backdrop {
+  background: rgb(23 32 27 / 28%);
+}
+
+.palette-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 12px;
+  background: var(--surface-2);
+}
+
+.palette-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.palette-input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1.05rem;
+}
+
+.palette-input:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.palette-list {
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.palette-group {
+  padding: 10px 10px 4px;
+  color: var(--ink-2);
+  font-family: var(--font-display);
+  font-size: var(--label-size);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.palette-option {
+  padding: 9px 10px;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.palette-option[aria-selected="true"] {
+  background: var(--primary-soft);
+  color: var(--primary-strong);
+}
+
+.palette-empty {
+  padding: 12px 10px;
+}
+
+.palette-keys {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 14px 16px 18px;
+}
+
+.palette-keys div {
+  display: grid;
+  grid-template-columns: minmax(120px, 40%) 1fr;
+  gap: 12px;
+  align-items: center;
+}
+
+.palette-keys dt,
+.palette-keys dd {
+  margin: 0;
+}
+
+.palette kbd {
+  display: inline-block;
+  min-width: 1.7em;
+  padding: 1px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  font: 0.85rem/1.5 var(--mono);
+  text-align: center;
+}
+
+.palette .keys {
+  display: inline-flex;
+  gap: 4px;
+}
+
+@media (width >= 1800px) {
+  .palette {
+    width: min(760px, 40vw);
+    font-size: 1.1rem;
+  }
+}
+
+/* Speed page (/admin/speed): budget verdicts. */
+.badge.within {
+  background: var(--surface-2);
+  color: var(--ok);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.badge.over {
+  background: var(--warn-soft);
+  color: var(--warn);
+}

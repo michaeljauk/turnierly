@@ -1,8 +1,10 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { configDefaults, defineConfig } from "vitest/config";
 
-// The build sets the commit at deploy time; tests use a fixed value.
+// The build sets the commit and the asset version (scripts/deploy.sh) at deploy time; tests use
+// fixed values.
 const BUILD_COMMIT = '"testcommit1234"';
+const ASSET_VERSION = '"a1b2c3d4e5f6"';
 // The default 5 s fails tests on a loaded machine, e.g. in the pre-push hook.
 const TEST_TIMEOUT = 30_000;
 
@@ -27,7 +29,7 @@ export default defineConfig(async () => {
         },
       }),
     ],
-    define: { __BUILD_COMMIT__: BUILD_COMMIT },
+    define: { __BUILD_COMMIT__: BUILD_COMMIT, __ASSET_VERSION__: ASSET_VERSION },
     test: {
       setupFiles: ["./test/apply-migrations.ts"],
       testTimeout: TEST_TIMEOUT,

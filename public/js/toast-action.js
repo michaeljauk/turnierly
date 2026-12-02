@@ -11,3 +11,38 @@ export function actionClick({ action, dismiss }) {
     action.run();
   };
 }
+
+/**
+ * The life of the toast on screen, without the page. A toast belongs to the page that showed it:
+ * its action acts on that page. When nav.js changes the page without a reload, the toast closes
+ * with it, or its "Undo" would act on a tournament that is no longer open. The toast region sits
+ * in `<body>`, outside the part nav.js swaps.
+ *
+ * @param {object} io
+ * @param {(toast: any, dismiss: () => void) => void} io.show Puts the toast on screen.
+ * @param {() => void} io.clear Takes the toast off the screen.
+ * @param {(fn: () => void) => number} io.startTimer Calls `fn` when the toast has been read.
+ * @param {(timer: number) => void} io.stopTimer
+ * @param {(fn: () => void) => void} io.onLeave Runs `fn` when the page is left without a reload.
+ * @returns {(toast: any) => void}
+ */
+export function createToaster({ show, clear, startTimer, stopTimer, onLeave }) {
+  let timer = 0;
+  let armed = false;
+  const dismiss = () => {
+    stopTimer(timer);
+    clear();
+  };
+  return (toast) => {
+    dismiss();
+    show(toast, dismiss);
+    timer = startTimer(dismiss);
+    if (armed) return;
+    // `onLeave` runs each function once, so the next page's first toast arms it again.
+    armed = true;
+    onLeave(() => {
+      armed = false;
+      dismiss();
+    });
+  };
+}

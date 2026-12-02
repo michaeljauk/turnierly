@@ -3,6 +3,7 @@
 // Runtime types generated with workerd@1.20261101.1 2026-10-25
 interface __BaseEnv_Env {
 	DB: D1Database;
+	ASSETS: Fetcher;
 	TOURNAMENT: DurableObjectNamespace<import("./src/index").TournamentRoom>;
 }
 declare namespace Cloudflare {

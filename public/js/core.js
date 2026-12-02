@@ -2,9 +2,12 @@
 // string comes from the catalog that the server puts into the page (src/i18n).
 
 import { errorMessage } from "./error-text.js";
+import { WRITE_EVENT } from "./nav-core.js";
 import { requestJson } from "./net.js";
 import { knockoutRound } from "./round-name.js";
 import { scoreParts } from "./score.js";
+// Speed metrics of every page (Web Vitals and route changes), see vitals.js.
+import "./vitals.js";
 
 const uiData = JSON.parse(document.getElementById("turnierwand-ui")?.textContent ?? "{}");
 
@@ -188,8 +191,15 @@ export function errorText(body, label) {
  * @param {string} [method]
  * @param {{ timeoutMs?: number }} [options]
  */
-export function api(path, body, method, options) {
-  return requestJson(path, body, method, options);
+export async function api(path, body, method, options) {
+  const write = body !== undefined || (method !== undefined && method !== "GET");
+  // A write makes pages that nav.js loaded ahead stale: it drops them before and after.
+  if (write) document.dispatchEvent(new Event(WRITE_EVENT));
+  try {
+    return await requestJson(path, body, method, options);
+  } finally {
+    if (write) document.dispatchEvent(new Event(WRITE_EVENT));
+  }
 }
 
 /** "14:05": the time of an ISO instant in the tournament's timezone. */
@@ -227,9 +237,14 @@ export function showConnection(state, snapshot) {
   node.textContent = time ? `${label} · ${fmt(t.common.asOfLabel, { time })}` : label;
 }
 
+/** Buttons that have their sign-out handler: nav.js keeps the organiser bar across pages. */
+const loggingOut = new WeakSet();
+
 /** The sign-out button of the organiser bar. */
 export function wireLogout() {
   for (const button of document.querySelectorAll('[data-action="logout"]')) {
+    if (loggingOut.has(button)) continue;
+    loggingOut.add(button);
     button.addEventListener("click", async () => {
       await api("/api/v1/auth/logout", {});
       location.href = withLang("/login");

@@ -10,6 +10,7 @@
 import type { Context } from "hono";
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
+import { assetPath, BUILD, MODULE_GRAPH } from "../assets";
 import { type AppEnv, contentSecurityPolicy } from "../http";
 import { format, isLocale, type Locale, messagesFor, uiCatalogJson } from "../i18n";
 import { Lockup } from "./brand";
@@ -49,6 +50,11 @@ export interface DocumentProps {
   /** The page module in `/js/`. */
   script?: string;
   /**
+   * The route template, e.g. "/t/:slug". The speed metrics (`public/js/vitals.js`) report per
+   * template, never the real path: paths hold slugs and helper tokens.
+   */
+  route?: string;
+  /**
    * Page data for the module: id of the data block and its JSON text. `Document` escapes every
    * block with `scriptJson`, so a page cannot forget it.
    */
@@ -78,11 +84,14 @@ export function Document(props: DocumentProps) {
         <meta name="color-scheme" content="light" />
         <meta name="referrer" content="no-referrer" />
         <title>{props.title}</title>
+        <meta name="turnierwand-build" content={BUILD} />
+        {props.route ? <meta name="turnierwand-route" content={props.route} /> : null}
         <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-        <link rel="stylesheet" href="/css/app.css" />
+        <link rel="stylesheet" href={assetPath("/css/app.css")} />
+        {/* The club colour. Its address names the colour, so it is cached for a year already. */}
         {ctx.primary ? <link rel="stylesheet" href={`/theme.css?p=${ctx.primary}`} /> : null}
         {(props.styles ?? []).map((href) => (
-          <link rel="stylesheet" href={href} />
+          <link rel="stylesheet" href={assetPath(href)} />
         ))}
         <script
           type="application/json"
@@ -98,7 +107,10 @@ export function Document(props: DocumentProps) {
             dangerouslySetInnerHTML={{ __html: scriptJson(json) }}
           />
         ))}
-        {props.script ? <script type="module" src={`/js/${props.script}`} /> : null}
+        {props.script ? <script type="module" src={assetPath(`/js/${props.script}`)} /> : null}
+        {(props.script ? (MODULE_GRAPH[props.script] ?? []) : []).map((file) => (
+          <link rel="modulepreload" href={assetPath(`/js/${file}`)} />
+        ))}
       </head>
       <body class={props.bodyClass}>
         <a class="skip" href="#main">
