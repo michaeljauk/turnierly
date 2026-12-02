@@ -79,3 +79,67 @@ describe("send a command", () => {
     expect(page.effects).toEqual(["problem:duplicateTeamName"]);
   });
 });
+
+describe("an answer that carries the admin snapshot", () => {
+  /** A page whose `settle` takes the snapshot of an answer and reads the state only without one. */
+  function settlingPage(replies: { status: number; body: Record<string, unknown> | null }[]) {
+    const state = { snap: { version: 5, marker: "mine" } };
+    const effects: string[] = [];
+    const send = createSender<Snap>({
+      post: async () => (replies.shift() ?? { status: 500, body: null }) as never,
+      getSnap: () => state.snap,
+      setSnap: (next) => {
+        state.snap = next;
+      },
+      reload: async () => {
+        effects.push("reload");
+      },
+      settle: async (body) => {
+        const next = (body as { adminSnapshot?: Snap } | null)?.adminSnapshot;
+        if (!next) {
+          effects.push("reload");
+          return;
+        }
+        state.snap = next;
+      },
+      showReloaded: () => effects.push("drawn"),
+      showSaved: () => effects.push("saved"),
+      showConflict: () => effects.push("conflict"),
+      showProblem: () => effects.push("problem"),
+    });
+    return { send, state, effects };
+  }
+
+  it("takes the snapshot of the answer and reads no state", async () => {
+    const page = settlingPage([
+      { status: 200, body: { version: 6, adminSnapshot: { version: 6, marker: "answer" } } },
+    ]);
+    await page.send({ type: "setTeams" });
+    expect(page.state.snap).toEqual({ version: 6, marker: "answer" });
+    expect(page.effects).toEqual(["saved"]);
+  });
+
+  it("reads the state when the answer has no snapshot", async () => {
+    const page = settlingPage([{ status: 200, body: { version: 6 } }]);
+    await page.send({ type: "setTeams" });
+    expect(page.effects).toEqual(["reload", "saved"]);
+  });
+
+  it("takes the snapshot of a version conflict before it says so", async () => {
+    const page = settlingPage([
+      {
+        status: 409,
+        body: { version: 9, code: "versionConflict", adminSnapshot: { version: 9, marker: "now" } },
+      },
+    ]);
+    expect(await page.send({ type: "setTeams" })).toBeNull();
+    expect(page.state.snap.marker).toBe("now");
+    expect(page.effects).toEqual(["conflict"]);
+  });
+
+  it("still reloads the state after the answer skipped a version of a kept view", async () => {
+    const page = settlingPage([{ status: 200, body: { version: 8 } }]);
+    await page.send({ type: "renameTeam" }, { reload: false, quiet: true });
+    expect(page.effects).toEqual(["reload", "drawn"]);
+  });
+});
