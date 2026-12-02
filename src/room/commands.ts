@@ -11,6 +11,7 @@ import { evaluateTournament } from "../core/resolve";
 import type { Conflict, MatchSpec } from "../core/schedule";
 import { retime, scheduleGroupStage, scheduleSpecs } from "../core/schedule";
 import { groupSchema, scoreSchema, settingsSchema, stageSchema, teamSchema } from "../core/schema";
+import { decidingPenalties, needsWinner, penaltiesAllowed } from "../../public/js/match-rules.js";
 import { cleanTeamName } from "../../public/js/team-name.js";
 import { renameTeam } from "../core/teams";
 import { addMinutes, isLocalDateTime } from "../core/time";
@@ -909,9 +910,7 @@ export function applyResultCommand(
       if (match.status === "scheduled") {
         throw new CommandError("matchNotStarted", `match ${match.number} has not started`, 409);
       }
-      if (cmd.penalties !== null && !isLevel(match.score)) {
-        throw new CommandError("notLevel", "penalties need a level score");
-      }
+      if (cmd.penalties !== null) assertPenaltiesFit(state, match, cmd.penalties);
       if (match.status === "final") assertNoStartedDependents(state, match.id);
       return done({ ...match, penalties: cmd.penalties });
     }
@@ -921,9 +920,8 @@ export function applyResultCommand(
         throw new CommandError("matchNotLive", `match ${match.number} is not live`, 409);
       }
       const decided =
-        !isLevel(match.score) ||
-        (match.penalties !== null && match.penalties.home !== match.penalties.away);
-      if (match.groupId === undefined && !decided) {
+        !isLevel(match.score) || (match.penalties !== null && decidingPenalties(match.penalties));
+      if (needsWinner(match) && !decided) {
         throw new CommandError(
           "needsPenalties",
           `match ${match.number} is level and needs a deciding shoot-out`,
@@ -932,6 +930,22 @@ export function applyResultCommand(
       }
       return done({ ...match, status: "final" });
     }
+  }
+}
+
+/**
+ * A shoot-out result fits a match that may record one (`penaltiesAllowed`), after a level score,
+ * and only when it names a winner.
+ */
+function assertPenaltiesFit(state: TournamentState, match: Match, penalties: Score): void {
+  if (!penaltiesAllowed(match, state.settings.tiebreakOrder)) {
+    throw new CommandError("penaltiesInGroupMatch", "a group match has no penalty shoot-out");
+  }
+  if (!isLevel(match.score)) {
+    throw new CommandError("notLevel", "penalties need a level score");
+  }
+  if (!decidingPenalties(penalties)) {
+    throw new CommandError("penaltiesLevel", "a penalty shoot-out needs a winner");
   }
 }
 

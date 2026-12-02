@@ -335,6 +335,7 @@ export const de: Messages = {
       intro:
         "Ein Helferlink trägt Ergebnisse für dieses Turnier ein, ohne Konto. Wer den Link hat, kann Ergebnisse eintragen.",
       label: "Bezeichnung (z. B. Feld 1)",
+      forField: "Öffnet nur dieses Feld",
       create: "Link erstellen",
       once: "Der Link ist nur jetzt zu sehen. Kopiere ihn oder lass den Helfer den QR-Code scannen.",
       revoke: "Widerrufen",
@@ -507,6 +508,10 @@ export const de: Messages = {
       notLevel: "Ein Neunmeterschießen braucht einen Gleichstand. Prüfe den Spielstand.",
       notReady:
         "Das Turnier ist noch nicht bereit für die Veröffentlichung. Lege zuerst an, was in der Liste fehlt.",
+      penaltiesLevel:
+        "Beim Neunmeterschießen braucht es einen Sieger. Trage das Ergebnis mit dem Sieger ein.",
+      penaltiesInGroupMatch:
+        "In einem Gruppenspiel gibt es kein Neunmeterschießen. Trage nur den Spielstand ein.",
       alreadyDrawn:
         "Das Los ist schon gezogen und gilt. Frag die Turnierleitung, wenn es nicht stimmt.",
       reasonRequired: "Ein Platz von Hand braucht einen Grund. Trage einen Grund ein.",
@@ -633,8 +638,6 @@ export const de: Messages = {
       undo: "Rückgängig",
       finishBlocked: "Unentschieden: trage vor dem Abpfiff das Neunmeterschießen ein.",
       finishConfirm: "Abpfiff für Spiel {n} beim Stand {score}?",
-      undoConfirm: "Den letzten Eintrag von Spiel {n} rückgängig machen?",
-      undoOwnOnly: "Nur eigene Einträge können zurückgenommen werden.",
       queued: "{n} Eingaben warten auf das Netz.",
       queuedOne: "1 Eingabe wartet auf das Netz.",
       resending: "{n} Eingaben werden erneut gesendet.",
@@ -645,9 +648,6 @@ export const de: Messages = {
       offlineBanner:
         "Offline. Eingaben werden gespeichert und gesendet, sobald das Netz zurück ist.",
       noMatches: "Keine offenen Spiele.",
-      running: "Läuft",
-      upcoming: "Gleich dran",
-      done: "Abgepfiffen",
       dropped: "Nicht angenommen ({entry}): {message}",
       droppedAll:
         "Dieser Helferlink ist beendet. {n} Eingaben wurden nicht gesendet. Frag die Turnierleitung nach dem neuen QR-Code.",
@@ -672,6 +672,24 @@ export const de: Messages = {
       entryPenaltiesCleared: "Spiel {n}: Neunmeter gelöscht",
       entryFinish: "Spiel {n}: Abpfiff",
       entryUndo: "Spiel {n}: Rückgängig",
+      entryGoalFor: "Tor für {team}",
+      entryGoalOff: "Tor abgezogen bei {team}",
+      entryScoreShort: "Spielstand {home}:{away}",
+      entryPenaltiesShort: "Neunmeterschießen {home}:{away}",
+      entryPenaltiesClearedShort: "Neunmeterschießen gelöscht",
+      toastGoalFor: "Tor für {team} eingetragen.",
+      toastGoalOff: "Tor bei {team} abgezogen.",
+      undone: "Zurückgenommen: {entry}.",
+      undoneUnnamed: "Letzter Eintrag zurückgenommen.",
+      undoLast: "Letzten Eintrag zurücknehmen: {entry}",
+      undoLastUnnamed: "Letzten Eintrag zurücknehmen",
+      notNewest:
+        "Nach diesem Eintrag kam noch einer. Nichts wurde zurückgenommen; prüfe den Spielstand.",
+      penaltiesHint: "Unentschieden: Zähle das Neunmeterschießen mit +1, dann tippe auf Abpfiff.",
+      penaltiesLevel:
+        "Beim Neunmeterschießen braucht es einen Sieger. Zähle weiter, bis eine Seite vorne liegt.",
+      afterThis: "Danach",
+      moreMatches: "Weitere Spiele ({n})",
     },
   },
 };

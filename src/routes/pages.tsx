@@ -701,15 +701,18 @@ pages.get("/h/:token", async (c) => {
       langSwitch
       path={pathOf(c)}
     >
-      <header class="helper-bar">
-        <div>
-          <h1>{t.title}</h1>
-          <p class="helper-name" data-slot="name" />
+      {/* The bar and the offline banner stay in view while the helper scrolls. */}
+      <div class="helper-top">
+        <header class="helper-bar">
+          <div>
+            <h1>{t.title}</h1>
+            <p class="helper-name" data-slot="name" />
+          </div>
+          <p class="connection" data-slot="connection" role="status" aria-live="polite" />
+        </header>
+        <div class="offline-banner" data-slot="offline" role="status" hidden>
+          {t.offlineBanner}
         </div>
-        <p class="connection" data-slot="connection" role="status" aria-live="polite" />
-      </header>
-      <div class="offline-banner" data-slot="offline" role="status" hidden>
-        {t.offlineBanner}
       </div>
       <main id="main" class="page helper-main">
         <p class="hint" data-slot="intro">

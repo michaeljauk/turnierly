@@ -1,3 +1,4 @@
+import { needsWinner } from "../../public/js/match-rules.js";
 import type { Messages } from "../i18n";
 import { type Issue, IssueList } from "./issues";
 import { normalizeState } from "./normalize";
@@ -269,7 +270,7 @@ export function evaluateTournament(
     participants[m.id] = {
       home: participant(m.home),
       away: participant(m.away),
-      needsPenalties: m.groupId === undefined && m.status !== "scheduled" && level,
+      needsPenalties: needsWinner(m) && m.status !== "scheduled" && level,
     };
   }
   return { tables, participants, entrants, issues: issues.items, teamOf };
