@@ -976,7 +976,7 @@ describe("page changes and stale pages", () => {
   });
 
   it("binds every request of the organiser pages to the page life", () => {
-    for (const file of ["admin.js", "admin-list.js"]) {
+    for (const file of ["account.js", "admin.js", "admin-list.js"]) {
       const source = modules[`../public/js/${file}`] ?? "";
       const raw = coreApiName(source);
       expect(raw, file).not.toBeNull();
