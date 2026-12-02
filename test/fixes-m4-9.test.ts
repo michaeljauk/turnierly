@@ -4,7 +4,7 @@
  * when another tab sent the queue (L1), helper commands and the live socket time out (L2), and
  * the queued count after `stateInvalid` uses the words of the notice (N1).
  */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectLive } from "../public/js/live.js";
 import { COMMAND_TIMEOUT_MS, heartbeat, requestJson } from "../public/js/net.js";
 import {
@@ -31,8 +31,6 @@ const entry = (clientId: string, type: string, matchId = "m1") => ({
   command: { type, matchId },
   after: [] as string[],
 });
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("a late stored answer for the entry a narrowed undo targets (M1)", () => {
   it("P1a: Undo stays off when the only own entry is the one the narrowed undo takes back", () => {
@@ -173,6 +171,14 @@ describe("an idle tab drops its failed try when another tab sent the queue (L1)"
 });
 
 describe("helper commands and the live socket time out (L2)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   /** A fetch that never answers until its signal aborts, as on a network without uplink. */
   const hangingFetch = (async (_path: string, init?: RequestInit) =>
     new Promise<Response>((_resolve, reject) => {
@@ -180,10 +186,9 @@ describe("helper commands and the live socket time out (L2)", () => {
     })) as unknown as typeof fetch;
 
   it("answers status 0 with the code timeout after the deadline, which the queue retries", async () => {
-    const res = await Promise.race([
-      requestJson("/x", { a: 1 }, undefined, { timeoutMs: 20, fetch: hangingFetch }),
-      sleep(2000).then(() => "hung" as const),
-    ]);
+    const pending = requestJson("/x", { a: 1 }, undefined, { timeoutMs: 20, fetch: hangingFetch });
+    await vi.advanceTimersByTimeAsync(20);
+    const res = await pending;
     expect(res).toEqual({ status: 0, body: { ok: false, code: "timeout", message: "timeout" } });
     expect(queueOutcome(0, "timeout")).toBe("retry");
     expect(COMMAND_TIMEOUT_MS).toBe(15_000);
@@ -197,10 +202,9 @@ describe("helper commands and the live socket time out (L2)", () => {
           init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
         }),
     })) as unknown as typeof fetch;
-    const res = await Promise.race([
-      requestJson("/x", undefined, undefined, { timeoutMs: 20, fetch: slowBody }),
-      sleep(2000).then(() => "hung" as const),
-    ]);
+    const pending = requestJson("/x", undefined, undefined, { timeoutMs: 20, fetch: slowBody });
+    await vi.advanceTimersByTimeAsync(20);
+    const res = await pending;
     expect(res).toEqual({ status: 0, body: { ok: false, code: "timeout", message: "timeout" } });
   });
 
@@ -208,13 +212,12 @@ describe("helper commands and the live socket time out (L2)", () => {
     let signal: AbortSignal | null | undefined = null;
     const ok = (async (_path: string, init?: RequestInit) => {
       signal = init?.signal;
-      await sleep(40);
+      await new Promise((resolve) => setTimeout(resolve, 40));
       return new Response(JSON.stringify({ ok: true }), { status: 201 });
     }) as unknown as typeof fetch;
-    expect(await requestJson("/x", undefined, undefined, { fetch: ok })).toEqual({
-      status: 201,
-      body: { ok: true },
-    });
+    const pending = requestJson("/x", undefined, undefined, { fetch: ok });
+    await vi.advanceTimersByTimeAsync(40);
+    expect(await pending).toEqual({ status: 201, body: { ok: true } });
     expect(signal).toBeUndefined();
     const down = (async () => {
       throw new TypeError("Failed to fetch");
@@ -239,11 +242,11 @@ describe("helper commands and the live socket time out (L2)", () => {
       pingMs: 10,
       pongMs: 25,
     });
-    await sleep(120);
+    await vi.advanceTimersByTimeAsync(120);
     expect(timeouts).toBe(1);
     // It stopped: no pings after the timeout.
     const after = pings;
-    await sleep(40);
+    await vi.advanceTimersByTimeAsync(40);
     expect(pings).toBe(after);
     silent.stop();
 
@@ -254,7 +257,7 @@ describe("helper commands and the live socket time out (L2)", () => {
       pingMs: 10,
       pongMs: 25,
     });
-    await sleep(120);
+    await vi.advanceTimersByTimeAsync(120);
     answered.stop();
     expect(late).toBe(0);
   });
@@ -331,7 +334,7 @@ describe("helper commands and the live socket time out (L2)", () => {
       if (!socket) throw new Error("no socket");
       socket.open();
       expect(live.connected).toBe(true);
-      await sleep(120);
+      await vi.advanceTimersByTimeAsync(120);
       expect(socket.sent).toContain("ping");
       expect(statuses.at(-1)).toBe("connecting");
       expect(live.connected).toBe(false);
@@ -345,7 +348,7 @@ describe("helper commands and the live socket time out (L2)", () => {
       const socket = FakeSocket.all[0];
       if (!socket) throw new Error("no socket");
       socket.open();
-      await sleep(120);
+      await vi.advanceTimersByTimeAsync(120);
       expect(socket.sent.length).toBeGreaterThan(2);
       expect(statuses).toEqual(["connecting", "online"]);
       expect(live.connected).toBe(true);
