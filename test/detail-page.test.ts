@@ -59,6 +59,11 @@ describe("step addresses", () => {
     expect(resolveStep("settings")).toBe("settings");
   });
 
+  it("opens the share step under its new name too", () => {
+    expect(resolveStep("share")).toBe("helpers");
+    expect(resolveStep("helpers")).toBe("helpers");
+  });
+
   it("keeps the language and colour preview in step links and drops the step for the overview", () => {
     const location = { pathname: "/admin/t/cup", search: "?step=settings&lang=en&primary=4169e1" };
     const next = new URL(stepHref(location, "teams"), "https://x.invalid");
@@ -70,6 +75,11 @@ describe("step addresses", () => {
     });
     expect(stepHref({ pathname: "/admin/t/cup", search: "?step=teams" }, "home")).toBe(
       "/admin/t/cup",
+    );
+    const onMatch = { pathname: "/admin/t/cup", search: "?step=teams&lang=en" };
+    expect(stepHref(onMatch, "results", "m7")).toBe("/admin/t/cup?step=results&lang=en&match=m7");
+    expect(stepHref({ pathname: "/admin/t/cup", search: "?step=results&match=m7" }, "teams")).toBe(
+      "/admin/t/cup?step=teams",
     );
   });
 });
@@ -90,6 +100,8 @@ describe("organiser page frame", () => {
     }
     const step = await page("/admin/t/frame-cup?step=schedule", cookie);
     expect(step.html).toContain('data-step-current="schedule"');
+    const share = await page("/admin/t/frame-cup?step=share", cookie);
+    expect(share.html).toContain('data-step-current="helpers"');
   });
 });
 

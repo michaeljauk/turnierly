@@ -211,6 +211,12 @@ describe("overview first", () => {
     expect(page.step.text()).not.toContain("Helferlinks");
   });
 
+  it("opens the share step under its new name, headed Teilen", async () => {
+    const page = await openAdmin({ step: "share" });
+    expect(page.step.find((n) => n.tag === "h2")[0]?.text()).toBe("Teilen");
+    expect(page.linkIn(page.nav, "Übersicht")).toBeDefined();
+  });
+
   it("opens a step from the overview and offers the way back", async () => {
     const page = await openAdmin({});
     const action = page.step.find((n) => n.tag === "a" && n.text() === "Teams eintragen")[0];

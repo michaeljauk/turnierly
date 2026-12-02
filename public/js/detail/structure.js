@@ -22,13 +22,21 @@ export const HOME = "home";
 /** @typedef {(typeof STEPS)[number]} Step */
 
 /**
- * The page a request shows: a known step, else the overview.
+ * Other names of a step. The share page renames the helper links step to "share"; until that
+ * change is in, both names open it.
+ */
+const ALIASES = /** @type {Record<string, Step>} */ ({ share: "helpers" });
+
+/**
+ * The page a request shows: a known step or alias, else the overview. The page only ever holds
+ * the step this returns, so every label and renderer sees one name per step.
  *
  * @param {string | undefined | null} requested The `step` query parameter.
  * @returns {Step | typeof HOME}
  */
 export function resolveStep(requested) {
-  return STEPS.find((step) => step === requested) ?? HOME;
+  const name = requested && Object.hasOwn(ALIASES, requested) ? ALIASES[requested] : requested;
+  return STEPS.find((step) => step === name) ?? HOME;
 }
 
 /**
