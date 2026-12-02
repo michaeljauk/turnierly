@@ -216,10 +216,12 @@ describe("open helper page that learns the link is gone", () => {
     vi.useFakeTimers();
     const fetchMock = path.fetchAnswer;
     vi.stubGlobal("fetch", fetchMock);
+    // The stuck entry waits. Where the queue stays, a second entry is on its way to the room:
+    // the room answers with a server error, so the entry waits for its next try.
+    const queued = path.queueStays ? [goal("c2")] : [];
     const page = await openHelperPage({
-      [QUEUE_KEY]: JSON.stringify([goal("c1", { tries: 8, stuck: true }, "m2")]),
+      [QUEUE_KEY]: JSON.stringify([goal("c1", { tries: 8, stuck: true }, "m2"), ...queued]),
     });
-    // The first fetch of the page: the stuck entry waits, so nothing is sent yet.
     await vi.advanceTimersByTimeAsync(0);
     const before = fetchMock.mock.calls.length;
     await path.learn(page);
