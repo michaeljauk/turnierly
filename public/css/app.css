@@ -1243,16 +1243,78 @@ input[aria-invalid="true"] {
   border-bottom: 1px solid var(--line);
 }
 
-.link-list li.revoked {
-  color: var(--ink-2);
+/* Share step: one card per audience, each link with its QR code, address and buttons. */
+.share-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: var(--s4);
+  margin: var(--s5) 0;
 }
 
-.fresh-link {
-  border: 1px solid var(--primary-line);
-  background: var(--primary-soft);
-  border-radius: var(--radius);
-  padding: 14px;
-  margin: 16px 0;
+.share-card h3 {
+  margin-top: 0;
+}
+
+.share-rows {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.share-row + .share-row {
+  margin-top: var(--s5);
+}
+
+.share-row > .button + .button {
+  margin-top: var(--s2);
+}
+
+.share-row h4 {
+  margin: 0 0 var(--s2);
+}
+
+.share-link {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s4);
+  align-items: flex-start;
+  margin: var(--s3) 0;
+}
+
+.share-body {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: grid;
+  gap: var(--s3);
+}
+
+.share-body input,
+.share-website textarea {
+  width: 100%;
+}
+
+.share-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+
+.share-note {
+  margin: var(--s3) 0;
+}
+
+.share-more,
+.touch-link {
+  display: inline-block;
+  padding: var(--s2) 0;
+  min-height: 44px;
+  line-height: 28px;
+}
+
+.share-website textarea {
+  min-height: 6rem;
+  resize: vertical;
+  margin-bottom: var(--s3);
 }
 
 .qr svg {

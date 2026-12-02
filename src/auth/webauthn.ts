@@ -10,6 +10,7 @@ import type {
   PublicKeyCredentialRequestOptionsJSON,
   RegistrationResponseJSON,
 } from "@simplewebauthn/server";
+import { publicOrigin } from "../http";
 import { base64url, fromBase64url, randomId } from "./crypto";
 
 /**
@@ -30,15 +31,7 @@ export interface RelyingParty {
 
 /** The relying party: PUBLIC_URL if set, else the origin of the request. */
 export function relyingParty(env: Env, request: Request): RelyingParty {
-  let origin = new URL(request.url).origin;
-  const configured = env.PUBLIC_URL?.trim();
-  if (configured) {
-    try {
-      origin = new URL(configured).origin;
-    } catch {
-      // A malformed PUBLIC_URL falls back to the request origin.
-    }
-  }
+  const origin = publicOrigin(env, request);
   return { id: new URL(origin).hostname, origin };
 }
 

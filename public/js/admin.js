@@ -26,7 +26,6 @@ import { activityLine } from "./activity.js";
 import { createReload, takeNewerSnapshot } from "./adopt-answer.js";
 import { createSender } from "./command-sender.js";
 import { issueItems } from "./error-text.js";
-import { helperLinkUrl, planFields } from "./helper-view.js";
 import { penaltiesAllowed } from "./match-rules.js";
 import { problemsState } from "./publish-problems.js";
 import { connectLive } from "./live.js";
@@ -38,7 +37,10 @@ import { hasSeveralFields } from "./field-chip.js";
 import { defaultGroupCount, snakeAssignment, timingChanged } from "./groups-plan.js";
 import { finalsFields, finalsPreview } from "./finals-form.js";
 import { logoValidity, revealInvalid, zoneOptions } from "./settings-form.js";
-import { fieldChip, qrCode } from "./views.js";
+import { addressesStale, SHARE_LOAD_TIMEOUT_MS } from "./share.js";
+import { createShareLoader } from "./share-loader.js";
+import { shareStep } from "./share-step.js";
+import { fieldChip } from "./views.js";
 
 const page = readData("turnierwand-page");
 let snap = readData("turnierwand-snapshot");
@@ -49,7 +51,7 @@ const STEPS = [
   "groups",
   "schedule",
   "finals",
-  "helpers",
+  "share",
   "results",
   "decisions",
   "publish",
@@ -71,12 +73,14 @@ const LETTERS = "ABCDEFGHIJKLMNOP";
 let step = stepFromUrl();
 /** Unsaved edits of the current step. Reset when the step changes or a save succeeds. */
 let draft = {};
-/** The token of a helper link just created. Shown once. */
-let freshLink = null;
+/** Absolute addresses of the share step (`GET .../share`). In the page when it opened there. */
+let shareTargets = readData("turnierwand-share");
 let audit = { entries: [], done: false };
 
 function stepFromUrl() {
-  const value = new URLSearchParams(location.search).get("step");
+  const asked = new URLSearchParams(location.search).get("step");
+  // The share step replaced the helper links step; old bookmarks open it.
+  const value = asked === "helpers" ? "share" : asked;
   return STEPS.includes(value) ? value : "settings";
 }
 
@@ -1276,115 +1280,57 @@ function renderFinals() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Step: helper links
+// Step: share
 
-function linkBox(url) {
-  const field = h("input", {
-    readonly: true,
-    value: url,
-    class: "mono",
-    "aria-label": t.helpers.label,
-  });
-  const copy = button(
-    t.common.copy,
-    async () => {
-      try {
-        await navigator.clipboard.writeText(url);
-        copy.textContent = t.common.copied;
-      } catch {
-        field.select();
-      }
-    },
-    "button ghost",
-  );
-  return h(
-    "div",
-    { class: "fresh-link" },
-    h("p", { class: "hint", text: t.helpers.once }),
-    h("div", { class: "copy-row" }, field, copy),
-    h("div", { class: "qr" }, qrCode(url, 200)),
-  );
+/** True while the notice on the page is the one for a failed load of the addresses. */
+let shareFailureShown = false;
+
+const shareLoader = createShareLoader({
+  fetchTargets: () =>
+    api(`${base}/share`, undefined, undefined, { timeoutMs: SHARE_LOAD_TIMEOUT_MS }),
+  onLoaded: (targets) => {
+    shareTargets = targets;
+    if (shareFailureShown) notice("");
+    shareFailureShown = false;
+    if (step === "share") render();
+  },
+  onFailed: () => {
+    shareFailureShown = true;
+    notice(t.share.loadFailed);
+  },
+});
+if (shareTargets) shareLoader.loaded(snap.version);
+
+/** Leaving the share step ends its loads and takes its own notice off the page. */
+function leaveShareStep() {
+  shareLoader.stop();
+  if (shareFailureShown) notice("");
+  shareFailureShown = false;
 }
 
-function renderHelpers() {
-  const form = h(
-    "form",
-    { class: "form inline-form" },
-    field(t.helpers.label, input({ name: "label", required: true, maxlength: 60 })),
-    field(
-      t.helpers.forField,
-      h(
-        "select",
-        { name: "field" },
-        h("option", { value: "", text: t.helper.allFields }),
-        planFields(snap).map((n) =>
-          h("option", { value: String(n), text: fmt(t.common.field, { n }) }),
-        ),
-      ),
-    ),
-    h("button", { type: "submit", class: "button", text: t.helpers.create }),
-  );
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const data = new FormData(form);
-    const label = formText(data, "label", "").trim();
-    const fieldValue = formText(data, "field", "");
-    const answer = await send({ type: "rotateHelperLink", label });
-    if (answer?.data?.token) {
-      const url = helperLinkUrl({
-        origin: location.origin,
-        token: answer.data.token,
-        field: fieldValue === "" ? null : Number(fieldValue),
-      });
-      freshLink = { linkId: answer.data.linkId, url };
-      render();
+const linkActions = {
+  async createLink(command) {
+    if (await send({ type: "rotateHelperLink", ...command }))
+      await shareLoader.reload(snap.version);
+  },
+  async revokeLink(link) {
+    if (!confirm(fmt(t.share.revokeConfirm, { label: link.label }))) return;
+    if (await send({ type: "revokeHelperLink", linkId: link.id })) {
+      await shareLoader.reload(snap.version);
     }
+  },
+};
+
+function renderShare() {
+  const links = snap.helperLinks ?? [];
+  const stale = addressesStale({ links, urls: shareTargets?.helpers ?? null });
+  if (stale) shareLoader.ensure(snap.version);
+  return shareStep({
+    snap,
+    targets: shareTargets,
+    actions: linkActions,
+    publishHref: `/admin/t/${page.slug}?step=publish`,
   });
-  const links = [...(snap.helperLinks ?? [])].reverse();
-  return h(
-    "div",
-    {},
-    h("h2", { text: t.steps.helpers }),
-    h("p", { class: "hint", text: t.helpers.intro }),
-    form,
-    freshLink ? linkBox(freshLink.url) : null,
-    links.length === 0
-      ? h("p", { class: "muted", text: t.helpers.none })
-      : h(
-          "ul",
-          { class: "link-list" },
-          links.map((l) =>
-            h(
-              "li",
-              { class: l.revokedAt ? "revoked" : "" },
-              h("strong", { text: l.label }),
-              h("span", {
-                class: "hint",
-                text: fmt(t.helpers.createdAt, {
-                  time: new Date(l.createdAt).toLocaleString(document.documentElement.lang),
-                }),
-              }),
-              h("span", {
-                class: `badge ${l.revokedAt ? "draft" : "public"}`,
-                text: l.revokedAt ? t.helpers.revoked : t.helpers.active,
-              }),
-              l.revokedAt
-                ? null
-                : button(
-                    t.helpers.revoke,
-                    async () => {
-                      if (!confirm(fmt(t.helpers.revokeConfirm, { label: l.label }))) return;
-                      if (await send({ type: "revokeHelperLink", linkId: l.id })) {
-                        if (freshLink?.linkId === l.id) freshLink = null;
-                        render();
-                      }
-                    },
-                    "button ghost small",
-                  ),
-            ),
-          ),
-        ),
-  );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1737,15 +1683,7 @@ function renderDecisions() {
 
 function renderPublish() {
   const isPublic = snap.visibility === "public";
-  const plan = `/t/${page.slug}`;
   const missing = snap.publishMissing ?? [];
-  const links = [
-    [t.publish.plan, plan],
-    [t.publish.tv, `${plan}/tv`],
-    [t.publish.tvFull, `${plan}/tv?ansicht=voll`],
-    [t.publish.print, `${plan}/print`],
-    [t.publish.embed, `${plan}/embed?view=table`],
-  ];
   return h(
     "div",
     {},
@@ -1772,20 +1710,16 @@ function renderPublish() {
       isPublic ? "button ghost" : "button",
       { disabled: !isPublic && missing.length > 0 },
     ),
-    h("h3", { text: t.publish.links }),
     h(
-      "ul",
-      { class: "link-list" },
-      links.map(([label, path]) =>
-        h(
-          "li",
-          {},
-          h("strong", { text: label }),
-          isPublic
-            ? h("a", { href: withLang(path), text: path })
-            : h("span", { class: "mono", text: path }),
-        ),
-      ),
+      "p",
+      {},
+      `${t.publish.shareHint} `,
+      h("a", {
+        class: "touch-link",
+        href: withLang(`/admin/t/${page.slug}?step=share`),
+        text: t.steps.share,
+      }),
+      ".",
     ),
     h("h3", { text: t.issues.title }),
     problemsSection(),
@@ -1869,7 +1803,7 @@ const RENDERERS = {
   groups: renderGroups,
   schedule: renderSchedule,
   finals: renderFinals,
-  helpers: renderHelpers,
+  share: renderShare,
   results: renderResults,
   decisions: renderDecisions,
   publish: renderPublish,
@@ -1898,6 +1832,7 @@ function renderStatus() {
 }
 
 function render() {
+  if (step !== "share") leaveShareStep();
   renderStatus();
   const container = slot("step");
   container.dataset.stepCurrent = step;

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { uiCatalogJson } from "../src/i18n";
-import { call, json, setUpCup, signInAs } from "./helpers/api";
+import { call, command, json, setUpCup, signInAs } from "./helpers/api";
 import { adminState, helperCommand, levelKnockout, playGroups } from "./helpers/cup";
 import { FakeDocument, FakeNode } from "./helpers/fake-dom";
 
@@ -497,25 +497,6 @@ async function openAdmin(cookie: string, slug: string, step: string) {
   return page.slot("step");
 }
 
-describe("the organiser's helper links", () => {
-  it("makes a link that shows the chosen field", async () => {
-    const { cookie } = await signInAs();
-    const slug = address("admin-link");
-    await setUpCup(cookie, slug);
-    const step = await openAdmin(cookie, slug, "helpers");
-    const form = step.querySelector("form");
-    const [label] = step.find((n) => n.attrs.name === "label");
-    const [field] = step.find((n) => n.attrs.name === "field");
-    if (!form || !label || !field) throw new Error("no helper link form");
-    expect(step.text()).toContain("Zeigt nur dieses Feld");
-    label.value = "Feld 2";
-    field.value = "2";
-    await form.fire("submit");
-    await vi.waitFor(() => expect(step.querySelector("input.mono")).not.toBeNull());
-    expect(step.querySelector("input.mono")?.value).toMatch(/\/h\/[\w-]{22}\?field=2$/);
-  });
-});
-
 describe("the shoot-out field of a result", () => {
   /** Whether the result row of the match offers the shoot-out field and its button. */
   async function offers(cookie: string, slug: string, matchId: string) {
@@ -548,5 +529,31 @@ describe("the shoot-out field of a result", () => {
     await playGroups(cookie, slug, token);
     await levelKnockout(token, "finals-sf1");
     expect(await offers(cookie, slug, "finals-sf1")).toEqual({ field: true, button: true });
+  });
+});
+
+describe("the share step of the organiser page", () => {
+  it("shows the link of a field at an address that opens that field", async () => {
+    const { cookie } = await signInAs();
+    const slug = address("share-field");
+    const { version } = await setUpCup(cookie, slug);
+    const made = await command(cookie, slug, {
+      type: "rotateHelperLink",
+      label: "Feld 2",
+      field: 2,
+      expectedVersion: version,
+    });
+    expect(made.status).toBe(200);
+    const step = await openAdmin(cookie, slug, "share");
+    const fieldTwo = () =>
+      step
+        .find(
+          (n) =>
+            n.attrs.class === "share-row" && n.find((c) => c.tag === "h4")[0]?.text() === "Feld 2",
+        )
+        .flatMap((row) => row.find((n) => n.tag === "input"))
+        .map((input) => input.value);
+    await vi.waitFor(() => expect(fieldTwo()).toHaveLength(1));
+    expect(fieldTwo()[0]).toMatch(/^https:\/\/turnierwand\.example\/h\/[^/?]+\?field=2$/);
   });
 });

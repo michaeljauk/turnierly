@@ -57,6 +57,19 @@ export const baseSettings = {
   startAt: "2027-01-09T09:00",
 };
 
+/**
+ * The token of a helper link, read from the share addresses like an organiser would: a rotate
+ * answer carries the link id only.
+ */
+export async function helperTokenOf(cookie: string, slug: string, linkId: string): Promise<string> {
+  const res = await call(`/api/v1/admin/tournaments/${slug}/share`, { cookie });
+  if (res.status !== 200) throw new Error(`share failed: ${res.status} ${await res.text()}`);
+  const { helpers } = await json<{ helpers: { linkId: string; url: string | null }[] }>(res);
+  const url = helpers.find((h) => h.linkId === linkId)?.url;
+  if (!url) throw new Error(`no address for link ${linkId}`);
+  return new URL(url).pathname.split("/").pop() as string;
+}
+
 /** Creates a tournament and returns its version after creation. */
 export async function createTournament(cookie: string, slug: string): Promise<number> {
   const res = await call("/api/v1/admin/tournaments", {
@@ -136,5 +149,6 @@ export async function setUpCup(
     bracket: { kind: "semifinal", groupIds: ["A", "B"], thirdPlace: true },
   });
   const link = await send({ type: "rotateHelperLink", label: "Feld 1" });
-  return { version, token: String(link.token), linkId: String(link.linkId) };
+  const linkId = String(link.linkId);
+  return { version, token: await helperTokenOf(cookie, slug, linkId), linkId };
 }

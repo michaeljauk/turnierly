@@ -125,7 +125,7 @@ describe("organiser pages", () => {
 
     const wizard = await page("/admin/t/list-cup?step=schedule", cookie);
     expect(wizard.res.status).toBe(200);
-    for (const label of ["Einstellungen", "Teams", "Gruppen", "Spielplan", "Helferlinks"]) {
+    for (const label of ["Einstellungen", "Teams", "Gruppen", "Spielplan", ">Teilen<"]) {
       expect(wizard.html).toContain(label);
     }
     expect(wizard.html).toContain('data-step-current="schedule"');
@@ -134,7 +134,7 @@ describe("organiser pages", () => {
     expect(snapshot.state.teams).toHaveLength(6);
 
     const en = await page("/admin/t/list-cup?lang=en", cookie);
-    expect(en.html).toContain("Helper links");
+    expect(en.html).toContain(">Share<");
     expect(en.html).toContain('href="/admin/t/list-cup?step=teams&amp;lang=en"');
   });
 

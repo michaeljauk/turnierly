@@ -4,7 +4,7 @@ import { sha256Hex } from "../auth/crypto";
 import { groupGoverned, inviteNeedsOidc, oidcConfig } from "../auth/oidc";
 import { readSession, recentSignIn, SESSION_COOKIE, type SessionUser } from "../auth/session";
 import { fieldOf } from "../../public/js/helper-view.js";
-import { type AppEnv, room } from "../http";
+import { type AppEnv, publicOrigin, room } from "../http";
 import {
   Document,
   formatDate,
@@ -16,6 +16,7 @@ import {
 } from "../pages/layout";
 import { Lockup } from "../pages/brand";
 import { HomeBoard } from "../pages/home-board";
+import { shareTargets } from "./share-targets";
 import { dateIn, DEFAULT_TIME_ZONE } from "../pages/today";
 
 /**
@@ -616,14 +617,24 @@ pages.get("/admin/t/:slug", async (c) => {
     ["groups", s.groups],
     ["schedule", s.schedule],
     ["finals", s.finals],
-    ["helpers", s.helpers],
+    ["share", s.share],
     ["results", s.results],
     ["decisions", s.decisions],
     ["publish", s.publish],
     ["audit", s.audit],
   ] as const;
-  const requested = c.req.query("step");
+  // The share step replaced the helper links step; old bookmarks open it.
+  const requested = c.req.query("step") === "helpers" ? "share" : c.req.query("step");
   const current = steps.some(([id]) => id === requested) ? requested : "settings";
+  // The share page loads with this one request. Other steps fetch the addresses when opened.
+  const share =
+    current === "share"
+      ? shareTargets({
+          origin: publicOrigin(c.env, c.req.raw),
+          slug: c.req.param("slug"),
+          helperLinks: await room(c.env, row.id).helperLinkTokens(),
+        })
+      : null;
   return renderPage(
     c,
     <Document
@@ -636,6 +647,7 @@ pages.get("/admin/t/:slug", async (c) => {
           slug: c.req.param("slug"),
           role: user.role,
         }),
+        ...(share ? { "turnierwand-share": JSON.stringify(share) } : {}),
       }}
       langSwitch
       path={pathOf(c)}

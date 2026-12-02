@@ -1,7 +1,16 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { SESSION_COOKIE } from "../src/auth/session";
-import { call, command, createTournament, json, ORIGIN, setUpCup, signInAs } from "./helpers/api";
+import {
+  call,
+  command,
+  createTournament,
+  helperTokenOf,
+  json,
+  ORIGIN,
+  setUpCup,
+  signInAs,
+} from "./helpers/api";
 import { type Algorithm, SoftAuthenticator } from "./helpers/passkey";
 
 const SETUP_TOKEN = "test-setup-token";
@@ -317,7 +326,7 @@ describe("helper links", () => {
   it("stop working when revoked or rotated", async () => {
     const { cookie } = await signInAs();
     const { version, token, linkId } = await setUpCup(cookie, "help-revoke");
-    const rotated = await json<{ version: number; data: { token: string; linkId: string } }>(
+    const rotated = await json<{ version: number; data: { linkId: string } }>(
       await command(cookie, "help-revoke", {
         type: "rotateHelperLink",
         expectedVersion: version,
@@ -325,11 +334,12 @@ describe("helper links", () => {
         replaces: linkId,
       }),
     );
+    const rotatedToken = await helperTokenOf(cookie, "help-revoke", rotated.data.linkId);
     const startOld = await call(`/api/v1/helper/${token}/commands`, {
       body: { type: "startMatch", matchId: "A-r1-1" },
     });
     expect(startOld.status).toBe(404);
-    const startNew = await call(`/api/v1/helper/${rotated.data.token}/commands`, {
+    const startNew = await call(`/api/v1/helper/${rotatedToken}/commands`, {
       body: { type: "startMatch", matchId: "A-r1-1" },
     });
     expect(startNew.status).toBe(200);
@@ -340,17 +350,17 @@ describe("helper links", () => {
       expectedVersion: now.version,
       linkId: rotated.data.linkId,
     });
-    const revoked = await call(`/api/v1/helper/${rotated.data.token}/commands`, {
+    const revoked = await call(`/api/v1/helper/${rotatedToken}/commands`, {
       body: { type: "goal", matchId: "A-r1-1", side: "home", delta: 1 },
     });
     expect(revoked.status).toBe(404);
-    expect((await call(`/api/v1/helper/${rotated.data.token}/state`)).status).toBe(404);
+    expect((await call(`/api/v1/helper/${rotatedToken}/state`)).status).toBe(404);
     const stored = await env.DB.prepare("SELECT token_hash FROM helper_links WHERE id = ?")
       .bind(rotated.data.linkId)
       .first<{ token_hash: string }>();
     // Only the hash is stored.
     expect(stored?.token_hash).toMatch(/^[0-9a-f]{64}$/);
-    expect(stored?.token_hash).not.toContain(rotated.data.token);
+    expect(stored?.token_hash).not.toContain(rotatedToken);
   });
 });
 

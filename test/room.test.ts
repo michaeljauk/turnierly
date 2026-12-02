@@ -5,7 +5,7 @@ import { evaluateTournament } from "../src/core/resolve";
 import type { TournamentState } from "../src/core/types";
 import type { AdminSnapshot, HelperSnapshot, PublicSnapshot } from "../src/room/snapshot";
 import type { AuditEntry } from "../src/tournament-room";
-import { call, command, json, setUpCup, signInAs } from "./helpers/api";
+import { call, command, helperTokenOf, json, setUpCup, signInAs } from "./helpers/api";
 
 interface Answer {
   ok: boolean;
@@ -160,7 +160,7 @@ describe("result entry", () => {
         label: "Feld 2",
       }),
     );
-    const token2 = String(second.data?.token);
+    const token2 = await helperTokenOf(cookie, "cup-race", String(second.data?.linkId));
     const matchId = "A-r1-1";
     expect((await helperCommand(token, { type: "startMatch", matchId })).status).toBe(200);
     // Both helpers start the match: the second start changes nothing.
@@ -462,5 +462,5 @@ async function secondHelperLink(cookie: string, slug: string): Promise<string> {
     label: "Feld 2",
     expectedVersion: (await adminState(cookie, slug)).version,
   });
-  return (await json<{ data: { token: string } }>(res)).data.token;
+  return helperTokenOf(cookie, slug, (await json<{ data: { linkId: string } }>(res)).data.linkId);
 }

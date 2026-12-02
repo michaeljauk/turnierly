@@ -66,6 +66,22 @@ export const limitBody: MiddlewareHandler<AppEnv> = bodyLimit({
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
+/**
+ * The public origin of this deployment: the origin of PUBLIC_URL if it is set and valid, else the
+ * origin of the request. Passkeys and the addresses on the share page use it.
+ */
+export function publicOrigin(env: Pick<Env, "PUBLIC_URL">, request: Request): string {
+  const configured = env.PUBLIC_URL?.trim();
+  if (configured) {
+    try {
+      return new URL(configured).origin;
+    } catch {
+      // A malformed PUBLIC_URL falls back to the request origin.
+    }
+  }
+  return new URL(request.url).origin;
+}
+
 /** The origins of this deployment: the request's own and the one in PUBLIC_URL. */
 function allowedOrigins(request: Request, publicUrl: string | undefined): string[] {
   const allowed = [new URL(request.url).origin];

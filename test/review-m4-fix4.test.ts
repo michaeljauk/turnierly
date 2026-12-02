@@ -10,14 +10,14 @@
 import { describe, expect, it } from "vitest";
 import { canUndo, outgoing, queueEntry, recordAnswer, requestBody } from "../public/js/policy.js";
 import type { AdminSnapshot } from "../src/room/snapshot";
-import { call, command, json, setUpCup, signInAs } from "./helpers/api";
+import { call, command, helperTokenOf, json, setUpCup, signInAs } from "./helpers/api";
 import { HelperPhone } from "./helpers/helper-phone";
 
 interface Answer {
   code?: string;
   version: number;
   changed?: boolean;
-  data?: { duplicate?: boolean; version?: number; undid?: number; token?: string } | null;
+  data?: { duplicate?: boolean; version?: number; undid?: number; linkId?: string } | null;
 }
 
 const helperCommand = (token: string, body: Record<string, unknown>) =>
@@ -42,8 +42,8 @@ async function secondLink(cookie: string, slug: string, version: number): Promis
     label: "Feld 2",
   });
   const body = await json<Answer>(res);
-  if (res.status !== 200 || !body.data?.token) throw new Error(JSON.stringify(body));
-  return body.data.token;
+  if (res.status !== 200 || !body.data?.linkId) throw new Error(JSON.stringify(body));
+  return helperTokenOf(cookie, slug, String(body.data.linkId));
 }
 
 describe("review m4-fix4: own newest entry stays undoable (invariant 2)", () => {
