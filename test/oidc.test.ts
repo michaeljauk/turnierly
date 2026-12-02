@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { randomId } from "../src/auth/crypto";
+import { randomId, sha256Hex } from "../src/auth/crypto";
 import { clearOidcCache } from "../src/auth/oidc";
 import { readSession, SESSION_COOKIE } from "../src/auth/session";
 import app from "../src/index.tsx";
@@ -172,7 +172,9 @@ describe("OIDC not configured", () => {
     const login = await (await get(env, "/login")).text();
     expect(login).not.toContain("data-oidc");
     expect(login).not.toContain("/auth/oidc/start");
-    const invite = await (await get(env, "/invite/abc")).text();
+    const { token } = await createInviteToken("organiser", env);
+    const invite = await (await get(env, `/invite/${token}`)).text();
+    expect(invite).toContain('data-auth="invite"');
     expect(invite).not.toContain("data-oidc");
   });
 
@@ -200,7 +202,8 @@ describe("OIDC sign-in", () => {
     expect(await (await get(testEnv, "/login?lang=en")).text()).toContain(
       "Sign in with organisation",
     );
-    expect(await (await get(testEnv, "/invite/abc")).text()).toContain('data-oidc="invite"');
+    const { token } = await createInviteToken("organiser");
+    expect(await (await get(testEnv, `/invite/${token}`)).text()).toContain('data-oidc="invite"');
     const labelled = withOidc({ ...provider.env, OIDC_LABEL: "Mit FC Example anmelden" });
     expect(await (await get(labelled, "/login")).text()).toContain("Mit FC Example anmelden");
   });
@@ -485,9 +488,10 @@ async function startAndAuthorize(
 
 async function createInviteToken(
   role: "admin" | "organiser",
+  on: Env = testEnv,
 ): Promise<{ token: string; orgId: string }> {
   const admin = await signInAs("admin");
-  const res = await post(testEnv, "/api/v1/admin/invites", admin.cookie, { role });
+  const res = await post(on, "/api/v1/admin/invites", admin.cookie, { role });
   return { token: ((await res.json()) as { token: string }).token, orgId: admin.orgId };
 }
 
@@ -909,7 +913,8 @@ describe("account page while OIDC is off", () => {
       const res = await post(off, path, cookie, { id: "x" });
       expect(res.status).toBe(404);
     }
-    for (const path of ["/login", "/invite/abc", "/admin"]) {
+    const { token } = await createInviteToken("organiser", env);
+    for (const path of ["/login", `/invite/${token}`, "/admin"]) {
       expect((await get(off, path, sessionOf(cookie))).status).toBe(200);
     }
   });
@@ -1554,5 +1559,101 @@ describe("OIDC allowed groups and invites", () => {
     expect(options.status).toBe(200);
     const verified = await inviteVerify(testEnv, token, (await options.json()) as InviteStart);
     expect(verified.status).toBe(200);
+  });
+});
+
+describe("OIDC invite page states", () => {
+  const GROUP = "0f0e0d0c-0b0a-4000-8000-0000000000c1";
+  const FORM = 'data-auth="invite"';
+  const PROVIDER_CARD = 'data-oidc="invite"';
+  const PROVIDER_LINK = "/auth/oidc/start?invite=";
+
+  const page = async (on: Env, token: string) => {
+    const res = await get(on, `/invite/${token}`);
+    return { status: res.status, html: await res.text() };
+  };
+  const markUsed = async (token: string) =>
+    env.DB.prepare("UPDATE invites SET used_at = '2026-12-01T09:00:00Z' WHERE token_hash = ?")
+      .bind(await sha256Hex(token))
+      .run();
+  const markExpired = async (token: string) =>
+    env.DB.prepare("UPDATE invites SET expires_at = 1 WHERE token_hash = ?")
+      .bind(await sha256Hex(token))
+      .run();
+
+  describe("with the group gate on", () => {
+    beforeEach(() => useProvider(ISSUER, { OIDC_ALLOWED_GROUPS: GROUP }));
+
+    it("shows an organiser invite as the provider card only", async () => {
+      const { token } = await createInviteToken("organiser");
+      const { status, html } = await page(testEnv, token);
+      expect(status).toBe(200);
+      expect(html).toContain(PROVIDER_CARD);
+      expect(html).toContain(`${PROVIDER_LINK}${token}`);
+      expect(html).toContain("Du wirst als Veranstalter eingeladen");
+      expect(html).toMatch(/<a class="button" href="\/auth\/oidc\/start\?invite=/);
+      expect(html).not.toContain(FORM);
+      expect(html).not.toContain('name="displayName"');
+    });
+
+    it("shows an admin invite as the form and the ghost provider button", async () => {
+      const { token } = await createInviteToken("admin");
+      const { html } = await page(testEnv, token);
+      expect(html).toContain(FORM);
+      expect(html).toContain('name="displayName"');
+      expect(html).toContain("Du wirst als Admin eingeladen");
+      expect(html).toMatch(/<a class="button ghost" href="\/auth\/oidc\/start\?invite=/);
+    });
+
+    it("shows a used, an unknown and an expired token without a provider link", async () => {
+      const used = (await createInviteToken("organiser")).token;
+      await markUsed(used);
+      const expired = (await createInviteToken("organiser")).token;
+      await markExpired(expired);
+      const cases = [
+        [used, "Diese Einladung wurde schon benutzt."],
+        ["AAAAAAAAAAAAAAAAAAAAAA", "Diese Einladung wurde schon benutzt."],
+        [expired, "Diese Einladung ist abgelaufen."],
+      ] as const;
+      for (const [token, text] of cases) {
+        const { status, html } = await page(testEnv, token);
+        expect(status).toBe(404);
+        expect(html).toContain(text);
+        expect(html).not.toContain(PROVIDER_CARD);
+        expect(html).not.toContain(PROVIDER_LINK);
+        expect(html).not.toContain(FORM);
+        expect(html).not.toContain("auth.js");
+      }
+    });
+  });
+
+  describe("with the provider on and the group gate off", () => {
+    beforeEach(() => useProvider());
+
+    it("shows an organiser invite as the form and the ghost provider button", async () => {
+      const { token } = await createInviteToken("organiser");
+      const { html } = await page(testEnv, token);
+      expect(html).toContain(FORM);
+      expect(html).toMatch(/<a class="button ghost" href="\/auth\/oidc\/start\?invite=/);
+    });
+
+    it("shows a used token without a provider link", async () => {
+      const { token } = await createInviteToken("organiser");
+      await markUsed(token);
+      const { status, html } = await page(testEnv, token);
+      expect(status).toBe(404);
+      expect(html).not.toContain(PROVIDER_CARD);
+      expect(html).not.toContain(PROVIDER_LINK);
+    });
+  });
+
+  it("shows a valid invite as the passkey form alone while the provider is off", async () => {
+    const { token } = await createInviteToken("organiser", env);
+    const { status, html } = await page(env, token);
+    expect(status).toBe(200);
+    expect(html).toContain(FORM);
+    expect(html).toContain("Du wirst als Veranstalter eingeladen");
+    expect(html).not.toContain("data-oidc");
+    expect(html).not.toContain(PROVIDER_LINK);
   });
 });
