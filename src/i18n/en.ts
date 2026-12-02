@@ -676,6 +676,7 @@ export const en = {
       undoneUnnamed: "Last entry taken back.",
       undoLast: "Take back the last entry: {entry}",
       undoLastUnnamed: "Take back the last entry",
+      undoLastWaits: "Only once full time is saved.",
       notNewest: "Another entry came after this one. Nothing was taken back; check the score.",
       penaltiesHint: "Level: count the penalties with +1, then tap Full time.",
       penaltiesLevel: "A penalty shoot-out needs a winner. Keep counting until one side leads.",
