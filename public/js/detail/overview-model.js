@@ -1,4 +1,4 @@
-// What the tournament overview (direction c) shows: the state of each step and the one next
+// What the tournament overview shows: the state of each step and the one next
 // step. Pure, so that a test can run it without a page.
 
 /**

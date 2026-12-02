@@ -102,9 +102,14 @@ describe("organiser page frame", () => {
       expect(html).toContain('href="/css/detail.css"');
       expect(html).toContain('data-slot="detail-nav"');
       expect(html).not.toContain("<nav");
-      expect(html).not.toContain("direction");
       expect(pageData(html)).toEqual({ slug: "frame-cup", role: "admin" });
     }
+    const plain = await page("/admin/t/frame-cup", cookie);
+    const switched = await page("/admin/t/frame-cup?direction=a", cookie);
+    // The language link repeats the query of the address; that is the only trace of the switch.
+    expect(switched.html.replace("?direction=a&amp;", "?").replace("?direction=a", "")).toBe(
+      plain.html,
+    );
     const step = await page("/admin/t/frame-cup?step=schedule", cookie);
     expect(step.html).toContain('data-step-current="schedule"');
     const share = await page("/admin/t/frame-cup?step=share", cookie);
