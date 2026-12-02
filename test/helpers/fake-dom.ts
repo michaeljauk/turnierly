@@ -117,6 +117,11 @@ export class FakeNode {
   focus(): void {
     FakeNode.focused = this;
   }
+  /** The control whose text was selected last with `select()`, so a test can read it. */
+  static selected: FakeNode | null = null;
+  select(): void {
+    FakeNode.selected = this;
+  }
 
   /** One compound selector: `tag`, `.class` and `[name="value"]` parts, in any mix: `input[name="x"]`. */
   private is(part: string): boolean {

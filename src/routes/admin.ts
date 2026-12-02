@@ -6,6 +6,7 @@ import { readSession, recordSessionSocket, SESSION_COOKIE } from "../auth/sessio
 import { type AppEnv, jsonError, readJson, room, roomResponse, upgradeToRoom } from "../http";
 import { account } from "./account";
 import { createInvite } from "./auth";
+import { shareTargets } from "./share-targets";
 
 /** Organiser API. Every route needs a session; tournaments are scoped to the user's org. */
 export const admin = new Hono<AppEnv>();
@@ -69,6 +70,17 @@ admin.use("/tournaments/:slug/*", async (c, next) => {
 
 admin.get("/tournaments/:slug/state", async (c) =>
   roomResponse(await room(c.env, c.get("tournamentId")).adminSnapshot()),
+);
+
+/** Absolute addresses for the share page, with the helper links that still work. */
+admin.get("/tournaments/:slug/share", async (c) =>
+  c.json(
+    shareTargets({
+      origin: new URL(c.req.url).origin,
+      slug: c.req.param("slug"),
+      helperLinks: await room(c.env, c.get("tournamentId")).helperLinkTokens(),
+    }),
+  ),
 );
 
 admin.post("/tournaments/:slug/commands", async (c) => {

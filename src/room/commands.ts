@@ -205,6 +205,8 @@ export const adminCommandSchema = z.discriminatedUnion("type", [
     type: z.literal("rotateHelperLink"),
     expectedVersion,
     label: z.string().min(1).max(60),
+    /** The field whose helper uses the link. Absent for a link of the whole tournament. */
+    field: stageSchema.shape.fields.optional(),
     /** The link this one replaces. It is revoked in the same write. */
     replaces: id.optional(),
   }),

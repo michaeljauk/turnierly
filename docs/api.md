@@ -219,12 +219,21 @@ The `oidc/*` routes answer 404 while OIDC is off.
 | GET    | `/admin/tournaments/:slug/state`    | admin snapshot                                                       |
 | POST   | `/admin/tournaments/:slug/commands` | run one command                                                      |
 | GET    | `/admin/tournaments/:slug/audit`    | `{ entries }`, newest first; `?before=<seq>&limit=<n>` (at most 100) |
+| GET    | `/admin/tournaments/:slug/share`    | absolute addresses of the share page, see below                      |
 | GET    | `/admin/tournaments/:slug/ws`       | WebSocket with admin snapshots                                       |
 
 The **admin snapshot** is the public snapshot plus `visibility`, `state` (the editable
 `TournamentState` without the lot seed), `issues` (from `validateTournament`), `conflicts`
-(schedule conflicts), `helperLinks` (`{ id, label, createdAt, revokedAt }`) and `publishMissing`
+(schedule conflicts), `helperLinks` (`{ id, label, field?, createdAt, revokedAt }`) and `publishMissing`
 (what the tournament still needs before it can go public: `"teams"` and `"plan"`, empty when ready).
+
+The **share addresses** are `{ plan, tv, tvSchedule, print, embed, helpers }`, each an absolute URL
+that starts with the origin of the request, so a self-hosted instance answers with its own address.
+`helpers` lists the links that still work as `{ linkId, url }`. The room keeps each helper token
+sealed (AES-GCM, key derived from `SESSION_SECRET`), so an organiser can show a link again after a
+reload. `url` is `null` when the token no longer opens, e.g. after `SESSION_SECRET` changed; the
+organiser then replaces the link. Only this route and the share step of the organiser page carry
+helper URLs: no snapshot, socket message or audit entry does. Revoking a link drops its token.
 
 Audit entries with a `before` or `after` value over 2000 characters show
 `{ "truncated": true, "length": n }` in its place.
@@ -278,7 +287,7 @@ Entries that the sender names in `after` (see "Client ids") do not count. A chan
 | `setShootout`           | `groupId`, `teamIds` (best first, null removes)                                            |
 | `drawLots`              | draws the lot seed once, from a cryptographic source                                       |
 | `setVisibility`         | `visibility`: `draft` / `public`; no teams or plan: `422 notReady` with `missing`          |
-| `rotateHelperLink`      | `label`, `replaces?`; answers `data.token` and `data.linkId` once                          |
+| `rotateHelperLink`      | `label`, `field?` (1-32), `replaces?`; answers `data.token` and `data.linkId`              |
 | `revokeHelperLink`      | `linkId`                                                                                   |
 
 **Final round.** `replaceFinalRound` removes every stage except `sourceStageId` (none of their

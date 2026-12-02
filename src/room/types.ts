@@ -6,6 +6,8 @@ export type Actor = { kind: "admin"; userId: string } | { kind: "helper"; linkId
 export interface HelperLinkInfo {
   id: string;
   label: string;
+  /** The field whose helper uses the link. Absent for a link of the whole tournament. */
+  field?: number;
   createdAt: string;
   revokedAt: string | null;
 }
@@ -35,4 +37,10 @@ export interface Sponsor {
   name: string;
   /** An https URL of a logo image, or null. */
   logoUrl: string | null;
+}
+
+/** The token of a link that still works. Organisers only; null when it cannot be shown again. */
+export interface HelperLinkToken {
+  linkId: string;
+  token: string | null;
 }

@@ -1,6 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 import { randomId, randomToken, sha256Hex } from "./auth/crypto";
+import { openToken, sealToken } from "./auth/sealed-token";
+import { sessionSecret } from "./auth/session";
 import type { Issue } from "./core/issues";
 import type { ErrorCode } from "./errors";
 import { normalizeState } from "./core/normalize";
@@ -32,7 +34,7 @@ import {
   type PublicSnapshot,
   withoutSeed,
 } from "./room/snapshot";
-import type { Actor, RoomMeta } from "./room/types";
+import type { Actor, HelperLinkInfo, HelperLinkToken, RoomMeta } from "./room/types";
 
 /** Answer of the room: a status and a ready JSON body, so the Worker only passes it on. */
 export interface RoomResponse {
@@ -259,6 +261,11 @@ export class TournamentRoom extends DurableObject<Env> {
       id INTEGER PRIMARY KEY CHECK (id = 1),
       version INTEGER NOT NULL,
       body TEXT NOT NULL
+    )`);
+    // Helper link tokens, sealed (auth/sealed-token.ts). A row exists while its link works.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS helper_link_tokens (
+      link_id TEXT PRIMARY KEY,
+      sealed TEXT NOT NULL
     )`);
     // Answered by the runtime without waking the room.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
@@ -717,6 +724,7 @@ export class TournamentRoom extends DurableObject<Env> {
         }
         const token = randomToken();
         const linkId = randomId();
+        const sealed = await sealToken({ secret: sessionSecret(this.env), linkId, token });
         const statements = [
           this.env.DB.prepare(
             `INSERT INTO helper_links (id, tournament_id, label, token_hash, created_by)
@@ -734,8 +742,20 @@ export class TournamentRoom extends DurableObject<Env> {
         await this.env.DB.batch(statements);
         if (cmd.replaces !== undefined) {
           this.closeSockets(`link:${cmd.replaces}`, CLOSE.linkRevoked, "link replaced");
+          this.forgetToken(cmd.replaces);
         }
-        const link = { id: linkId, label: cmd.label, createdAt: now, revokedAt: null };
+        this.sql.exec(
+          "INSERT INTO helper_link_tokens (link_id, sealed) VALUES (?, ?)",
+          linkId,
+          sealed,
+        );
+        const link: HelperLinkInfo = {
+          id: linkId,
+          label: cmd.label,
+          ...(cmd.field === undefined ? {} : { field: cmd.field }),
+          createdAt: now,
+          revokedAt: null,
+        };
         const next: RoomMeta = {
           ...meta,
           helperLinks: [
@@ -745,7 +765,7 @@ export class TournamentRoom extends DurableObject<Env> {
             link,
           ],
         };
-        // The token is shown once and never stored in clear, also not in the audit log.
+        // The token is stored only sealed, never in clear, also not in the audit log.
         return this.commit(
           actor,
           cmd.type,
@@ -801,6 +821,7 @@ export class TournamentRoom extends DurableObject<Env> {
           .bind(now, cmd.linkId, meta.tournamentId)
           .run();
         this.closeSockets(`link:${cmd.linkId}`, CLOSE.linkRevoked, "link revoked");
+        this.forgetToken(cmd.linkId);
         const next: RoomMeta = {
           ...meta,
           helperLinks: meta.helperLinks.map((l) =>
@@ -819,6 +840,37 @@ export class TournamentRoom extends DurableObject<Env> {
       default:
         throw new Error(`not an external command: ${cmd.type}`);
     }
+  }
+
+  /** A revoked link cannot be shown again: its sealed token goes. */
+  private forgetToken(linkId: string): void {
+    this.sql.exec("DELETE FROM helper_link_tokens WHERE link_id = ?", linkId);
+  }
+
+  /**
+   * The tokens of the links that still work, for the organiser's share page. The Worker calls it
+   * only for an organiser session; no snapshot, broadcast or audit entry carries a token. A
+   * token is null when it no longer opens, e.g. after SESSION_SECRET changed, or for a link
+   * created before tokens were kept.
+   */
+  async helperLinkTokens(): Promise<HelperLinkToken[]> {
+    if (!this.doc) return [];
+    const secret = sessionSecret(this.env);
+    const sealed = new Map(
+      this.sql
+        .exec<{ link_id: string; sealed: string }>("SELECT link_id, sealed FROM helper_link_tokens")
+        .toArray()
+        .map((row) => [row.link_id, row.sealed]),
+    );
+    const active = this.doc.meta.helperLinks.filter((link) => link.revokedAt === null);
+    return Promise.all(
+      active.map(async (link) => {
+        const value = sealed.get(link.id);
+        const token =
+          value === undefined ? null : await openToken({ secret, linkId: link.id, sealed: value });
+        return { linkId: link.id, token };
+      }),
+    );
   }
 
   /** The newest result event of a match that no undo reverted yet. */
