@@ -76,8 +76,13 @@ export class FakeNode {
       this.children.push(node);
     }
   }
+  /** True while the node hangs below a `body`, as in a page. */
+  get isConnected(): boolean {
+    return this.tag === "body" || (this.parent?.isConnected ?? false);
+  }
   replaceChildren(...nodes: (FakeNode | undefined)[]): void {
     this.own = "";
+    for (const child of this.children) child.parent = null;
     this.children = [];
     this.append(...nodes);
   }

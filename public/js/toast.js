@@ -10,10 +10,13 @@ const TOAST_MS = 10_000;
 
 let region = null;
 
-/** The live region the toasts go into. Made once, so screen readers announce each toast. */
+/**
+ * The live region the toasts go into. Made once, so screen readers announce each toast. A page
+ * change that swaps `<body>` drops it, so it goes back into the page when it is detached.
+ */
 function toastRegion() {
-  if (region) return region;
-  region = h("div", { class: "toast-region", role: "status", "aria-live": "polite" });
+  if (region?.isConnected) return region;
+  region ??= h("div", { class: "toast-region", role: "status", "aria-live": "polite" });
   document.body.append(region);
   return region;
 }
