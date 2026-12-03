@@ -34,6 +34,7 @@ export function createToaster({ show, clear, startTimer, stopTimer, onLeave }) {
     stopTimer(timer);
     clear();
   };
+  /** @param {any} toast */
   const showToast = (toast) => {
     dismiss();
     show(toast, dismiss);
