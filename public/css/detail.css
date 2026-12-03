@@ -1,0 +1,435 @@
+/*
+ * The organiser page for one tournament: header, overview, settings in two columns. Loaded only
+ * there, after app.css. Light mode only; tokens from app.css, no new colours.
+ */
+
+/* ---------------------------------------------------------------- header */
+
+.detail-head {
+  margin-bottom: var(--s3);
+}
+
+.detail-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s4);
+}
+
+.detail-title {
+  font-size: var(--t-2xl);
+  margin: 0;
+}
+
+.detail-title-row .badge {
+  font-size: 0.95rem;
+  padding: 2px 10px;
+}
+
+/* The connection belongs to the page, not to the tournament: it stands apart, at the right. */
+.detail-title-row .connection {
+  margin-left: auto;
+}
+
+.detail-nav:empty {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- settings */
+
+.settings-columns {
+  display: grid;
+  gap: var(--s5) var(--s7);
+}
+
+@media (width >= 1100px) {
+  .settings-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.settings-column > h3:first-child {
+  margin-top: 0;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 var(--s4);
+}
+
+.points-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 var(--s3);
+  max-width: 480px;
+}
+
+.points-row input {
+  width: 100%;
+}
+
+.detail .sortable-list {
+  max-width: none;
+}
+
+.sortable.calm {
+  gap: var(--s3);
+  min-height: 52px;
+  padding: 3px 3px 3px 10px;
+}
+
+.criterion-rank {
+  min-width: 1.6em;
+  color: var(--ink-2);
+  font-family: var(--font-num);
+  font-weight: var(--num-weight);
+}
+
+.row-menu {
+  position: relative;
+}
+
+/* The row has the border; the menu button inside it has none, so no line runs double. */
+.row-menu > summary {
+  display: grid;
+  place-items: center;
+  list-style: none;
+  border-color: transparent;
+  background: none;
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+.row-menu > summary:hover,
+.row-menu[open] > summary {
+  background: var(--primary-soft);
+}
+
+.row-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.row-menu-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 190px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  box-shadow: 0 8px 24px rgb(18 26 44 / 0.14);
+}
+
+.row-menu-item {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row-menu-item:hover {
+  background: var(--primary-soft);
+}
+
+/* ---------------------------------------------------------------- overview */
+
+.step.card[data-step-current="home"] {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.overview {
+  display: grid;
+  gap: var(--s4);
+}
+
+@media (width >= 1100px) {
+  .overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .overview-next {
+    grid-column: 1 / -1;
+  }
+}
+
+.overview-next,
+.overview-part {
+  padding: var(--s4) var(--s5);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.overview-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3) var(--s5);
+}
+
+.overview-next h2 {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.overview-next p {
+  flex: 1 1 320px;
+  margin: 0;
+  font-size: var(--t-l);
+}
+
+.overview-part h2 {
+  margin-bottom: var(--s2);
+}
+
+.overview-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.overview-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--s3);
+  min-height: 52px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.overview-line:last-child {
+  border-bottom: 0;
+}
+
+.overview-line a {
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: var(--t-l);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.overview-line a:hover {
+  text-decoration: underline;
+}
+
+/* The link itself is the tap target, at least 44 px high (WCAG 2.5.5, stricter than the 24 px of
+   2.5.8), not the row around it. */
+.overview-line a,
+.next-all {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.overview-line .hint {
+  margin-left: auto;
+  text-align: right;
+}
+
+.overview-line .mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--line-strong);
+  border-radius: 50%;
+}
+
+.overview-line.done .mark {
+  background: var(--ok);
+  border-color: var(--ok);
+}
+
+.overview-line.done .mark::after {
+  content: "";
+  width: 9px;
+  height: 5px;
+  margin-top: -3px;
+  border: solid var(--surface);
+  border-width: 0 0 2px 2px;
+  transform: rotate(-45deg);
+}
+
+.overview-back {
+  margin: var(--s3) 0 0;
+}
+
+/* The tournament day in "Als Nächstes": one row per decision or match, the whole row is the tap
+   target. Rows part by a full line, inside the section, without a box of their own. */
+.next-list,
+.next-all {
+  flex-basis: 100%;
+}
+
+.next-list {
+  flex: 1 1 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.next-list > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.next-match,
+.next-decision,
+.next-waiting,
+.next-queued {
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr) auto;
+  grid-template-areas:
+    "when teams go"
+    "when meta go";
+  align-items: center;
+  gap: 2px var(--s4);
+  min-height: 64px;
+  padding: var(--s2);
+  border-radius: var(--radius-s);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.next-waiting,
+.next-queued {
+  color: var(--ink-2);
+}
+
+.next-waiting .next-go,
+.next-queued .next-go {
+  color: var(--ink-2);
+}
+
+.next-waiting .next-go::after,
+.next-queued .next-go::after {
+  content: none;
+}
+
+.next-decision {
+  grid-template-areas: "teams go";
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.next-match.next-step {
+  grid-template-areas: "teams go";
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.next-step .next-problem {
+  color: var(--ink);
+}
+
+.next-problem {
+  grid-area: teams;
+  color: var(--warn);
+  font-family: var(--font-display);
+  font-size: var(--t-l);
+  font-weight: 800;
+}
+
+.next-match:hover,
+.next-decision:hover {
+  background: var(--primary-soft);
+  color: var(--ink);
+}
+
+.next-when {
+  grid-area: when;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--s2);
+  color: var(--ink-2);
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+.next-when .live-badge {
+  margin-left: 0;
+}
+
+.next-time {
+  color: var(--ink);
+  font-family: var(--font-num);
+  font-size: var(--t-l);
+  font-weight: var(--num-weight);
+}
+
+.next-teams {
+  grid-area: teams;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--s3);
+  font-family: var(--font-display);
+  font-size: var(--t-l);
+  font-weight: 800;
+}
+
+.next-score {
+  font-family: var(--font-num);
+  font-weight: var(--num-weight);
+}
+
+.next-match:not(.live) .next-score {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+.next-meta {
+  grid-area: meta;
+  color: var(--ink-2);
+  font-size: var(--t-s);
+}
+
+.next-go {
+  grid-area: go;
+  color: var(--primary-strong);
+  font-family: var(--font-display);
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.next-go::after {
+  content: " ›";
+}
+
+.next-all {
+  align-self: flex-start;
+  margin-top: var(--s1);
+}
+
+@media (width < 700px) {
+  .next-match,
+  .next-waiting,
+  .next-queued {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "when go"
+      "teams teams"
+      "meta meta";
+    padding: var(--s3) var(--s1);
+  }
+}
+
+/* The match a tap in "Als Nächstes" opened, in the results table. The selectors match the live
+   row rules of app.css, so the mark also shows on a live row and in the stacked phone rows. */
+.data.results tr.focus,
+.data.results tr.focus > td {
+  background: var(--primary-soft);
+}

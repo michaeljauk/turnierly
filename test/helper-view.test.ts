@@ -81,6 +81,43 @@ describe("a helper link for every field", () => {
   });
 });
 
+describe("a plan with one field", () => {
+  const onOneField = {
+    matches: [
+      match("0", 1, "final"),
+      match("1", 1, "live"),
+      match("2", 1, "scheduled"),
+      match("3", 1, "scheduled"),
+      match("4", 1, "scheduled"),
+    ],
+    live: ["1"],
+    recent: ["0"],
+  };
+
+  it("shows the view of that field for a link without a field", () => {
+    const view = helperView(onOneField, null);
+    if (view.kind !== "field") throw new Error("field view expected");
+    expect(view.current?.match.id).toBe("1");
+    expect(view.next?.match.id).toBe("2");
+    expect(view.more.map((c) => c.match.id)).toEqual(["3", "4", "0"]);
+  });
+
+  it("shows the same view for a link that names the field", () => {
+    expect(helperView(onOneField, 1)).toEqual(helperView(onOneField, null));
+  });
+
+  it("keeps the view of every field for a plan with several fields", () => {
+    expect(helperView(snapshot, null).kind).toBe("all");
+  });
+
+  it("keeps the view of every field while the plan has no match", () => {
+    expect(helperView({ matches: [], live: [], recent: [] }, null)).toEqual({
+      kind: "all",
+      fields: [],
+    });
+  });
+});
+
 describe("Anpfiff on a field with a live match", () => {
   it("is offered in neither view, and on a free field in both", () => {
     const oneFieldLive = {

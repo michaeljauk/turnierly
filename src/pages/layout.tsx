@@ -86,7 +86,12 @@ export function Document(props: DocumentProps) {
         <title>{props.title}</title>
         <meta name="turnierwand-build" content={BUILD} />
         {props.route ? <meta name="turnierwand-route" content={props.route} /> : null}
-        <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+        <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
+        <link
+          rel="icon"
+          href={ctx.primary ? `/icon.svg?p=${ctx.primary}` : "/favicon.svg"}
+          type="image/svg+xml"
+        />
         <link rel="stylesheet" href={assetPath("/css/app.css")} />
         {/* The club colour. Its address names the colour, so it is cached for a year already. */}
         {ctx.primary ? <link rel="stylesheet" href={`/theme.css?p=${ctx.primary}`} /> : null}

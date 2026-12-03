@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
+import { hasSeveralFields } from "../public/js/field-chip.js";
 import { randomId, randomToken, sha256Hex } from "./auth/crypto";
 import type { Issue } from "./core/issues";
 import type { ErrorCode } from "./errors";
@@ -41,6 +42,8 @@ export interface RoomResponse {
   version?: number;
   /** Public snapshots: the organiser hides the ranking. Pages leave the ranking sections out. */
   hideRanking?: boolean;
+  /** Helper snapshots: the matches use more than one field (`hasSeveralFields`). */
+  severalFields?: boolean;
 }
 
 export const slugSchema = z
@@ -986,7 +989,21 @@ export class TournamentRoom extends DurableObject<Env> {
    */
   private helperSnapshotBody(linkId: string): string {
     const body = this.publicSnapshotBody();
-    if (body === "null") return body;
+    return body === "null" ? body : this.withStoredClientIds(JSON.parse(body), linkId);
+  }
+
+  /** The helper snapshot with the one fact the helper page needs from it before it draws. */
+  private helperSnapshotView(linkId: string): Pick<RoomResponse, "body" | "severalFields"> {
+    const body = this.publicSnapshotBody();
+    if (body === "null") return { body, severalFields: false };
+    const publicSnapshot = JSON.parse(body) as PublicSnapshot;
+    return {
+      body: this.withStoredClientIds(publicSnapshot, linkId),
+      severalFields: hasSeveralFields(publicSnapshot.matches),
+    };
+  }
+
+  private withStoredClientIds(publicSnapshot: PublicSnapshot, linkId: string): string {
     const ids = this.sql
       .exec<{ client_id: string }>(
         `SELECT c.client_id FROM events e JOIN client_commands c ON c.version = e.version
@@ -997,10 +1014,7 @@ export class TournamentRoom extends DurableObject<Env> {
       )
       .toArray()
       .map((row) => row.client_id);
-    const snapshot: HelperSnapshot = {
-      ...(JSON.parse(body) as PublicSnapshot),
-      storedClientIds: ids,
-    };
+    const snapshot: HelperSnapshot = { ...publicSnapshot, storedClientIds: ids };
     return JSON.stringify(snapshot);
   }
 
@@ -1033,15 +1047,18 @@ export class TournamentRoom extends DurableObject<Env> {
    * the Worker can answer 304 without moving the snapshot.
    */
   publicSnapshot(knownVersion?: number): RoomResponse {
-    return this.snapshotResponse(() => this.publicSnapshotBody(), knownVersion);
+    return this.snapshotResponse(() => ({ body: this.publicSnapshotBody() }), knownVersion);
   }
 
   /** The helper snapshot of a link (`helperSnapshotBody`), for its page and its polls. */
   helperSnapshot(linkId: string, knownVersion?: number): RoomResponse {
-    return this.snapshotResponse(() => this.helperSnapshotBody(linkId), knownVersion);
+    return this.snapshotResponse(() => this.helperSnapshotView(linkId), knownVersion);
   }
 
-  private snapshotResponse(body: () => string, knownVersion?: number): RoomResponse {
+  private snapshotResponse(
+    view: () => Pick<RoomResponse, "body" | "severalFields">,
+    knownVersion?: number,
+  ): RoomResponse {
     if (!this.doc) return failure(404, "notFound", "no such tournament");
     if (this.broken && this.publicBody === null) {
       return failure(503, "stateInvalid", "the tournament cannot be shown right now");
@@ -1051,7 +1068,7 @@ export class TournamentRoom extends DurableObject<Env> {
     }
     return {
       status: 200,
-      body: body(),
+      ...view(),
       version: this.doc.version,
       hideRanking: this.doc.meta.hideRanking ?? false,
     };

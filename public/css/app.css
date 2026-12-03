@@ -936,94 +936,6 @@ thead th.visually-hidden-text {
   white-space: nowrap;
 }
 
-.status-line {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  align-items: center;
-  margin: 0 0 4px;
-}
-
-.status-line .badge {
-  font-size: 0.9rem;
-  padding: 2px 12px;
-}
-
-/* The steps are a sequence: numbered, one row where it fits, scrolling with a fade on phones. */
-.steps {
-  margin: 16px 0;
-}
-
-.steps ol {
-  list-style: none;
-  display: flex;
-  gap: 4px;
-  padding: 2px;
-  margin: 0;
-  overflow-x: auto;
-  scrollbar-width: thin;
-  counter-reset: step;
-}
-
-.steps li {
-  counter-increment: step;
-  flex: none;
-}
-
-.steps a:hover {
-  background: var(--surface);
-  border-color: var(--line);
-}
-
-.steps a[aria-current="step"] {
-  background: var(--surface);
-  border-color: var(--ink);
-}
-
-.steps a[aria-current="step"]::before {
-  background: var(--primary);
-  box-shadow: none;
-  color: var(--on-primary);
-}
-
-.steps a {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 44px;
-  white-space: nowrap;
-  padding: 6px 12px 6px 8px;
-  border-radius: var(--radius-s);
-  border: 1px solid transparent;
-  color: var(--ink);
-  text-decoration: none;
-  font-family: var(--font-display);
-  font-size: 1.08rem;
-  font-weight: 600;
-}
-
-.steps a::before {
-  content: counter(step);
-  display: inline-grid;
-  place-items: center;
-  width: 1.6em;
-  height: 1.6em;
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-  color: var(--ink-2);
-  font-family: var(--font-num);
-  font-size: 0.8rem;
-  font-weight: 800;
-  border-radius: var(--radius-s);
-}
-
-@media (width < 1100px) {
-  .steps ol {
-    mask-image: linear-gradient(90deg, #000 85%, transparent);
-    padding-right: 48px;
-  }
-}
-
 .step.card {
   padding: calc(var(--pad) + 4px);
 }
@@ -2806,29 +2718,26 @@ body.embed {
 }
 
 /* Settings that most tournaments never change, folded away. */
+/* A plain fold inside the step card, not a box of its own: no card inside a card. */
 details.advanced {
-  margin: 20px 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 4px 16px 12px;
+  margin: 24px 0 8px;
 }
 
 @media (width <= 600px) {
-  details.advanced {
-    padding-inline: 10px;
-  }
-
-  /* A criterion row keeps its buttons inside the box: they wrap under the name when it is tight. */
+  /* A row keeps its buttons inside: they wrap under the name when it is tight. */
   li.sortable {
     flex-wrap: wrap;
   }
 }
 
 details.advanced > summary {
-  cursor: pointer;
-  font-weight: 700;
-  padding: 10px 0;
+  width: fit-content;
   min-height: 44px;
+  padding: 10px 0;
+  cursor: pointer;
+  font-family: var(--font-display);
+  font-size: var(--t-l);
+  font-weight: 800;
 }
 
 /* The matches a final round makes. */

@@ -10,6 +10,7 @@
 
 import { api, h, readData, t, withLang } from "./core.js";
 import { navigate } from "./nav.js";
+import { HOME, OPEN_STEP_EVENT, STEPS } from "./detail/structure.js";
 import { filterItems, isTyping, shortcuts } from "./palette-core.js";
 
 const text = t.palette ?? {};
@@ -33,6 +34,11 @@ async function loadTournaments() {
   if (res.status === 200) tournaments = { at: Date.now(), list: res.body.tournaments ?? [] };
 }
 
+/** Asks the organiser page to open a step. */
+function openStep(step) {
+  document.dispatchEvent(new CustomEvent(OPEN_STEP_EVENT, { detail: { step } }));
+}
+
 /** Everything the palette offers on this page. */
 function items() {
   const list = [];
@@ -48,12 +54,9 @@ function items() {
   list.push({ group: text.groupPages, label: text.tournaments, run: go("/admin") });
   const slug = currentTournament();
   if (slug) {
-    for (const link of document.querySelectorAll("[data-step]")) {
-      list.push({
-        group: text.groupPages,
-        label: link.textContent?.trim() ?? "",
-        run: () => /** @type {HTMLElement} */ (link).click(),
-      });
+    const steps = [[HOME, t.detail.backToOverview], ...STEPS.map((step) => [step, t.steps[step]])];
+    for (const [step, label] of steps) {
+      list.push({ group: text.groupPages, label, run: () => openStep(step) });
     }
     // Public views open normally: the TV view is a page of its own (nav.js).
     const open = (path) => () => location.assign(withLang(path));
@@ -308,7 +311,5 @@ document.addEventListener("keydown", (event) => {
   if (action === "open") openPalette();
   else if (action === "help") showHelp();
   else if (action === "tournaments") void navigate(withLang("/admin"));
-  else if (action === "audit") {
-    /** @type {HTMLElement | null} */ (document.querySelector('[data-step="audit"]'))?.click();
-  }
+  else if (action === "audit") openStep("audit");
 });

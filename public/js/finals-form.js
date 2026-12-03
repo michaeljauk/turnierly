@@ -51,10 +51,13 @@ export function finalsPreview(choice, texts, fmt) {
       ];
     case "followUp":
       return [
-        fmt(texts.previewFollowUp ?? "", {
-          groups: choice.followUpGroups,
-          ranks: choice.ranks.join(", "),
-        }),
+        fmt(
+          (choice.followUpGroups === 1 ? texts.previewFollowUpOne : texts.previewFollowUp) ?? "",
+          {
+            groups: choice.followUpGroups,
+            ranks: choice.ranks.join(", "),
+          },
+        ),
       ];
   }
 }

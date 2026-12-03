@@ -63,6 +63,22 @@ export class FakeNode {
   get options(): FakeNode[] {
     return this.children;
   }
+  /** The value a control starts with, as the browser keeps it apart from what is typed. */
+  get defaultValue(): string {
+    return this.attrs.value ?? "";
+  }
+  /** True for this node and every node below it. */
+  contains(node: FakeNode | null): boolean {
+    return node !== null && (node === this || this.children.some((child) => child.contains(node)));
+  }
+  replaceWith(node: FakeNode): void {
+    const siblings = this.parent?.children;
+    if (!siblings) return;
+    node.parent?.children.splice(node.parent.children.indexOf(node), 1);
+    siblings.splice(siblings.indexOf(this), 1, node);
+    node.parent = this.parent;
+    this.parent = null;
+  }
   get disabled(): boolean {
     return "disabled" in this.attrs;
   }
@@ -93,8 +109,37 @@ export class FakeNode {
     this.children = [];
     this.append(...nodes);
   }
+  getAttribute(name: string): string | null {
+    return this.attrs[name] ?? null;
+  }
+  /** The caret of a control. A number field has none: it reads null and refuses a new caret. */
+  get selectionStart(): number | null {
+    return this.attrs.type === "number" ? null : this.caret;
+  }
+  set selectionStart(position: number | null) {
+    if (this.attrs.type === "number") {
+      throw new Error("InvalidStateError: a number field has no selection");
+    }
+    this.caret = position;
+    this.caretEnd = null;
+  }
+  private caret: number | null = null;
+  private caretEnd: number | null = null;
+  /** The end of the selected text; it equals the caret when nothing is selected. */
+  get selectionEnd(): number | null {
+    return this.attrs.type === "number" ? null : (this.caretEnd ?? this.caret);
+  }
+  setSelectionRange(start: number, end: number): void {
+    if (this.attrs.type === "number") {
+      throw new Error("InvalidStateError: a number field has no selection");
+    }
+    this.caret = start;
+    this.caretEnd = end;
+  }
   setAttribute(name: string, value: string): void {
     this.attrs[name] = value;
+    const data = /^data-(.+)$/.exec(name)?.[1];
+    if (data) this.dataset[data.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())] = value;
   }
   /** The message of a control that is wrong, as `setCustomValidity` sets it; "" means valid. */
   validationMessage = "";
@@ -123,6 +168,13 @@ export class FakeNode {
   closest(selector: string): FakeNode | null {
     if (this.is(selector)) return this;
     return this.parent?.closest(selector) ?? null;
+  }
+  /** `showModal` and `close` of a dialog: it is open while it has the `open` attribute. */
+  showModal(): void {
+    this.attrs.open = "";
+  }
+  close(): void {
+    delete this.attrs.open;
   }
   /** The node that has the focus in the page after `focus()`, so a test can read it. */
   static focused: FakeNode | null = null;
@@ -175,7 +227,9 @@ interface PageData {
 
 export class FakeDocument {
   readonly documentElement = { lang: "de" };
-  readonly activeElement = null;
+  get activeElement(): FakeNode | null {
+    return FakeNode.focused;
+  }
   readonly body = new FakeNode("body");
   private readonly slots = new Map<string, FakeNode>();
 
@@ -211,8 +265,39 @@ export class FakeDocument {
     node.textContent = text;
     return node;
   };
-  addEventListener(): void {}
-  dispatchEvent(): boolean {
+  private readonly listeners = new Map<string, ((event: any) => unknown)[]>();
+  addEventListener(type: string, listener: (event: any) => unknown): void {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+  /** How many listeners the page holds on the document for this event. */
+  listenerCount(type: string): number {
+    return (this.listeners.get(type) ?? []).length;
+  }
+  removeEventListener(type: string, listener: (event: any) => unknown): void {
+    this.listeners.set(
+      type,
+      (this.listeners.get(type) ?? []).filter((candidate) => candidate !== listener),
+    );
+  }
+  /** Runs the listeners of an event that the page dispatched itself, such as a `CustomEvent`. */
+  dispatchEvent(event: { type: string }): boolean {
+    for (const listener of this.listeners.get(event.type) ?? []) void listener(event);
     return true;
+  }
+  /** An event of the browser: a click, key press or focus change on `target`. */
+  async fire(type: string, target: FakeNode | null, event: object = {}): Promise<void> {
+    const full = {
+      type,
+      target,
+      key: "",
+      timeStamp: 0,
+      defaultPrevented: false,
+      isComposing: false,
+      preventDefault() {
+        this.defaultPrevented = true;
+      },
+      ...event,
+    };
+    for (const listener of this.listeners.get(type) ?? []) await listener(full);
   }
 }

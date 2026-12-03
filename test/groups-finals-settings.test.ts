@@ -79,6 +79,9 @@ describe("final round form", () => {
     expect(preview({ kind: "followUp", followUpGroups: 2, ranks: [1, 2] })).toEqual([
       "Weitere Gruppenrunde: 2 Gruppen mit den Gruppenplätzen 1, 2.",
     ]);
+    expect(preview({ kind: "followUp", followUpGroups: 1, ranks: [1, 2] })).toEqual([
+      "Weitere Gruppenrunde: 1 Gruppe mit den Gruppenplätzen 1, 2.",
+    ]);
     expect(preview({ kind: "quarterfinal" })[0]).toContain("Viertelfinale");
   });
 });

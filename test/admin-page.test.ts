@@ -185,6 +185,11 @@ describe("groups step", () => {
     expect(boxes.map((b) => b.find((n) => n.attrs.class === "chip").length)).toEqual([5, 5, 0]);
   });
 
+  it("names one team and one group in the singular in the summary", async () => {
+    const page = await openAdmin({ step: "groups", teams: 1 });
+    expect(page.text()).toContain("1 Team in 1 Gruppe: 1.");
+  });
+
   it("changes the summary and the boxes when the count changes", async () => {
     const page = await openAdmin({ step: "groups", teams: 10 });
     const [count] = page.control("count");
@@ -362,11 +367,11 @@ describe("final round step", () => {
 });
 
 describe("settings step", () => {
-  it("folds the rare settings into Erweitert, closed, and offers the time zone as a select", async () => {
+  it("folds the rare settings into the Mehr Einstellungen fold, closed, and offers the time zone as a select", async () => {
     const page = await openAdmin({ step: "settings", teams: 0 });
-    const [advanced] = page.step.find((n) => n.tag === "details");
+    const [advanced] = page.step.find((n) => n.tag === "details" && n.attrs.class === "advanced");
     expect(advanced?.open).toBe(false);
-    expect(advanced?.text()).toContain("Erweitert");
+    expect(advanced?.text()).toContain("Mehr Einstellungen");
     const inside = (name: string) => (advanced?.find((n) => n.attrs.name === name).length ?? 0) > 0;
     for (const name of ["timezone", "sponsorName", "sponsorLogo", "hideRanking"]) {
       expect(inside(name), name).toBe(true);
@@ -380,9 +385,9 @@ describe("settings step", () => {
     expect(zone?.options.map((o) => o.attrs.value)).toContain("Europe/Berlin");
   });
 
-  it("opens Erweitert when a field inside it is wrong, and leaves it closed for any other", async () => {
+  it("opens the Mehr Einstellungen fold when a field inside it is wrong, and leaves it closed for any other", async () => {
     const page = await openAdmin({ step: "settings", teams: 0 });
-    const [advanced] = page.step.find((n) => n.tag === "details");
+    const [advanced] = page.step.find((n) => n.tag === "details" && n.attrs.class === "advanced");
     const [form] = page.step.find((n) => n.tag === "form");
     await form?.fire("invalid", { target: page.control("name")[0] });
     expect(advanced?.open).toBe(false);

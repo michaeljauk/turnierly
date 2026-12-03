@@ -1,6 +1,10 @@
 // Which matches the helper page shows and where, without the page. A link for one field
 // (`?field=N`) shows that field only: the current match big, the next one below it, the rest
-// folded. Without a field the page shows every field, grouped by field.
+// folded. A tournament with one field is shown the same way, whatever the link. Without a field
+// link, a tournament with several fields shows every field, grouped by field.
+
+import { hasSeveralFields } from "./field-chip.js";
+import { fieldFree } from "./field-free.js";
 
 /** At most this many upcoming matches show in the view of all fields, as before. */
 const ALL_UPCOMING = 4;
@@ -41,6 +45,17 @@ export function helperLinkUrl({ origin, token, field }) {
 }
 
 /**
+ * Whether the link that was just created can still be handed out: the plan lists it and it is not
+ * revoked. A link that another device revoked must not keep offering its address.
+ *
+ * @param {string} linkId
+ * @param {{ id: string, revokedAt?: string | null }[]} links
+ * @returns {boolean}
+ */
+export const isLinkActive = (linkId, links) =>
+  links.some((link) => link.id === linkId && !link.revokedAt);
+
+/**
  * The fields of the plan, in order.
  *
  * @param {ViewSnapshot} snapshot
@@ -64,6 +79,16 @@ export function shownField(snapshot, field) {
 }
 
 /**
+ * The field of a plan that has one field, else null.
+ *
+ * @param {ViewSnapshot} snapshot
+ * @returns {number | null}
+ */
+function soleField(snapshot) {
+  return hasSeveralFields(snapshot.matches) ? null : (snapshot.matches[0]?.field ?? null);
+}
+
+/**
  * What the helper page shows.
  *
  * @param {ViewSnapshot} snapshot
@@ -71,7 +96,8 @@ export function shownField(snapshot, field) {
  * @returns {FieldView | AllView}
  */
 export function helperView(snapshot, field) {
-  return field === null ? allFields(snapshot) : oneField(snapshot, field);
+  const shown = field ?? soleField(snapshot);
+  return shown === null ? allFields(snapshot) : oneField(snapshot, shown);
 }
 
 /**
@@ -94,18 +120,6 @@ const card = (match, kind, { canStart = false, lead = false } = {}) => ({
 function recentMatches(snapshot) {
   const byId = new Map(snapshot.matches.map((m) => [m.id, m]));
   return snapshot.recent.flatMap((id) => byId.get(id) ?? []);
-}
-
-/**
- * True when no match runs on the field. Only then does a match of the field offer Anpfiff: one
- * field plays one match at a time. Both views use it.
- *
- * @param {ViewMatch[]} matches
- * @param {number} field
- * @returns {boolean}
- */
-export function fieldFree(matches, field) {
-  return !matches.some((m) => m.field === field && m.status === "live");
 }
 
 /**

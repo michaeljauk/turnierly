@@ -21,6 +21,9 @@ import { type PublicRow, TournamentHeader } from "../pages/tournament-header";
 import { TvPage } from "../pages/tv";
 import { HomeBoard } from "../pages/home-board";
 import { dateIn, DEFAULT_TIME_ZONE } from "../pages/today";
+import { DetailFrame } from "../pages/detail-frame";
+import { tabTitle } from "../pages/tab-title";
+import { resolveStep } from "../../public/js/detail/structure.js";
 
 /**
  * Server-rendered pages. Each page is a frame plus the room's snapshot as JSON; the modules in
@@ -547,7 +550,7 @@ pages.get("/admin", async (c) => {
     c,
     <Document
       ctx={ctx}
-      title={t.title}
+      title={tabTitle()}
       script="admin-list.js"
       route="/admin"
       styles={["/css/palette.css"]}
@@ -789,72 +792,25 @@ pages.get("/admin/t/:slug", async (c) => {
   if (!row) return notFound(c, ctx);
   const snapshot = await room(c.env, row.id).adminSnapshot();
   if (snapshot.status !== 200) return notFound(c, ctx);
-  const s = ctx.t.steps;
-  const steps = [
-    ["settings", s.settings],
-    ["teams", s.teams],
-    ["groups", s.groups],
-    ["schedule", s.schedule],
-    ["finals", s.finals],
-    ["helpers", s.helpers],
-    ["results", s.results],
-    ["decisions", s.decisions],
-    ["publish", s.publish],
-    ["audit", s.audit],
-  ] as const;
-  const requested = c.req.query("step");
-  const current = steps.some(([id]) => id === requested) ? requested : "settings";
+  const current = resolveStep(c.req.query("step"));
+  const slug = c.req.param("slug");
   return renderPage(
     c,
     <Document
       ctx={ctx}
-      title={row.name}
+      title={tabTitle(row.name)}
       script="admin.js"
       route="/admin/t/:slug"
-      styles={["/css/palette.css"]}
+      styles={["/css/palette.css", "/css/detail.css"]}
       data={{
         "turnierwand-snapshot": snapshot.body,
-        "turnierwand-page": JSON.stringify({
-          slug: c.req.param("slug"),
-          role: user.role,
-        }),
+        "turnierwand-page": JSON.stringify({ slug, role: user.role }),
       }}
       langSwitch
       path={pathOf(c)}
     >
       <OrganiserBar ctx={ctx} user={user} />
-      <main id="main" class="page wizard">
-        <p class="crumbs">
-          <a href={href(ctx, "/admin")}>{ctx.t.admin.allTournaments}</a>
-        </p>
-        <h1 data-slot="name">{row.name}</h1>
-        <p class="status-line">
-          <span data-slot="visibility" />
-          <span data-slot="connection" class="connection" role="status" aria-live="polite" />
-        </p>
-        <nav class="steps" aria-label={s.label}>
-          <ol>
-            {steps.map(([id, label]) => (
-              <li>
-                <a
-                  href={href(ctx, `/admin/t/${c.req.param("slug")}?step=${id}`)}
-                  data-step={id}
-                  aria-current={id === current ? "step" : undefined}
-                >
-                  {label}
-                </a>
-              </li>
-            ))}
-          </ol>
-        </nav>
-        <div class="notice" data-slot="notice" role="alert" hidden />
-        <section class="step card" data-slot="step" data-step-current={current} aria-live="polite">
-          <p class="muted">{ctx.t.common.loading}</p>
-        </section>
-        <noscript>
-          <p>{ctx.t.common.noScript}</p>
-        </noscript>
-      </main>
+      <DetailFrame ctx={ctx} name={row.name} step={current} allHref={href(ctx, "/admin")} />
     </Document>,
   );
 });
@@ -873,8 +829,10 @@ pages.get("/h/:token", async (c) => {
   const snapshot = await room(c.env, link.tournament_id).helperSnapshot(link.id);
   if (snapshot.status !== 200) return notFound(c, ctx);
   const t = ctx.t.helper;
-  // A link for one field offers no choice of another field; the page shows it hidden from the start.
+  // A link for one field, and a tournament with one field, offer no choice of another field; the
+  // page shows it hidden from the start.
   const fieldLink = fieldOf(new URL(c.req.url).search) !== null;
+  const hideFieldChoice = fieldLink || !snapshot.severalFields;
   return renderPage(
     c,
     <Document
@@ -904,7 +862,7 @@ pages.get("/h/:token", async (c) => {
         <p class="hint" data-slot="intro">
           {t.intro}
         </p>
-        <label class="field-filter" data-slot="field-choice" hidden={fieldLink}>
+        <label class="field-filter" data-slot="field-choice" hidden={hideFieldChoice}>
           {t.field}
           <select data-slot="field-filter">
             <option value="">{t.allFields}</option>

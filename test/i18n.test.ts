@@ -55,4 +55,44 @@ describe("i18n", () => {
       });
     }
   });
+
+  describe("count words", () => {
+    const COUNTED_PLURAL =
+      /\{(?:n|teams|groups|total|count)\} (?:Spiele|Spielen|Teams|Gruppen|matches|teams|groups)\b/;
+    const ONE_PLURAL = /\b1 (?:Spiele|Spielen|Teams|Gruppen|matches|teams|groups)\b/;
+
+    /** Every message with its key path and the object that holds it. */
+    function messagesOf(
+      node: Record<string, unknown>,
+      path: string[] = [],
+    ): { path: string; key: string; text: string; siblings: Record<string, unknown> }[] {
+      return Object.entries(node).flatMap(([key, value]) => {
+        if (typeof value === "string") {
+          return [{ path: [...path, key].join("."), key, text: value, siblings: node }];
+        }
+        return typeof value === "object" && value !== null
+          ? messagesOf(value as Record<string, unknown>, [...path, key])
+          : [];
+      });
+    }
+
+    it("gives every plural count message a singular variant for one", () => {
+      for (const locale of LOCALES) {
+        const withoutOne = messagesOf(messagesFor(locale))
+          .filter(({ text }) => COUNTED_PLURAL.test(text))
+          .filter(({ key, siblings }) => typeof siblings[`${key}One`] !== "string")
+          .map(({ path }) => path);
+        expect({ locale, withoutOne }).toEqual({ locale, withoutOne: [] });
+      }
+    });
+
+    it("names no plural noun after the number 1 in any message", () => {
+      for (const locale of LOCALES) {
+        const plural = messagesOf(messagesFor(locale))
+          .filter(({ text }) => ONE_PLURAL.test(text))
+          .map(({ path }) => path);
+        expect({ locale, plural }).toEqual({ locale, plural: [] });
+      }
+    });
+  });
 });
