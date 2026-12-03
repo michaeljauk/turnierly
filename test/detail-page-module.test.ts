@@ -902,6 +902,32 @@ describe("a command in one results row", () => {
     expectMatchFourKept(page);
   });
 
+  it.each([
+    ["starts a match", "m3", "Anpfiff"],
+    ["finishes a match", "m2", "Abpfiff"],
+    ["undoes an entry", "m2", "Rückgängig"],
+    ["saves a shoot-out", "m2", "Neunmeter speichern"],
+  ])("keeps a score typed in another row when the organiser %s", async (_name, id, label) => {
+    const page = await openAdmin({
+      day: true,
+      step: "results",
+      match: "m2",
+      change: (next) => {
+        startMatchFour(next);
+        next.matches[1] = { ...next.matches[1], score: { home: 1, away: 1 } } as never;
+        next.state.settings.tiebreakOrder.push("penalties");
+      },
+    });
+    scoreField(page, "m4", "s-home").value = "2";
+    scoreField(page, "m4", "s-away").value = "1";
+    scoreField(page, "m4", "s-home").focus();
+    await buttonIn(page, id, label)?.fire("click");
+    expect(page.sent).toHaveLength(1);
+    expect(scoreField(page, "m4", "s-home").value).toBe("2");
+    expect(scoreField(page, "m4", "s-away").value).toBe("1");
+    expect(page.focused()).toBe(scoreField(page, "m4", "s-home"));
+  });
+
   it("shows no notice for the own save of a cleared field, which saves as 0", async () => {
     const page = await openAdmin({
       day: true,
