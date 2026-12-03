@@ -131,7 +131,7 @@ async function openAdmin(options: {
   const server = { beforeAnswer: undefined as (() => void) | undefined };
   vi.stubGlobal("fetch", async (path: string, init: { body?: string }) => {
     const reply = (status: number, body: unknown) => ({ status, json: async () => body });
-    if (path.endsWith("/commands")) {
+    if (path.includes("/commands")) {
       sent.push(JSON.parse(init.body ?? "{}") as Sent);
       version += 1;
       server.beforeAnswer?.();

@@ -6,6 +6,7 @@ import {
   setupChecklist,
 } from "../public/js/detail/overview-model.js";
 import { matchParam, resolveStep, stepHref } from "../public/js/detail/structure.js";
+import { assetPath } from "../src/assets";
 import { MARK_INK, markIcon } from "../src/pages/brand-icon";
 import { tabTitle } from "../src/pages/tab-title";
 import { call, setUpCup, signInAs } from "./helpers/api";
@@ -99,7 +100,7 @@ describe("organiser page frame", () => {
       const { res, html } = await page(`/admin/t/frame-cup${query}`, cookie);
       expect(res.status).toBe(200);
       expect(html).toContain('data-step-current="home"');
-      expect(html).toContain('href="/css/detail.css"');
+      expect(html).toContain(`href="${assetPath("/css/detail.css")}"`);
       expect(html).toContain('data-slot="detail-nav"');
       expect(html).not.toContain("<nav");
       expect(pageData(html)).toEqual({ slug: "frame-cup", role: "admin" });
