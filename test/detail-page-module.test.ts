@@ -162,6 +162,9 @@ async function openAdmin(options: {
     addEventListener: (type: string, listener: () => void) => {
       listeners[type] = listener;
     },
+    removeEventListener: (type: string, listener: () => void) => {
+      if (listeners[type] === listener) delete listeners[type];
+    },
   });
   vi.stubGlobal("confirm", () => true);
   vi.stubGlobal("document", page);
@@ -190,6 +193,8 @@ async function openAdmin(options: {
       edit(next);
       live.onSnapshot?.(next);
     },
+    /** nav.js leaves the page for the next one without a reload. */
+    leave: async () => (await import("../public/js/page.js")).leave(),
     /** The browser's back or forward button: the address changes, then popstate fires. */
     goToAddress: (query: string) => {
       where.search = query;
@@ -374,6 +379,15 @@ describe("overview on the tournament day", () => {
     expect(row?.attrs.class).toBe("scheduled focus");
     expect(page.focused()?.text()).toBe("Anpfiff");
     expect(page.focused()?.parent?.parent).toBe(row);
+  });
+
+  it("does not draw into the next page when the back button fires after the page was left", async () => {
+    const page = await openAdmin({ day: true });
+    const shown = page.step.text();
+    await page.leave();
+    page.goToAddress("?step=results&match=m3");
+    expect(page.step.text()).toBe(shown);
+    expect(page.focused()).toBeNull();
   });
 
   it("finds the row of a match id with a quote in it", async () => {
