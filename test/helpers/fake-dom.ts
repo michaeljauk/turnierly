@@ -63,6 +63,22 @@ export class FakeNode {
   get options(): FakeNode[] {
     return this.children;
   }
+  /** The value a control starts with, as the browser keeps it apart from what is typed. */
+  get defaultValue(): string {
+    return this.attrs.value ?? "";
+  }
+  /** True for this node and every node below it. */
+  contains(node: FakeNode | null): boolean {
+    return node !== null && (node === this || this.children.some((child) => child.contains(node)));
+  }
+  replaceWith(node: FakeNode): void {
+    const siblings = this.parent?.children;
+    if (!siblings) return;
+    node.parent?.children.splice(node.parent.children.indexOf(node), 1);
+    siblings.splice(siblings.indexOf(this), 1, node);
+    node.parent = this.parent;
+    this.parent = null;
+  }
   get disabled(): boolean {
     return "disabled" in this.attrs;
   }
@@ -177,7 +193,9 @@ interface PageData {
 
 export class FakeDocument {
   readonly documentElement = { lang: "de" };
-  readonly activeElement = null;
+  get activeElement(): FakeNode | null {
+    return FakeNode.focused;
+  }
   readonly body = new FakeNode("body");
   private readonly slots = new Map<string, FakeNode>();
 

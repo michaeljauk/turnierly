@@ -176,6 +176,13 @@ async function openAdmin(options: {
     status: page.slot("visibility"),
     linkIn,
     focused: () => FakeNode.focused,
+    /** A change from another device: the next version of the snapshot, edited by the test. */
+    liveChange: (edit: (next: ReturnType<typeof daySnapshot>) => void) => {
+      const next = structuredClone(snapshot) as ReturnType<typeof daySnapshot>;
+      next.version += 1;
+      edit(next);
+      live.onSnapshot?.(next);
+    },
     /** The browser's back or forward button: the address changes, then popstate fires. */
     goToAddress: (query: string) => {
       where.search = query;
@@ -346,6 +353,43 @@ describe("overview on the tournament day", () => {
     const row = page.step.find((n) => n.tag === "tr" && n.attrs["data-match"] === id)[0];
     expect(page.focused()?.text()).toBe("Anpfiff");
     expect(page.focused()?.parent?.parent).toBe(row);
+  });
+
+  it("keeps a typed score and the focus when another device changes a match", async () => {
+    const page = await openAdmin({ day: true, step: "results", match: "m2" });
+    const rowOf = (id: string) =>
+      page.step.find((n) => n.tag === "tr" && n.attrs["data-match"] === id)[0];
+    const home = rowOf("m2")?.find((n) => n.attrs.name === "s-home")[0];
+    if (!home) throw new Error("no score field");
+    home.value = "3";
+    home.focus();
+    page.liveChange((next) => {
+      next.matches[3] = {
+        ...next.matches[3],
+        status: "live",
+        score: { home: 1, away: 0 },
+      } as never;
+    });
+    expect(rowOf("m4")?.attrs.class).toBe("live");
+    expect(rowOf("m2")?.find((n) => n.attrs.name === "s-home")[0]).toBe(home);
+    expect(home.value).toBe("3");
+    expect(page.focused()).toBe(home);
+  });
+
+  it("keeps the focus on a next-match link of the overview when another device changes a match", async () => {
+    const page = await openAdmin({ day: true });
+    const linkTo = (id: string) =>
+      page.step.find((n) => n.tag === "a" && n.attrs["data-match"] === id)[0];
+    linkTo("m3")?.focus();
+    page.liveChange((next) => {
+      next.matches[3] = {
+        ...next.matches[3],
+        status: "live",
+        score: { home: 1, away: 0 },
+      } as never;
+    });
+    expect(page.focused()).toBe(linkTo("m3"));
+    expect(page.focused()?.attrs["data-match"]).toBe("m3");
   });
 
   it("opens a scheduled match on its kick-off button", async () => {

@@ -1908,14 +1908,17 @@ function goTo(next, match) {
  * match whose teams are not decided has none). False when the row is not on the page.
  */
 function focusOnMatch() {
-  const rows = focusMatch ? slot("step").querySelectorAll("tr") : [];
-  const row = [...rows].find((candidate) => candidate.dataset.match === focusMatch);
+  const row = focusMatch && matchRow(focusMatch);
   if (!row) return false;
   row.scrollIntoView?.({ block: "center" });
   const controls = [...row.querySelectorAll("input"), ...row.querySelectorAll("button")];
   (controls.find((control) => !control.disabled) ?? slot("step")).focus?.();
   return true;
 }
+
+/** The row of a match in the results table. Compared by value, so no id can break a selector. */
+const matchRow = (id) =>
+  [...slot("step").querySelectorAll("tr")].find((row) => row.dataset.match === id);
 
 /** Moves the focus into the step that just opened: the focused match row, else the step. */
 function focusStep() {
@@ -1958,7 +1961,31 @@ function showLiveChange() {
   if (step === "teams") syncTeamRows();
   // Do not redraw a form the organiser is typing in; the next save uses the new version.
   if (!FORM_STEPS.has(step) && !(step === "schedule" && Object.keys(draft.order ?? {}).length)) {
-    render();
+    redrawKeepingInput();
+  }
+}
+
+/** True when a results row holds what the organiser is doing: the focus or a typed score. */
+const holdsInput = (row) =>
+  row.contains(document.activeElement) ||
+  [...row.querySelectorAll("input")].some((field) => field.value !== field.defaultValue);
+
+/**
+ * Draws the step again for a change from outside. A results row with a typed score or the focus
+ * stays as it is, and the link to a match that had the focus in the overview gets it back.
+ */
+function redrawKeepingInput() {
+  const active = document.activeElement;
+  const held = [...slot("step").querySelectorAll("tr")].filter(
+    (row) => row.dataset.match && holdsInput(row),
+  );
+  const linked = step === HOME ? active?.dataset?.match : null;
+  render();
+  for (const row of held) matchRow(row.dataset.match)?.replaceWith(row);
+  if (held.some((row) => row.contains(active))) active.focus();
+  if (linked) {
+    const links = [...slot("step").querySelectorAll("a")];
+    links.find((link) => link.dataset.match === linked)?.focus();
   }
 }
 
