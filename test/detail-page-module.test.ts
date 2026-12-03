@@ -1288,6 +1288,23 @@ describe("a command in one results row", () => {
     expect(page.notice.text()).toBe("Gespeichert.");
   });
 
+  it("shows the change that came only in the answer on an overview opened during the command", async () => {
+    const page = await openAdmin({ day: true, step: "results", match: "m2" });
+    scoreField(page, "m2", "s-home").value = "3";
+    page.duringCommand(() => {
+      page.document.dispatchEvent(
+        new CustomEvent("turnierwand:open-step", { detail: { step: "home" } }),
+      );
+      page.changeOnServer(startMatchFour);
+    });
+    const liveLinkTo = (id: string) =>
+      page.step.find(
+        (n) => n.tag === "a" && n.attrs["data-match"] === id && n.classes().includes("live"),
+      );
+    await buttonIn(page, "m2", "Ergebnis setzen")?.fire("click");
+    expect(liveLinkTo("m4")).toHaveLength(1);
+  });
+
   it("shows no notice for the own save of a cleared field, which saves as 0", async () => {
     const page = await openAdmin({
       day: true,
