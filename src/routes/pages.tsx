@@ -3,7 +3,6 @@ import { getCookie } from "hono/cookie";
 import { sha256Hex } from "../auth/crypto";
 import { groupGoverned, inviteNeedsOidc, oidcConfig } from "../auth/oidc";
 import { readSession, recentSignIn, SESSION_COOKIE, type SessionUser } from "../auth/session";
-import { hasSeveralFields } from "../../public/js/field-chip.js";
 import { fieldOf } from "../../public/js/helper-view.js";
 import { type AppEnv, publicOrigin, room } from "../http";
 import { BUDGETS, dayOf, type Metric, readPercentiles, readTargets, SHOWN_DAYS } from "../vitals";
@@ -833,8 +832,7 @@ pages.get("/h/:token", async (c) => {
   // A link for one field, and a tournament with one field, offer no choice of another field; the
   // page shows it hidden from the start.
   const fieldLink = fieldOf(new URL(c.req.url).search) !== null;
-  const plan = JSON.parse(snapshot.body) as { matches: { field: number }[] };
-  const hideFieldChoice = fieldLink || !hasSeveralFields(plan.matches);
+  const hideFieldChoice = fieldLink || !snapshot.severalFields;
   return renderPage(
     c,
     <Document
