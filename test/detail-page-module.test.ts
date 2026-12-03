@@ -140,6 +140,8 @@ async function openAdmin(options: {
   match?: string;
   teams?: number;
   day?: boolean;
+  /** What the audit log answers; one entry when absent. */
+  auditEntries?: unknown[];
   /** Changes the day snapshot before the page opens, for example to make the tournament a draft. */
   change?: (snapshot: ReturnType<typeof daySnapshot>) => void;
 }) {
@@ -170,7 +172,9 @@ async function openAdmin(options: {
       }
       return reply(200, answer);
     }
-    if (path.includes("/audit")) return reply(200, { entries: [AUDIT_ENTRY] });
+    if (path.includes("/audit")) {
+      return reply(200, { entries: options.auditEntries ?? [AUDIT_ENTRY] });
+    }
     return reply(200, { ...server.current, version });
   });
   const page = new FakeDocument({
@@ -791,6 +795,48 @@ describe("audit log ahead of the click", () => {
   });
 });
 
+describe("audit log that is already loaded", () => {
+  const entry = (seq: number) => ({ ...AUDIT_ENTRY, seq });
+
+  it("loads an empty log once, not again on every redraw", async () => {
+    const page = await openAdmin({ day: true, auditEntries: [] });
+    await auditLink(page).fire("click");
+    await flush();
+    expect(auditRequests(page)).toHaveLength(1);
+    page.liveChange(() => {});
+    page.liveChange(() => {});
+    await flush();
+    expect(auditRequests(page)).toHaveLength(1);
+  });
+
+  it("times a step at once when the first page of the log is full and more may follow", async () => {
+    const page = await openAdmin({
+      day: true,
+      auditEntries: Array.from({ length: 50 }, (_, i) => entry(i + 1)),
+    });
+    await page.document.fire("pointerover", auditLink(page));
+    await flush();
+    await auditLink(page).fire("click");
+    expect(vitals.ready).toHaveBeenCalledTimes(1);
+    page.liveChange(() => {});
+    await flush();
+    expect(auditRequests(page)).toHaveLength(1);
+  });
+});
+
+describe("leaving the organiser page", () => {
+  it("stops answering the step event and the audit hover of the page that was left", async () => {
+    const page = await openAdmin({ day: true });
+    await page.leave();
+    page.document.dispatchEvent(
+      new CustomEvent("turnierwand:open-step", { detail: { step: "audit" } }),
+    );
+    await page.document.fire("pointerover", auditLink(page));
+    expect(page.pushed).toHaveLength(0);
+    expect(auditRequests(page)).toHaveLength(0);
+  });
+});
+
 describe("palette and shortcuts on the organiser page", () => {
   const STEP_LABELS = [
     "Übersicht",
@@ -902,30 +948,160 @@ describe("a command in one results row", () => {
     expectMatchFourKept(page);
   });
 
-  it.each([
-    ["starts a match", "m3", "Anpfiff"],
-    ["finishes a match", "m2", "Abpfiff"],
-    ["undoes an entry", "m2", "Rückgängig"],
-    ["saves a shoot-out", "m2", "Neunmeter speichern"],
-  ])("keeps a score typed in another row when the organiser %s", async (_name, id, label) => {
+  const ownEffects: [string, string, string, (next: Day) => void, (page: Page) => void][] = [
+    [
+      "starts a match",
+      "m3",
+      "Anpfiff",
+      (next) => {
+        next.matches[2] = {
+          ...next.matches[2],
+          status: "live",
+          score: { home: 0, away: 0 },
+        } as never;
+      },
+      (page) => {
+        expect(rowOf(page, "m3")?.attrs.class).toBe("live");
+        expect(buttonIn(page, "m3", "Anpfiff")).toBeUndefined();
+        expect(buttonIn(page, "m3", "Abpfiff")).toBeDefined();
+        expect(scoreField(page, "m3", "s-home").value).toBe("0");
+      },
+    ],
+    [
+      "finishes a match",
+      "m2",
+      "Abpfiff",
+      (next) => {
+        next.matches[1] = { ...next.matches[1], status: "final" } as never;
+      },
+      (page) => {
+        expect(rowOf(page, "m2")?.attrs.class).toBe("final focus");
+        expect(buttonIn(page, "m2", "Abpfiff")).toBeUndefined();
+      },
+    ],
+    [
+      "undoes an entry",
+      "m2",
+      "Rückgängig",
+      (next) => {
+        next.matches[1] = { ...next.matches[1], score: { home: 1, away: 0 } } as never;
+      },
+      (page) => expect(scoreField(page, "m2", "s-away").value).toBe("0"),
+    ],
+    [
+      "saves a shoot-out",
+      "m2",
+      "Neunmeter speichern",
+      (next) => {
+        next.matches[1] = { ...next.matches[1], penalties: { home: 4, away: 3 } } as never;
+      },
+      (page) => expect(scoreField(page, "m2", "p-home").value).toBe("4"),
+    ],
+    [
+      "saves a score",
+      "m2",
+      "Ergebnis setzen",
+      (next) => {
+        next.matches[1] = { ...next.matches[1], score: { home: 3, away: 1 } } as never;
+      },
+      (page) => expect(scoreField(page, "m2", "s-home").value).toBe("3"),
+    ],
+  ];
+
+  it.each(ownEffects)(
+    "draws its own result and keeps a score typed in another row when the organiser %s",
+    async (_name, id, label, effect, expectOwnRow) => {
+      const page = await openAdmin({
+        day: true,
+        step: "results",
+        match: "m2",
+        change: (next) => {
+          startMatchFour(next);
+          next.matches[1] = { ...next.matches[1], score: { home: 1, away: 1 } } as never;
+          next.state.settings.tiebreakOrder.push("penalties");
+        },
+      });
+      scoreField(page, "m4", "s-home").value = "2";
+      scoreField(page, "m4", "s-away").value = "1";
+      scoreField(page, "m4", "s-home").focus();
+      // The answer carries the change; no frame arrives.
+      page.duringCommand(() =>
+        page.changeOnServer((next) => {
+          startMatchFour(next);
+          next.matches[1] = { ...next.matches[1], score: { home: 1, away: 1 } } as never;
+          next.state.settings.tiebreakOrder.push("penalties");
+          effect(next);
+        }),
+      );
+      await buttonIn(page, id, label)?.fire("click");
+      expect(page.sent).toHaveLength(1);
+      expectOwnRow(page);
+      expect(scoreField(page, "m4", "s-home").value).toBe("2");
+      expect(scoreField(page, "m4", "s-away").value).toBe("1");
+      expect(page.focused()).toBe(scoreField(page, "m4", "s-home"));
+      expect(page.notice.text()).toBe("Gespeichert.");
+    },
+  );
+
+  const helperChangesMatchFour = (next: Day) => {
+    next.matches[3] = {
+      ...next.matches[3],
+      status: "live",
+      score: { home: 3, away: 0 },
+    } as never;
+  };
+
+  async function typeInMatchFourDuringOwnSave() {
     const page = await openAdmin({
       day: true,
       step: "results",
       match: "m2",
-      change: (next) => {
-        startMatchFour(next);
-        next.matches[1] = { ...next.matches[1], score: { home: 1, away: 1 } } as never;
-        next.state.settings.tiebreakOrder.push("penalties");
-      },
+      change: startMatchFour,
     });
     scoreField(page, "m4", "s-home").value = "2";
     scoreField(page, "m4", "s-away").value = "1";
-    scoreField(page, "m4", "s-home").focus();
-    await buttonIn(page, id, label)?.fire("click");
-    expect(page.sent).toHaveLength(1);
-    expect(scoreField(page, "m4", "s-home").value).toBe("2");
-    expect(scoreField(page, "m4", "s-away").value).toBe("1");
-    expect(page.focused()).toBe(scoreField(page, "m4", "s-home"));
+    return page;
+  }
+
+  const DROPPED = "Spiel 4 wurde geändert. Deine Eingabe dort wurde zurückgesetzt.";
+
+  it("keeps the notice about a dropped entry when a frame brings it during the own save", async () => {
+    const page = await typeInMatchFourDuringOwnSave();
+    page.duringCommand(() => {
+      page.liveChange(helperChangesMatchFour);
+      expect(page.notice.text()).toBe(DROPPED);
+    });
+    await buttonIn(page, "m2", "Ergebnis setzen")?.fire("click");
+    expect(page.notice.text()).toBe(DROPPED);
+    expect(scoreField(page, "m4", "s-home").value).toBe("3");
+  });
+
+  it("keeps the notice about a dropped entry when the answer brings the change", async () => {
+    const page = await typeInMatchFourDuringOwnSave();
+    page.duringCommand(() => page.changeOnServer(helperChangesMatchFour));
+    await buttonIn(page, "m2", "Ergebnis setzen")?.fire("click");
+    expect(page.notice.text()).toBe(DROPPED);
+    expect(scoreField(page, "m4", "s-home").value).toBe("3");
+  });
+
+  it("leaves a form that the organiser opened while the command was on its way", async () => {
+    const page = await openAdmin({ day: true, step: "results", match: "m2" });
+    scoreField(page, "m2", "s-home").value = "3";
+    let typed: FakeNode | undefined;
+    page.duringCommand(() => {
+      page.document.dispatchEvent(
+        new CustomEvent("turnierwand:open-step", { detail: { step: "settings" } }),
+      );
+      typed = page.step.find(
+        (n) => n.tag === "input" && n.attrs.type !== "checkbox" && n.attrs.type !== "hidden",
+      )[0];
+      if (typed) typed.value = "Typed by the organiser";
+    });
+    await buttonIn(page, "m2", "Ergebnis setzen")?.fire("click");
+    expect(typed).toBeDefined();
+    expect(page.step.find((n) => n === typed)).toHaveLength(1);
+    expect(typed?.value).toBe("Typed by the organiser");
+    expect(page.notice.text()).toBe("Gespeichert.");
   });
 
   it("shows no notice for the own save of a cleared field, which saves as 0", async () => {

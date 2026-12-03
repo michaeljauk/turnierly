@@ -186,6 +186,8 @@ describe("versioned assets", () => {
       "/js/detail/.row-input.js",
       "/js/detail/",
       "/js/detail/row-input.d.ts",
+      "/js/core.js.map",
+      "/x/js/core.js",
       "/css/detail/detail.css",
       "/fonts/x/y.woff2",
     ]) {

@@ -114,13 +114,18 @@ describe("keepRowInput", () => {
   });
 
   it("reports a drop when the field of a typed value is gone, also in an unchanged match", () => {
-    const penalty = rowBefore({ shown: { "p-home": "0" }, typed: { "p-home": "4" } });
-    expect(keepRowInput({ before: penalty, fresh: shows("k", { "s-home": "1" }) }).dropped).toBe(
-      true,
-    );
-    expect(keepRowInput({ before: penalty, fresh: shows("k", { "p-home": "0" }) }).dropped).toBe(
-      false,
-    );
+    const level = { "s-home": "1", "s-away": "1" };
+    const penalty = rowBefore({
+      shown: { ...level, "p-home": "0", "p-away": "0" },
+      typed: { "p-home": "4" },
+    });
+    expect(keepRowInput({ before: penalty, fresh: shows("k", level) }).dropped).toBe(true);
+    expect(
+      keepRowInput({
+        before: penalty,
+        fresh: shows("k", { ...level, "p-home": "0", "p-away": "0" }),
+      }).dropped,
+    ).toBe(false);
   });
 
   describe("a typed half of a score in a changed match", () => {
@@ -143,8 +148,8 @@ describe("keepRowInput", () => {
       expect(dropped({ "s-home": "2", "s-away": "1" }, both)).toBe(false);
     });
 
-    it("is lost when the fresh row has no input for the pair any more", () => {
-      expect(dropped({ "s-home": "2" })).toBe(true);
+    it("is lost when the fresh row has no score inputs any more", () => {
+      expect(dropped({})).toBe(true);
     });
 
     it("is kept as shown when the fresh row holds the typed half and the old partner (own save)", () => {
@@ -165,12 +170,12 @@ describe("keepRowInput", () => {
       expect(dropped({ "s-home": "1", "s-away": "2" }, cleared)).toBe(true);
     });
 
-    it("is lost when the pair input of a cleared field is gone", () => {
+    it("is lost when the score inputs of a cleared field are gone", () => {
       const cleared = rowBefore({
         shown: { "s-home": "1", "s-away": "0" },
         typed: { "s-away": "" },
       });
-      expect(dropped({ "s-home": "1" }, cleared)).toBe(true);
+      expect(dropped({}, cleared)).toBe(true);
     });
 
     it("judges a shoot-out pair on its own, not on the score pair", () => {
@@ -181,7 +186,7 @@ describe("keepRowInput", () => {
       const same = { "s-home": "1", "s-away": "1", "p-home": "4", "p-away": "0" };
       expect(dropped(same, shootout)).toBe(false);
       expect(dropped({ ...same, "p-away": "3" }, shootout)).toBe(true);
-      expect(dropped({ ...same, "s-away": "2" }, shootout)).toBe(false);
+      expect(dropped({ ...same, "s-home": "2", "s-away": "2" }, shootout)).toBe(false);
     });
   });
 

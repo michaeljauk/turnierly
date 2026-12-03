@@ -86,6 +86,8 @@ let draft = {};
 /** The token of a helper link just created. Shown once. */
 let freshLink = null;
 let audit = { entries: [], done: false };
+/** How many times a redraw told the organiser that a typed entry was dropped. */
+let droppedNotices = 0;
 
 function stepFromUrl() {
   return resolveStep(new URLSearchParams(location.search).get("step"));
@@ -1413,6 +1415,20 @@ const offersPenalties = (m) =>
   m.score.home === m.score.away &&
   penaltiesAllowed(m, snap.state.settings.tiebreakOrder);
 
+/**
+ * Sends the command of a results row and draws its result. The organiser may have left the step
+ * while the command was on its way: then the page redraws as for a change from outside, which
+ * leaves a form step alone. "Gespeichert." comes last and only if no notice about a dropped
+ * entry came up meanwhile, because that notice tells the organiser more.
+ */
+async function sendFromRow(command) {
+  const droppedBefore = droppedNotices;
+  if (!(await send(command, { quiet: true }))) return;
+  if (step === "results") redrawKeepingInput();
+  else showLiveChange();
+  if (droppedNotices === droppedBefore) notice(t.common.saved, "ok");
+}
+
 function renderResults() {
   const rows = snap.matches.map((m) => {
     const row = h("tr", {
@@ -1431,7 +1447,7 @@ function renderResults() {
         button(
           t.helper.start,
           async () => {
-            if (await send({ type: "startMatch", matchId: m.id })) redrawKeepingInput();
+            await sendFromRow({ type: "startMatch", matchId: m.id });
           },
           "button small",
           { disabled: !ready },
@@ -1442,8 +1458,7 @@ function renderResults() {
         button(
           t.results.setScore,
           async () => {
-            if (await send({ type: "setScore", matchId: m.id, score: read("s") }))
-              redrawKeepingInput();
+            await sendFromRow({ type: "setScore", matchId: m.id, score: read("s") });
           },
           "button ghost small",
         ),
@@ -1453,8 +1468,7 @@ function renderResults() {
           button(
             t.helper.savePenalties,
             async () => {
-              if (await send({ type: "setPenalties", matchId: m.id, penalties: read("p") }))
-                redrawKeepingInput();
+              await sendFromRow({ type: "setPenalties", matchId: m.id, penalties: read("p") });
             },
             "button ghost small",
           ),
@@ -1465,7 +1479,7 @@ function renderResults() {
           button(
             t.helper.finish,
             async () => {
-              if (await send({ type: "finishMatch", matchId: m.id })) redrawKeepingInput();
+              await sendFromRow({ type: "finishMatch", matchId: m.id });
             },
             "button small",
             { disabled: m.needsPenalties },
@@ -1476,7 +1490,7 @@ function renderResults() {
         button(
           t.helper.undo,
           async () => {
-            if (await send({ type: "undo", matchId: m.id })) redrawKeepingInput();
+            await sendFromRow({ type: "undo", matchId: m.id });
           },
           "button ghost small",
         ),
@@ -2004,6 +2018,7 @@ function redrawKeepingInput() {
     if (kept.dropped) reset.push(snap.matches.find((m) => m.id === id)?.number ?? id);
   }
   if (reset.length > 0) {
+    droppedNotices += 1;
     notice(lostInputNotice({ numbers: reset, locale, texts: t.results.inputReset }));
   }
   if (linked) {
