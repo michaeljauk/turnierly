@@ -3,7 +3,7 @@
  * round 9), a released undo stays bound to its entry when another entry of the match is
  * discarded later (L1), and a poll reports "online" only with an open socket (L2).
  */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectLive } from "../public/js/live.js";
 import { requestJson } from "../public/js/net.js";
 import {
@@ -24,8 +24,6 @@ const entry = (clientId: string, type: string, matchId = "m1") => ({
   command: { type, matchId },
   after: [] as string[],
 });
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** `AbortSignal` as Safari 15 has it: no static `timeout`. */
 function stubNoAbortSignalTimeout() {
@@ -289,7 +287,14 @@ describe("live status after a heartbeat timeout while the new socket hangs (L2)"
     }
   }
 
-  afterEach(() => vi.unstubAllGlobals());
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   function stubPage() {
     vi.stubGlobal("WebSocket", FakeSocket);
@@ -317,10 +322,10 @@ describe("live status after a heartbeat timeout while the new socket hangs (L2)"
       pongMs: 25,
     });
     FakeSocket.all[0]?.open();
-    await sleep(100);
+    await vi.advanceTimersByTimeAsync(100);
     expect(statuses.at(-1)).toBe("connecting");
     // Reconnect after 1-2 s; the new socket never opens (no uplink for the upgrade).
-    await sleep(2300);
+    await vi.advanceTimersByTimeAsync(2300);
     expect(FakeSocket.all.length).toBe(2);
     expect(FakeSocket.all[1]?.readyState).toBe(FakeSocket.CONNECTING);
     await live.refresh();
