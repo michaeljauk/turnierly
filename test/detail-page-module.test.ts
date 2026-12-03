@@ -1305,6 +1305,34 @@ describe("a command in one results row", () => {
     expect(liveLinkTo("m4")).toHaveLength(1);
   });
 
+  it("keeps a helper label that the organiser typed when another device changes a match", async () => {
+    const page = await openAdmin({ day: true, step: "helpers" });
+    const label = () => page.step.find((n) => n.attrs.name === "label")[0];
+    const typed = label();
+    if (typed) typed.value = "Anna";
+    page.liveChange(startMatchFour);
+    expect(label()).toBe(typed);
+    expect(label()?.value).toBe("Anna");
+  });
+
+  it("keeps a helper label that the organiser typed while a results command was on its way", async () => {
+    const page = await openAdmin({ day: true, step: "results", match: "m2" });
+    scoreField(page, "m2", "s-home").value = "3";
+    let typed: FakeNode | undefined;
+    page.duringCommand(() => {
+      page.document.dispatchEvent(
+        new CustomEvent("turnierwand:open-step", { detail: { step: "helpers" } }),
+      );
+      typed = page.step.find((n) => n.attrs.name === "label")[0];
+      if (typed) typed.value = "Anna";
+      page.changeOnServer(startMatchFour);
+    });
+    await buttonIn(page, "m2", "Ergebnis setzen")?.fire("click");
+    expect(typed).toBeDefined();
+    expect(page.step.find((n) => n === typed)).toHaveLength(1);
+    expect(typed?.value).toBe("Anna");
+  });
+
   it("shows no notice for the own save of a cleared field, which saves as 0", async () => {
     const page = await openAdmin({
       day: true,

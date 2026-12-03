@@ -64,7 +64,7 @@ const api = whileAlive(pageLife(), request);
 let snap = readData("turnierwand-snapshot");
 const base = `/api/v1/admin/tournaments/${page.slug}`;
 /** Steps with forms the organiser types into. A live update does not redraw them. */
-const FORM_STEPS = new Set(["settings", "teams", "groups", "finals"]);
+const FORM_STEPS = new Set(["settings", "teams", "groups", "finals", "helpers"]);
 const CRITERIA = [
   "points",
   "goalDifference",
