@@ -245,6 +245,7 @@ export const en = {
       teamsCount: "{n} teams",
       groupsCount: "{n} groups",
       groupsCountOne: "1 group",
+      matchesCountOne: "1 match",
       matchesCount: "{n} matches",
       linksCount: "Active links: {n}",
       playedCount: "{played} of {total} matches played",

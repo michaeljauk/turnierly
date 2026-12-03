@@ -835,6 +835,34 @@ describe("final round that is played as a follow-up group", () => {
     expect(finals?.attrs.class).toContain("done");
   });
 
+  it("names one match of the final round in the singular", async () => {
+    const page = await openAdmin({ day: true, change: withFollowUpFinal });
+    expect(lineOf(page, "Finalrunde")?.text()).toContain("1 Spiel");
+    expect(lineOf(page, "Finalrunde")?.text()).not.toContain("1 Spiele");
+  });
+
+  it("names two matches of the final round in the plural", async () => {
+    const page = await openAdmin({
+      day: true,
+      change: (snapshot) => {
+        withFollowUpFinal(snapshot);
+        snapshot.matches.push({ ...snapshot.matches[4], id: "m6", number: 6 } as never);
+      },
+    });
+    expect(lineOf(page, "Finalrunde")?.text()).toContain("2 Spiele");
+  });
+
+  it("names one scheduled match in the singular", async () => {
+    const page = await openAdmin({
+      day: true,
+      change: (snapshot) => {
+        snapshot.matches.length = 1;
+      },
+    });
+    expect(lineOf(page, "Spielplan")?.text()).toContain("1 Spiel");
+    expect(lineOf(page, "Spielplan")?.text()).not.toContain("1 Spiele");
+  });
+
   it("still counts every group of a tournament without a later stage", async () => {
     const page = await openAdmin({
       day: true,

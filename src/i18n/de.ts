@@ -233,6 +233,7 @@ export const de: Messages = {
       teamsCount: "{n} Teams",
       groupsCount: "{n} Gruppen",
       groupsCountOne: "1 Gruppe",
+      matchesCountOne: "1 Spiel",
       matchesCount: "{n} Spiele",
       linksCount: "Links aktiv: {n}",
       playedCount: "{played} von {total} Spielen gespielt",

@@ -12,6 +12,9 @@ import { DAY_STEPS, HOME } from "./structure.js";
 
 /** @typedef {{ goTo: (step: string, match?: string) => void }} Navigation */
 
+/** "1 Spiel", "4 Spiele". */
+const matchesText = (n) => (n === 1 ? t.detail.matchesCountOne : fmt(t.detail.matchesCount, { n }));
+
 /** The short state of a step, next to its name. */
 function stateText(step, counts, snap) {
   switch (step) {
@@ -24,11 +27,9 @@ function stateText(step, counts, snap) {
         ? t.detail.groupsCountOne
         : fmt(t.detail.groupsCount, { n: counts.groups });
     case "schedule":
-      return fmt(t.detail.matchesCount, { n: counts.matches });
+      return matchesText(counts.matches);
     case "finals":
-      return counts.finalsMatches
-        ? fmt(t.detail.matchesCount, { n: counts.finalsMatches })
-        : t.detail.optional;
+      return counts.finalsMatches ? matchesText(counts.finalsMatches) : t.detail.optional;
     case "helpers":
       return fmt(t.detail.linksCount, { n: counts.helperLinks });
     case "results":
