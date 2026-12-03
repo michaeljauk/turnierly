@@ -266,7 +266,7 @@ describe("createRotation", () => {
     for (let second = 1; second <= 120; second++) {
       vi.advanceTimersByTime(1000);
       rotation.set(panelSequence({ nowPages: 1, tablePages: 1 + (second % 3) }));
-      seen.add(shown.at(-1)!.replace("*", ""));
+      seen.add(shown.at(-1)!.replaceAll("*", ""));
     }
     expect(seen.has("tables")).toBe(true);
   });
