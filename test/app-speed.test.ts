@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
+import { posix } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { connectShared } from "../public/js/live-pool.js";
 import { moduleUrl, navEnabled, navTarget, PrefetchCache } from "../public/js/nav-core.js";
@@ -38,19 +39,22 @@ import {
 import { call, command, json, setUpCup, signInAs } from "./helpers/api";
 
 /** The browser modules as text, read by Vite at test time. */
-const modules = import.meta.glob<string>("../public/js/*.js", {
+const modules = import.meta.glob<string>("../public/js/**/*.js", {
   query: "?raw",
   import: "default",
   eager: true,
 });
 
-/** The relative imports of a module: `import ... from "./x.js"` and `import "./x.js"`. */
-function importsOf(source: string): string[] {
+/**
+ * The relative imports of a module as paths below `public/js`: `import ... from "./x.js"`,
+ * `import "../x.js"` and `export ... from "./detail/x.js"`. `folder` is the module's own folder.
+ */
+function importsOf(source: string, folder = ""): string[] {
   const found = new Set<string>();
   for (const match of source.matchAll(
-    /(?:^|\n)\s*(?:import|export)\b[^;]*?["']\.\/([a-z-]+\.js)["']/g,
+    /(?:^|\n)\s*(?:import|export)\b[^;]*?["'](\.{1,2}\/[a-z/-]+\.js)["']/g,
   )) {
-    found.add(match[1] as string);
+    found.add(posix.normalize(posix.join(folder, match[1] as string)));
   }
   return [...found];
 }
@@ -68,7 +72,7 @@ function coreApiName(source: string): string | null {
 function closure(file: string): string[] {
   const seen = new Set<string>();
   const visit = (name: string) => {
-    for (const dep of importsOf(modules[`../public/js/${name}`] ?? "")) {
+    for (const dep of importsOf(modules[`../public/js/${name}`] ?? "", posix.dirname(name))) {
       if (seen.has(dep)) continue;
       seen.add(dep);
       visit(dep);
