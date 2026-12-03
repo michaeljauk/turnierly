@@ -17,6 +17,8 @@ function snapshot(
     fields?: number;
     /** How many fields have a live match, from the first. */
     live?: number;
+    /** Teams have a short name: "distinct" gives each its own, "same" repeats the name. */
+    shortNames?: "distinct" | "same";
   } = {},
 ) {
   const groups = Array.from({ length: options.groups ?? 2 }, (_, i) => ({
@@ -47,10 +49,18 @@ function snapshot(
   return {
     version: 1,
     tournament: { name: "Example Cup" },
-    teams: groups.flatMap((g, i) => [
-      { id: `a${i}`, name: `Team A${i}`, shortName: null },
-      { id: `b${i}`, name: `Team B${i}`, shortName: null },
-    ]),
+    teams: groups.flatMap((g, i) =>
+      [`Team A${i}`, `Team B${i}`].map((name, side) => ({
+        id: `${side === 0 ? "a" : "b"}${i}`,
+        name,
+        shortName:
+          options.shortNames === "distinct"
+            ? `S-${name.slice(-2)}`
+            : options.shortNames === "same"
+              ? name
+              : null,
+      })),
+    ),
     groups,
     stages: [],
     matches: Array.from({ length: fields * 2 }, (_, i) => ({
@@ -86,7 +96,40 @@ type Setup = {
   sideBySideFits?: boolean;
   /** How many lanes fit the live panel when it is shown alone. */
   lanesFit?: number;
+  /** The ticker is narrow: a team name shows this many characters, then an ellipsis. */
+  tickerNameChars?: number;
 };
+
+/** Width of one character in the fake measurement of the ticker. */
+const CHAR_PX = 10;
+
+/** Gives the nodes of the ticker a width, as a browser would measure it. */
+function narrowTicker(page: FakeDocument, nameChars: number) {
+  const create = page.createElement;
+  page.createElement = (tag) => {
+    const node = create(tag);
+    if (tag === "canvas") {
+      Object.assign(node, {
+        getContext: () => ({
+          font: "",
+          measureText: (text: string) => ({ width: text.length * CHAR_PX }),
+        }),
+      });
+    }
+    if (tag === "span") {
+      Object.defineProperties(node, {
+        scrollWidth: { get: () => node.textContent.length * CHAR_PX },
+        clientWidth: { value: (nameChars + 1) * CHAR_PX },
+      });
+    }
+    return node;
+  };
+  vi.stubGlobal("getComputedStyle", () => ({
+    fontWeight: "400",
+    fontSize: "26px",
+    fontFamily: "x",
+  }));
+}
 
 async function openHall(setup: Setup = {}) {
   vi.resetModules();
@@ -123,6 +166,7 @@ async function openHall(setup: Setup = {}) {
     setup.noTables && selector === '[data-slot="panel-tables"]' ? null : query(selector);
   page.slot("qr").dataset.url = "https://hall.example/t/example-cup";
   page.slot("foot-name");
+  if (setup.tickerNameChars !== undefined) narrowTicker(page, setup.tickerNameChars);
   const drawn: object[] = [];
   vi.stubGlobal("Node", FakeNode);
   vi.stubGlobal("document", page);
@@ -232,13 +276,59 @@ describe("live ticker", () => {
     expect(hall.ticker()).toHaveLength(2);
   });
 
-  it("lets the ticker use two lines from three live matches, whatever the panel", async () => {
-    const few = await openHall({ sideBySideFits: false });
-    few.hall.render(snapshot({ fields: 2 }));
-    expect(few.page.slot("ticker").dataset.wrap).toBe("off");
-    const many = await openHall({ sideBySideFits: false });
-    many.hall.render(snapshot({ fields: 3 }));
-    expect(many.page.slot("ticker").dataset.wrap).toBe("on");
+  it("keeps one line while every name shows at least 10 characters", async () => {
+    const hall = await openHall({ sideBySideFits: false });
+    hall.hall.render(snapshot({ fields: 3 }));
+    expect(hall.page.slot("ticker").dataset.wrap).toBe("off");
+  });
+
+  it("uses two lines from three live matches when one line cuts a name short", async () => {
+    const hall = await openHall({ sideBySideFits: false, tickerNameChars: 4 });
+    hall.hall.render(snapshot({ fields: 3 }));
+    expect(hall.page.slot("ticker").dataset.wrap).toBe("on");
+    expect(hall.page.slot("ticker").styleProperties["--tick-cols"]).toBe("2");
+    const wraps = new Set<string | undefined>();
+    for (let panel = 0; panel < 3; panel++) {
+      wraps.add(hall.page.slot("ticker").dataset.wrap);
+      vi.advanceTimersByTime(PANEL_MS);
+    }
+    expect([...wraps]).toEqual(["on"]);
+  });
+
+  it("keeps one line below three live matches, however short the names show", async () => {
+    const hall = await openHall({ sideBySideFits: false, tickerNameChars: 4 });
+    hall.hall.render(snapshot({ fields: 2 }));
+    expect(hall.page.slot("ticker").dataset.wrap).toBe("off");
+  });
+
+  it("shows the short name of a team whose name would show fewer than 10 characters", async () => {
+    const hall = await openHall({ sideBySideFits: false, tickerNameChars: 4 });
+    hall.hall.render(snapshot({ fields: 1, goals: 1, shortNames: "distinct" }));
+    vi.advanceTimersByTime(PANEL_MS);
+    expect(hall.ticker()).toEqual(["F1 S-A0 1:0 S-B0"]);
+    const names = hall.page.slot("ticker").find((n) => n.tag === "span" && Boolean(n.attrs.title));
+    expect(names.map((n) => n.attrs.title)).toEqual(["Team A0", "Team B0"]);
+  });
+
+  it("stays on one line when the short names make every name fit", async () => {
+    const hall = await openHall({ sideBySideFits: false, tickerNameChars: 4 });
+    hall.hall.render(snapshot({ fields: 3, shortNames: "distinct" }));
+    expect(hall.page.slot("ticker").dataset.wrap).toBe("off");
+  });
+
+  it("keeps the name, cut by an ellipsis, for a team without a short name", async () => {
+    const hall = await openHall({ sideBySideFits: false, tickerNameChars: 4 });
+    hall.hall.render(snapshot({ fields: 1, goals: 1 }));
+    vi.advanceTimersByTime(PANEL_MS);
+    expect(hall.ticker()).toEqual(["F1 Team A0 1:0 Team B0"]);
+  });
+
+  it("keeps the name for a team whose short name is the name", async () => {
+    const hall = await openHall({ sideBySideFits: false, tickerNameChars: 4 });
+    hall.hall.render(snapshot({ fields: 3, goals: 1, shortNames: "same" }));
+    vi.advanceTimersByTime(PANEL_MS);
+    expect(hall.page.slot("ticker").dataset.wrap).toBe("on");
+    expect(hall.ticker()[0]).toBe("F1 Team A0 1:0 Team B0");
   });
 
   it("has no line while every lane is on screen", async () => {

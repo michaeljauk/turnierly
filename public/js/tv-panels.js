@@ -82,18 +82,39 @@ export function tickerMatches(matches, shown) {
     .sort((a, b) => a.field - b.field || a.number - b.number);
 }
 
-/** With this many live matches, the ticker of a portrait TV may use two lines. */
+/** With this many live matches, the ticker may use two lines. */
 export const TICKER_WRAP_FROM = 3;
 
+/** A team name in the ticker shows at least this many characters before its ellipsis. */
+export const MIN_TICKER_NAME_CHARS = 10;
+
 /**
- * How many ticker items sit on one line when the ticker wraps, or 0 when it stays on one line.
- * The ticker can hold every live match, and a portrait TV is too narrow for that many on one
- * line, so they share two lines. The style sheet wraps only on a portrait TV.
+ * The text of a team name in the ticker. A name that would show fewer than `MIN_TICKER_NAME_CHARS`
+ * characters gives way to the short name of its team. Without a short name, or with one that is the
+ * name itself, the name stays and ends in an ellipsis.
  *
- * @param {number} liveCount Live matches in the tournament.
+ * @param {{ name: string, shortName: string, visibleChars: number }} input `shortName` is the name
+ *   itself for a team without a short name. `visibleChars` is `Infinity` for a name that shows whole.
  */
-export const tickerColumns = (liveCount) =>
-  liveCount >= TICKER_WRAP_FROM ? Math.ceil(liveCount / 2) : 0;
+export const tickerName = ({ name, shortName, visibleChars }) =>
+  visibleChars < MIN_TICKER_NAME_CHARS && shortName !== name ? shortName : name;
+
+/**
+ * Whether every name of the ticker shows enough of itself.
+ *
+ * @param {number[]} visibleChars One entry per name, `Infinity` for a name that shows whole.
+ */
+export const tickerFits = (visibleChars) =>
+  visibleChars.every((chars) => chars >= MIN_TICKER_NAME_CHARS);
+
+/**
+ * How many ticker items sit on one line when the ticker wraps, or 0 when it stays on one line. The
+ * ticker can hold every live match. If one line cannot show the names, they share two lines.
+ *
+ * @param {{ liveCount: number, fits: boolean }} input `fits`: one line shows every name.
+ */
+export const tickerColumns = ({ liveCount, fits }) =>
+  !fits && liveCount >= TICKER_WRAP_FROM ? Math.ceil(liveCount / 2) : 0;
 
 /**
  * The page of `runs` that holds the lane of `field`, or 0.
@@ -150,11 +171,15 @@ export function createRotation({ show }) {
   let index = 0;
   let timer = 0;
 
+  /** Starts the cycle of the panel on screen: the next panel shows after `PANEL_MS`. */
+  const restartCycle = () => {
+    clearTimeout(timer);
+    if (panels.length > 1) timer = setTimeout(advance, PANEL_MS);
+  };
   /** Puts the panel at `index` on screen and starts its cycle. */
   const present = () => {
-    clearTimeout(timer);
     show(panels[index], { fresh: true, index, count: panels.length });
-    if (panels.length > 1) timer = setTimeout(advance, PANEL_MS);
+    restartCycle();
   };
   function advance() {
     index = (index + 1) % panels.length;
@@ -162,14 +187,22 @@ export function createRotation({ show }) {
   }
 
   return {
-    /** Takes the panels. The panel on screen stays when the new list has it. */
+    /**
+     * Takes the panels. The panel on screen stays when the new list has it. If its place or the
+     * count changed, the marks start again, so its cycle starts again with them.
+     */
     set(next) {
       const current = panels[index];
       const kept = current ? next.findIndex((panel) => sameKey(panel, current)) : -1;
+      const marksChanged = kept !== index || next.length !== panels.length;
       panels = next;
       index = Math.max(kept, 0);
-      if (kept < 0) present();
-      else show(panels[index], { fresh: false, index, count: panels.length });
+      if (kept < 0) {
+        present();
+        return;
+      }
+      show(panels[index], { fresh: false, index, count: panels.length });
+      if (marksChanged) restartCycle();
     },
     /** A goal fell: shows `panel` (the lanes of that match) and holds it for one cycle. */
     goal(panel) {

@@ -11,6 +11,8 @@ export interface PlanSpec {
   live: number;
   fields: number;
   longNames: boolean;
+  /** Teams have a short name: "distinct" gives each its own, "same" repeats the name. */
+  shortNames?: "distinct" | "same";
 }
 
 const SHORT_NAMES = [
@@ -60,7 +62,15 @@ export function tvSnapshot(spec: PlanSpec): PublicSnapshot {
   const teams = spec.groups.flatMap((size, g) =>
     Array.from({ length: size }, () => {
       const id = `t${teamIndex}`;
-      return { id, name: teamName(teamIndex++, spec.longNames), group: g };
+      const name = teamName(teamIndex, spec.longNames);
+      const shortName =
+        spec.shortNames === "distinct"
+          ? `T${teamIndex + 1}`
+          : spec.shortNames === "same"
+            ? name
+            : undefined;
+      teamIndex++;
+      return { id, name, shortName, group: g };
     }),
   );
   const groups = spec.groups.map((_, g) => ({
@@ -108,7 +118,7 @@ export function tvSnapshot(spec: PlanSpec): PublicSnapshot {
       timezone: "Europe/Vienna",
       startAt: "2027-01-09T09:00",
     },
-    teams: teams.map(({ id, name }) => ({ id, name })),
+    teams: teams.map(({ id, name, shortName }) => ({ id, name, shortName })),
     stages: [
       {
         id: "groups",
@@ -165,6 +175,29 @@ export const FIXTURES: Record<string, PlanSpec> = {
     live: 5,
     fields: 4,
     longNames: true,
+  },
+  "4 fields, 7 live matches, long names": {
+    groups: [4, 4, 4, 4],
+    matches: 24,
+    live: 7,
+    fields: 4,
+    longNames: true,
+  },
+  "4 fields, 7 live matches, long names, short names": {
+    groups: [4, 4, 4, 4],
+    matches: 24,
+    live: 7,
+    fields: 4,
+    longNames: true,
+    shortNames: "distinct",
+  },
+  "4 fields, 7 live matches, long names, short names equal to the names": {
+    groups: [4, 4, 4, 4],
+    matches: 24,
+    live: 7,
+    fields: 4,
+    longNames: true,
+    shortNames: "same",
   },
   "3 fields": { groups: [4, 4, 4], matches: 18, live: 3, fields: 3, longNames: false },
   "4 fields": { groups: [4, 4, 4, 4], matches: 24, live: 4, fields: 4, longNames: false },

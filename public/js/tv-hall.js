@@ -13,13 +13,59 @@ import {
   pageOfField,
   panelSequence,
   splitPages,
-  tickerMatches,
   tickerColumns,
+  tickerFits,
+  tickerMatches,
+  tickerName,
 } from "./tv-panels.js";
 import { groupTables, matchList, qrCode } from "./views.js";
 
 /** Edge of the QR code in pixels of its drawing; the style sheet sets its size on the screen. */
 const QR_PX = 168;
+
+let measureContext;
+/** How many characters of the text of `el` show before its ellipsis: `Infinity` if it shows whole. */
+function visibleChars(el) {
+  if (!overflowsX(el)) return Infinity;
+  measureContext ??= document.createElement("canvas").getContext("2d");
+  const text = el.textContent;
+  const style = getComputedStyle(el);
+  measureContext.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  let chars = 0;
+  while (
+    chars < text.length &&
+    measureContext.measureText(`${text.slice(0, chars + 1)}\u2026`).width <= el.clientWidth
+  ) {
+    chars++;
+  }
+  return chars;
+}
+
+const overflowsX = (el) => el.scrollWidth > el.clientWidth + 1;
+
+/**
+ * Draws the live matches `matches` in the ticker `node`. Every name that shows too little of
+ * itself gives way to its short name. All names are measured in the same layout first, because a
+ * shorter name changes the width of the others. Returns how much of each name shows then.
+ */
+function fillTicker({ node, snapshot, matches }) {
+  fill(
+    node,
+    matches.map((match) => tickNode(snapshot, match)),
+  );
+  const teams = [...node.querySelectorAll(".team")];
+  const texts = teams.map((team) =>
+    tickerName({
+      name: team.dataset.name,
+      shortName: team.dataset.short,
+      visibleChars: visibleChars(team),
+    }),
+  );
+  teams.forEach((team, i) => {
+    if (team.textContent !== texts[i]) team.textContent = texts[i];
+  });
+  return teams.map(visibleChars);
+}
 
 const PANELS = ["now", "tables", "plan"];
 const panelNode = (kind) => slot(`panel-${kind}`);
@@ -54,8 +100,11 @@ function laneNode(snapshot, lane, withField) {
 /** One live match as a line of the ticker: field, names (may end in an ellipsis), score. */
 function tickNode(snapshot, match) {
   const name = (side, participant) => {
-    const text = participantName(snapshot, participant, true);
-    return h("span", { class: `team ${side}`, title: text, text });
+    const text = participantName(snapshot, participant);
+    const node = h("span", { class: `team ${side}`, title: text, text });
+    node.dataset.name = text;
+    node.dataset.short = participantName(snapshot, participant, true);
+    return node;
   };
   return h(
     "li",
@@ -86,6 +135,8 @@ export function createHall({ plan, scrolls }) {
   let namesFields = false;
   /** Which mark is on and how many there are, as drawn. */
   let progressDrawn = "";
+  /** Ticker items per line when the ticker uses two lines, else 0. Set by `planTicker`. */
+  let tickerCols = 0;
 
   const qr = slot("qr");
   if (qr) fill(qr, qrCode(qr.dataset.url, QR_PX));
@@ -127,19 +178,33 @@ export function createHall({ plan, scrolls }) {
     if (state.fresh || progressDrawn !== `${state.index}/${state.count}`) drawProgress(state);
   }
 
+  const setWrap = (node, columns) => {
+    node.dataset.wrap = columns > 0 ? "on" : "off";
+    node.style.setProperty("--tick-cols", String(Math.max(1, columns)));
+  };
+
   /** The live matches that no lane of `shown` has on screen, in the footer. */
   function drawTicker(shown) {
     const node = slot("ticker");
     if (!node) return;
     const onScreen = shown.flatMap((lane) => (lane.live ? [lane.live] : []));
-    const liveCount = snapshot.matches.filter((m) => m.status === "live").length;
-    const columns = tickerColumns(liveCount);
-    node.dataset.wrap = columns > 0 ? "on" : "off";
-    node.style.setProperty("--tick-cols", String(Math.max(1, columns)));
-    fill(
-      node,
-      tickerMatches(snapshot.matches, onScreen).map((match) => tickNode(snapshot, match)),
-    );
+    setWrap(node, tickerCols);
+    fillTicker({ node, snapshot, matches: tickerMatches(snapshot.matches, onScreen) });
+  }
+
+  /**
+   * Decides once per drawing whether the ticker uses two lines. It must hold every live match
+   * then, so the answer is the same on every panel and the panels keep their height. One line
+   * is enough when every name shows at least 10 characters, with short names where a team has one.
+   */
+  function planTicker() {
+    const node = slot("ticker");
+    if (!node) return;
+    const matches = tickerMatches(snapshot.matches, []);
+    setWrap(node, 0);
+    const chars = fillTicker({ node, snapshot, matches });
+    const fits = tickerFits(chars) && ![node, ...node.children].some(overflowsX);
+    tickerCols = tickerColumns({ liveCount: matches.length, fits });
   }
 
   function drawLanes(lanes) {
@@ -188,6 +253,7 @@ export function createHall({ plan, scrolls }) {
       const lanes = fieldLanes(next.matches);
       namesFields = lanes.length > 1;
       drawLanes(lanes);
+      planTicker();
       drawTicker(lanes);
 
       const hasTables = panelNode("tables") !== null;

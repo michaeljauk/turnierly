@@ -6,8 +6,10 @@ export interface Limits {
   matchName: number;
   /** Score of a live match. */
   liveScore: number;
-  /** Team names in table and plan rows. */
+  /** Team names in table and plan rows. The score of the ticker is at least this large. */
   rowName: number;
+  /** Team names in the ticker. */
+  tickerName: number;
   /** Height of a table or plan row. */
   row: number;
 }
@@ -27,6 +29,8 @@ export interface Inspection {
     rows: number;
     /** Fewest characters that show of a team name that ends in an ellipsis (Infinity if none does). */
     shortestCutName: number;
+    /** The team names as drawn, with the whole name from their title. */
+    names: { text: string; title: string }[];
   };
   /** Number of panels in the rotation (0 when the page does not rotate). */
   rotation: number;

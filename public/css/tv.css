@@ -14,6 +14,8 @@ body.tv {
   --plan-cap: 1.5vw;
   /* Header labels are smaller than the cells. Column widths in em on a th need this factor. */
   --label-scale: 0.72;
+  /* Table text, in em of the screen unit: 28 px at 1080p. The ticker score is never smaller. */
+  --table-em: 1.4;
   margin: 0;
   height: 100vh;
   overflow: hidden;
@@ -329,7 +331,7 @@ body.tv .page-footer {
 }
 
 .tv .standings {
-  font-size: 1.4em;
+  font-size: calc(var(--table-em) * 1em);
 }
 
 .tv .standings tbody td,
@@ -502,16 +504,18 @@ body.tv .page-footer {
 }
 
 /* The live ticker: while panels rotate, the live matches whose lane is not on screen, one line.
-   Its row stays reserved while they rotate, so the panels keep their height from page to page.
-   Names end in an ellipsis; the score and the field never do. */
+   Its row stays reserved while they rotate, so the panels keep their height. Names end in an
+   ellipsis; the score and the field never do. The score is as large as the table text, whatever
+   the names need: a name gives way to its short name (tv-hall.js), never the score to the name. */
 .tv-ticker {
+  --tick-em: 1.3;
   display: none;
   margin: 0;
   padding: 0;
   list-style: none;
   gap: 2.4vw;
   min-height: 1.5em;
-  font-size: 1.3em;
+  font-size: calc(var(--tick-em) * 1em);
   line-height: 1.15;
   overflow: hidden;
 }
@@ -521,17 +525,15 @@ body.tv .page-footer {
   display: flex;
 }
 
-/* A portrait TV is narrow: with 3 or more live matches the ticker takes two lines and a smaller
-   type, so that each name shows at least 10 characters. Both lines are reserved from the start,
-   so the panels keep their height. The items share a line in equal parts (--tick-cols per line).
-   Field and score stay whole. */
-@media (aspect-ratio < 1) and (min-width: 700px) {
+/* If one line cannot show the names, the ticker takes two lines. Both lines are reserved from the
+   start, so the panels keep their height. The items share a line in equal parts (--tick-cols per
+   line). Field and score stay whole. A phone scrolls and keeps one line. */
+@media not ((aspect-ratio < 1) and (max-width: 699px)) {
   .tv-ticker[data-wrap="on"] {
     flex-wrap: wrap;
     --tick-gap: 1.5vw;
     gap: 0.2em var(--tick-gap);
-    min-height: 2.4em;
-    font-size: 1em;
+    min-height: 2.8em;
   }
 
   .tv-ticker[data-wrap="on"] .tick {
@@ -562,6 +564,7 @@ body.tv .page-footer {
 
 .tick .score {
   flex: none;
+  font-size: calc(var(--table-em) / var(--tick-em) * 1em);
   font-family: var(--font-display);
   font-weight: var(--display-weight);
   color: var(--ink);

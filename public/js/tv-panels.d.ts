@@ -9,7 +9,14 @@ export function tickerMatches<
   M extends { id: string; field: number; number: number; status: string },
 >(matches: M[], shown: M[]): M[];
 export const TICKER_WRAP_FROM: number;
-export function tickerColumns(liveCount: number): number;
+export const MIN_TICKER_NAME_CHARS: number;
+export function tickerName(input: {
+  name: string;
+  shortName: string;
+  visibleChars: number;
+}): string;
+export function tickerFits(visibleChars: number[]): boolean;
+export function tickerColumns(input: { liveCount: number; fits: boolean }): number;
 export function pageOfField(runs: { field: number }[][], field: number): number;
 export function layoutKey(snapshot: {
   matches: object[];

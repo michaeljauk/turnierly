@@ -1,7 +1,7 @@
 import { chromium, type Browser, type Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PANEL_MS } from "../../public/js/tv-panels.js";
-import { FIXTURES, liveMatches, tvSnapshot } from "./fixtures";
+import { PANEL_MS, TICKER_WRAP_FROM } from "../../public/js/tv-panels.js";
+import { FIXTURES, liveMatches, tvSnapshot, type PlanSpec } from "./fixtures";
 import { inspectScreen, type Inspection, type Limits } from "./inspect-screen";
 import { startTvSite, TV_PATH } from "./tv-site";
 
@@ -18,13 +18,11 @@ const VIEWPORTS = [
 ];
 
 /** Sizes at 1920x1080. A portrait TV has the pixel pitch of a landscape one: 1080 wide is scale 1. */
-const AT_1080P = { text: 20, matchName: 40, liveScore: 120, rowName: 28, row: 44 };
+const AT_1080P = { text: 20, matchName: 40, liveScore: 120, rowName: 28, tickerName: 26, row: 44 };
 /** Largest share of the window height that may hold no text. */
 const MAX_EMPTY_BAND = 0.25;
-/** From this many items the ticker of a portrait TV may use a second line. */
-const TICKER_WRAP_FROM = 3;
 const MAX_TICKER_ROWS = 2;
-/** A team name in the ticker shows this many characters before its ellipsis (portrait TV). */
+/** A team name in the ticker shows this many characters before its ellipsis, if it has a short name. */
 const MIN_TICKER_NAME_CHARS = 10;
 
 const scaleOf = ({ width, height }: { width: number; height: number }): number =>
@@ -37,6 +35,7 @@ const limitsAt = (viewport: { width: number; height: number }): Limits => {
     matchName: AT_1080P.matchName * scale,
     liveScore: AT_1080P.liveScore * scale,
     rowName: AT_1080P.rowName * scale,
+    tickerName: AT_1080P.tickerName * scale,
     row: AT_1080P.row * scale,
   };
 };
@@ -81,7 +80,11 @@ async function inspectCycle(
   return reports;
 }
 
-function expectReadable(reports: Inspection[], viewport: { width: number; height: number }): void {
+function expectReadable(
+  reports: Inspection[],
+  viewport: { width: number; height: number },
+  spec: PlanSpec,
+): void {
   const size = `${viewport.width}x${viewport.height}`;
   for (const report of reports) {
     const where = `${size}: ${report.panels.join("+")}`;
@@ -92,12 +95,21 @@ function expectReadable(reports: Inspection[], viewport: { width: number; height
       `${where}, empty from y ${report.emptyBandAt.join(" to ")}`,
     ).toBeLessThanOrEqual(MAX_EMPTY_BAND);
     const { ticker } = report;
-    if (viewport.width < viewport.height && ticker.items >= TICKER_WRAP_FROM) {
+    if (ticker.items >= TICKER_WRAP_FROM) {
       expect(ticker.rows, `ticker lines on ${where}`).toBeLessThanOrEqual(MAX_TICKER_ROWS);
+    }
+    if (spec.shortNames === "distinct") {
+      // Every name that would show too little of itself gives way to its short name.
       expect(
         ticker.shortestCutName,
         `shortest cut name in the ticker on ${where}`,
       ).toBeGreaterThanOrEqual(MIN_TICKER_NAME_CHARS);
+    } else {
+      // No short name, or one equal to the name: the name stays and may end in an ellipsis.
+      expect(
+        ticker.names.filter((name) => name.text !== name.title),
+        `names that changed on ${where}`,
+      ).toEqual([]);
     }
   }
 }
@@ -119,7 +131,20 @@ describe.each(Object.entries(FIXTURES))("TV page: %s", (_name, spec) => {
     const reports = await inspectCycle(page, viewport, live);
     await page.context().close();
     expect(live).toHaveLength(spec.live);
-    expectReadable(reports, viewport);
+    expectReadable(reports, viewport, spec);
+    // The ticker rules above hold for a fixture only if its ticker shows something, and the short
+    // names only if one of them had to take the place of a name. A landscape ticker has room for
+    // 10 characters per name on two lines, so only a portrait TV needs the short names here.
+    const where = `${viewport.width}x${viewport.height}`;
+    const names = reports.flatMap((report) => report.ticker.names);
+    if (spec.live > spec.fields)
+      expect(names.length, `ticker names on ${where}`).toBeGreaterThan(0);
+    if (spec.shortNames === "distinct" && viewport.width < viewport.height) {
+      expect(
+        names.filter((name) => name.text !== name.title).length,
+        `short names in the ticker on ${where}`,
+      ).toBeGreaterThan(0);
+    }
   });
 });
 
@@ -145,6 +170,7 @@ describe.each([
   });
 
   it("keeps every live match on screen through five window sizes in a row", async () => {
+    const spec = FIXTURES[name]!;
     const page = await openTv(site.origin, RESIZES[0]!);
     for (const viewport of RESIZES) {
       await page.setViewportSize(viewport);
@@ -159,7 +185,7 @@ describe.each([
         });
         expect(phone.liveMissing, `phone ${viewport.width}`).toEqual([]);
       } else {
-        expectReadable(await inspectCycle(page, viewport, live), viewport);
+        expectReadable(await inspectCycle(page, viewport, live), viewport, spec);
       }
     }
     await page.context().close();

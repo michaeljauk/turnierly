@@ -9,8 +9,11 @@ import {
   pageOfField,
   panelSequence,
   splitPages,
-  tickerMatches,
+  TICKER_WRAP_FROM,
   tickerColumns,
+  tickerFits,
+  tickerMatches,
+  tickerName,
 } from "../public/js/tv-panels.js";
 
 const match = (
@@ -228,6 +231,27 @@ describe("createRotation", () => {
     expect(shown.at(-1)).toBe("plan");
   });
 
+  it("starts the cycle again when the count of panels changes under the panel on screen", () => {
+    const rotation = start();
+    vi.advanceTimersByTime(PANEL_MS);
+    vi.advanceTimersByTime(PANEL_MS - 1000);
+    rotation.set(panelSequence({ nowPages: 1, tablePages: 2 }));
+    expect(shown.at(-1)).toBe("tables*");
+    vi.advanceTimersByTime(PANEL_MS - 1);
+    expect(shown.at(-1)).toBe("tables*");
+    vi.advanceTimersByTime(1);
+    expect(shown.at(-1)).toBe("tables");
+  });
+
+  it("starts the cycle again when the panel on screen moves to another place", () => {
+    const rotation = start();
+    vi.advanceTimersByTime(PANEL_MS);
+    vi.advanceTimersByTime(PANEL_MS - 1000);
+    rotation.set(panelSequence({ nowPages: 2, tablePages: 1 }));
+    vi.advanceTimersByTime(PANEL_MS - 1);
+    expect(shown.at(-1)).toBe("tables*");
+  });
+
   it("starts at the first panel when the new list lost the one on screen", () => {
     const rotation = start();
     vi.advanceTimersByTime(PANEL_MS);
@@ -283,11 +307,49 @@ describe("createRotation", () => {
 });
 
 describe("tickerColumns", () => {
-  it("keeps one line below three live matches", () => {
-    expect([0, 1, 2].map(tickerColumns)).toEqual([0, 0, 0]);
+  it("keeps one line while every name shows enough of itself", () => {
+    expect([0, 1, 5, 7].map((liveCount) => tickerColumns({ liveCount, fits: true }))).toEqual([
+      0, 0, 0, 0,
+    ]);
   });
 
-  it("spreads three or more live matches over two lines", () => {
-    expect([3, 4, 5, 6].map(tickerColumns)).toEqual([2, 2, 3, 3]);
+  it("keeps one line below the wrap threshold, whatever the names need", () => {
+    expect(
+      [0, 1, TICKER_WRAP_FROM - 1].map((liveCount) => tickerColumns({ liveCount, fits: false })),
+    ).toEqual([0, 0, 0]);
+  });
+
+  it("spreads three or more live matches over two lines when one line does not fit", () => {
+    expect([3, 4, 5, 6, 7].map((liveCount) => tickerColumns({ liveCount, fits: false }))).toEqual([
+      2, 2, 3, 3, 4,
+    ]);
+  });
+});
+
+describe("tickerFits", () => {
+  it("accepts whole names and names with at least 10 characters", () => {
+    expect(tickerFits([Infinity, 10, 12])).toBe(true);
+    expect(tickerFits([])).toBe(true);
+  });
+
+  it("rejects one name that shows 9 characters or fewer", () => {
+    expect(tickerFits([Infinity, 9])).toBe(false);
+  });
+});
+
+describe("tickerName", () => {
+  const team = { name: "Sportverein Example Nord", shortName: "SV Example" };
+
+  it("keeps the name while it shows at least 10 characters", () => {
+    expect(tickerName({ ...team, visibleChars: 10 })).toBe(team.name);
+    expect(tickerName({ ...team, visibleChars: Infinity })).toBe(team.name);
+  });
+
+  it("falls back to the short name when the name would show 9 characters or fewer", () => {
+    expect(tickerName({ ...team, visibleChars: 9 })).toBe("SV Example");
+  });
+
+  it("keeps the name for a team without a short name or with a short name equal to the name", () => {
+    expect(tickerName({ name: team.name, shortName: team.name, visibleChars: 3 })).toBe(team.name);
   });
 });

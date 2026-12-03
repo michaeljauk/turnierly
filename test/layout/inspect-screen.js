@@ -56,6 +56,8 @@ export function inspectScreen({ limits, live, scrolls }) {
     limits.rowName,
     "row name",
   );
+  tooSmall(".tv-ticker .team", limits.tickerName, "ticker name");
+  tooSmall(".tv-ticker .score", limits.rowName, "ticker score");
   for (const row of all(".standings tbody tr, .schedule tbody tr")) {
     const height = row.getBoundingClientRect().height;
     if (height < limits.row - 0.5)
@@ -170,6 +172,9 @@ export function inspectScreen({ limits, live, scrolls }) {
         .filter((el) => el.scrollWidth > el.clientWidth + 1)
         .map(visibleChars),
     ),
+    names: ticks
+      .flatMap((tick) => [...tick.querySelectorAll(".team")])
+      .map((el) => ({ text: el.textContent ?? "", title: el.title })),
   };
 
   spans.sort((a, b) => a.top - b.top);
