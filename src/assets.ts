@@ -48,6 +48,7 @@ export const MODULE_GRAPH: Readonly<Record<string, readonly string[]>> = {
     "page.js",
     "palette.js",
     "palette-core.js",
+    "detail/structure.js",
     "webauthn.js",
   ],
   "admin-list.js": [
@@ -63,6 +64,7 @@ export const MODULE_GRAPH: Readonly<Record<string, readonly string[]>> = {
     "page.js",
     "palette.js",
     "palette-core.js",
+    "detail/structure.js",
     "slug.js",
     "start-time.js",
   ],
@@ -104,6 +106,7 @@ export const MODULE_GRAPH: Readonly<Record<string, readonly string[]>> = {
     "detail/overview.js",
     "detail/overview-model.js",
     "detail/parts.js",
+    "detail/row-dom.js",
     "detail/row-input.js",
     "detail/structure.js",
     "match-rules.js",

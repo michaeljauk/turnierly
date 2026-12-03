@@ -1,7 +1,47 @@
 import { describe, expect, it } from "vitest";
+import { freshRowOf, readRowInput } from "../public/js/detail/row-dom.js";
 import { keepRowInput, lostInputNotice, resultKey } from "../public/js/detail/row-input.js";
+import { FakeNode } from "./helpers/fake-dom";
 
-type RowInput = Parameters<typeof keepRowInput>[0]["before"];
+const asRow = (node: FakeNode) => node as never;
+
+/** A results row as the page draws it: one input per name, showing its value. */
+function rowOf(key: string, values: Record<string, string>) {
+  const row = new FakeNode("tr");
+  row.setAttribute("data-key", key);
+  for (const [name, value] of Object.entries(values)) {
+    const input = new FakeNode("input");
+    input.setAttribute("name", name);
+    input.setAttribute("value", value);
+    row.append(input);
+  }
+  return row;
+}
+
+const inputOf = (row: FakeNode, name: string) => {
+  const input = row.querySelector(`input[name="${name}"]`);
+  if (!input) throw new Error(`no input ${name}`);
+  return input;
+};
+
+/** What the organiser did in a drawn row, read the way the page reads it: typed values, focus. */
+function rowBefore(options: {
+  shown: Record<string, string>;
+  typed?: Record<string, string>;
+  focus?: string;
+  key?: string;
+}) {
+  const row = rowOf(options.key ?? "k", options.shown);
+  for (const [name, value] of Object.entries(options.typed ?? {})) inputOf(row, name).value = value;
+  const active = options.focus ? inputOf(row, options.focus) : null;
+  return readRowInput(asRow(row), active as never);
+}
+
+/** The fresh row after the redraw, read the way the page reads it. */
+const shows = (key: string, values: Record<string, string>) =>
+  freshRowOf(asRow(rowOf(key, values)));
+
+type RowInput = ReturnType<typeof rowBefore>;
 
 const match = {
   status: "live",
@@ -12,9 +52,8 @@ const match = {
 };
 
 const oneToZero = { "s-home": "1", "s-away": "0" };
-const typedHome = { key: "k", shown: oneToZero, typed: { "s-home": "3" }, focus: "s-home" };
-const focusOnly = { key: "k", shown: oneToZero, typed: {}, focus: "s-away" };
-const shows = (key: string, values: Record<string, string>) => ({ key, values });
+const typedHome = rowBefore({ shown: oneToZero, typed: { "s-home": "3" }, focus: "s-home" });
+const focusOnly = rowBefore({ shown: oneToZero, focus: "s-away" });
 
 describe("resultKey", () => {
   it("is equal for equal matches and differs when the score, the status or a team changes", () => {
@@ -25,6 +64,25 @@ describe("resultKey", () => {
       resultKey(match),
     );
     expect(resultKey({ ...match, penalties: { home: 1, away: 0 } })).not.toBe(resultKey(match));
+  });
+});
+
+describe("the row as the page reads it", () => {
+  it("records what the inputs showed when the row was drawn, apart from what was typed", () => {
+    expect(typedHome).toEqual({
+      key: "k",
+      shown: oneToZero,
+      typed: { "s-home": "3" },
+      focus: "s-home",
+    });
+  });
+
+  it("records no typed value for an input that shows what it was drawn with", () => {
+    expect(rowBefore({ shown: oneToZero, typed: { "s-home": "1" } }).typed).toEqual({});
+  });
+
+  it("reads a fresh row as the key and the value of each input", () => {
+    expect(shows("other", oneToZero)).toEqual({ key: "other", values: oneToZero });
   });
 });
 
@@ -56,7 +114,7 @@ describe("keepRowInput", () => {
   });
 
   it("reports a drop when the field of a typed value is gone, also in an unchanged match", () => {
-    const penalty = { key: "k", shown: { "p-home": "0" }, typed: { "p-home": "4" }, focus: null };
+    const penalty = rowBefore({ shown: { "p-home": "0" }, typed: { "p-home": "4" } });
     expect(keepRowInput({ before: penalty, fresh: shows("k", { "s-home": "1" }) }).dropped).toBe(
       true,
     );
@@ -66,7 +124,7 @@ describe("keepRowInput", () => {
   });
 
   describe("a typed half of a score in a changed match", () => {
-    const typedTwo = { key: "k", shown: oneToZero, typed: { "s-home": "2" }, focus: null };
+    const typedTwo = rowBefore({ shown: oneToZero, typed: { "s-home": "2" } });
     const dropped = (values: Record<string, string>, before: RowInput = typedTwo) =>
       keepRowInput({ before, fresh: shows("other", values) }).dropped;
 
@@ -80,7 +138,7 @@ describe("keepRowInput", () => {
     });
 
     it("is lost when the partner input was typed too and the fresh row shows another number", () => {
-      const both = { ...typedTwo, typed: { "s-home": "2", "s-away": "1" } };
+      const both = rowBefore({ shown: oneToZero, typed: { "s-home": "2", "s-away": "1" } });
       expect(dropped({ "s-home": "2", "s-away": "3" }, both)).toBe(true);
       expect(dropped({ "s-home": "2", "s-away": "1" }, both)).toBe(false);
     });
@@ -94,17 +152,32 @@ describe("keepRowInput", () => {
     });
 
     it("compares numbers, so that a typed 03 and an echoed 3 are the same value", () => {
-      const zeroThree = { ...typedTwo, typed: { "s-home": "03" } };
+      const zeroThree = rowBefore({ shown: oneToZero, typed: { "s-home": "03" } });
       expect(dropped({ "s-home": "3", "s-away": "0" }, zeroThree)).toBe(false);
     });
 
+    it("compares a cleared field as the 0 that a save sends for it", () => {
+      const cleared = rowBefore({
+        shown: { "s-home": "1", "s-away": "1" },
+        typed: { "s-away": "" },
+      });
+      expect(dropped({ "s-home": "1", "s-away": "0" }, cleared)).toBe(false);
+      expect(dropped({ "s-home": "1", "s-away": "2" }, cleared)).toBe(true);
+    });
+
+    it("is lost when the pair input of a cleared field is gone", () => {
+      const cleared = rowBefore({
+        shown: { "s-home": "1", "s-away": "0" },
+        typed: { "s-away": "" },
+      });
+      expect(dropped({ "s-home": "1" }, cleared)).toBe(true);
+    });
+
     it("judges a shoot-out pair on its own, not on the score pair", () => {
-      const shootout = {
-        key: "k",
+      const shootout = rowBefore({
         shown: { "s-home": "1", "s-away": "1", "p-home": "0", "p-away": "0" },
         typed: { "p-home": "4" },
-        focus: null,
-      };
+      });
       const same = { "s-home": "1", "s-away": "1", "p-home": "4", "p-away": "0" };
       expect(dropped(same, shootout)).toBe(false);
       expect(dropped({ ...same, "p-away": "3" }, shootout)).toBe(true);

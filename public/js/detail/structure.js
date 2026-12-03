@@ -16,6 +16,12 @@ export const DAY_STEPS = /** @type {const} */ ([
 /** Every step, setup first. */
 export const STEPS = /** @type {const} */ ([...SETUP_STEPS, ...DAY_STEPS]);
 
+/**
+ * The event on `document` that asks the organiser page to open a step; its detail is `{ step }`.
+ * The command palette and the keyboard shortcuts send it, the page opens the step.
+ */
+export const OPEN_STEP_EVENT = "turnierwand:open-step";
+
 /** The overview: the page the organiser opens first, not a step. */
 export const HOME = "home";
 

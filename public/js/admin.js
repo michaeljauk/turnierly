@@ -45,6 +45,7 @@ import { logoValidity, revealInvalid, zoneOptions } from "./settings-form.js";
 import { fieldChip, qrCode } from "./views.js";
 import { overviewBack, renderOverview } from "./detail/overview.js";
 import { keepRowInput, lostInputNotice, resultKey } from "./detail/row-input.js";
+import { freshRowOf, readRowInput, writeRowInput } from "./detail/row-dom.js";
 import {
   arrangeSettings,
   connectionLabels,
@@ -52,7 +53,7 @@ import {
   stepLabel,
   statusBadge,
 } from "./detail/parts.js";
-import { HOME, matchParam, resolveStep, stepHref } from "./detail/structure.js";
+import { HOME, matchParam, OPEN_STEP_EVENT, resolveStep, stepHref } from "./detail/structure.js";
 
 const page = readData("turnierwand-page");
 /**
@@ -1430,7 +1431,7 @@ function renderResults() {
         button(
           t.helper.start,
           async () => {
-            if (await send({ type: "startMatch", matchId: m.id })) render();
+            if (await send({ type: "startMatch", matchId: m.id })) redrawKeepingInput();
           },
           "button small",
           { disabled: !ready },
@@ -1441,7 +1442,8 @@ function renderResults() {
         button(
           t.results.setScore,
           async () => {
-            if (await send({ type: "setScore", matchId: m.id, score: read("s") })) render();
+            if (await send({ type: "setScore", matchId: m.id, score: read("s") }))
+              redrawKeepingInput();
           },
           "button ghost small",
         ),
@@ -1452,7 +1454,7 @@ function renderResults() {
             t.helper.savePenalties,
             async () => {
               if (await send({ type: "setPenalties", matchId: m.id, penalties: read("p") }))
-                render();
+                redrawKeepingInput();
             },
             "button ghost small",
           ),
@@ -1463,7 +1465,7 @@ function renderResults() {
           button(
             t.helper.finish,
             async () => {
-              if (await send({ type: "finishMatch", matchId: m.id })) render();
+              if (await send({ type: "finishMatch", matchId: m.id })) redrawKeepingInput();
             },
             "button small",
             { disabled: m.needsPenalties },
@@ -1474,7 +1476,7 @@ function renderResults() {
         button(
           t.helper.undo,
           async () => {
-            if (await send({ type: "undo", matchId: m.id })) render();
+            if (await send({ type: "undo", matchId: m.id })) redrawKeepingInput();
           },
           "button ghost small",
         ),
@@ -1802,6 +1804,16 @@ function problemsSection() {
 // ---------------------------------------------------------------------------------------------
 // Step: audit log
 
+/** True once the first page of the log has arrived. */
+const auditLoaded = () => audit.done || audit.entries.length > 0;
+
+/** Starts loading the log unless it is loaded or on its way. */
+function loadAuditOnce() {
+  if (auditLoaded() || audit.loading) return;
+  audit.loading = true;
+  void loadAudit();
+}
+
 async function loadAudit(more = false) {
   const before = more && audit.entries.length ? `&before=${audit.entries.at(-1).seq}` : "";
   const res = await api(`${base}/audit?limit=50${before}`);
@@ -1831,10 +1843,7 @@ const activityView = {
 };
 
 function renderAudit() {
-  if (audit.entries.length === 0 && !audit.loading) {
-    audit.loading = true;
-    void loadAudit();
-  }
+  loadAuditOnce();
   return h(
     "div",
     {},
@@ -1897,6 +1906,7 @@ function render() {
  * the results step opens on that match: its row is in view and its first control has the focus.
  */
 function goTo(next, match) {
+  markRouteStart();
   step = next;
   focusMatch = match ?? null;
   draft = {};
@@ -1904,6 +1914,8 @@ function goTo(next, match) {
   history.pushState(null, "", stepHref(location, next, match));
   render();
   focusStep();
+  // The audit log shows its data once it has loaded (`loadAudit`).
+  if (next !== "audit" || auditLoaded()) markDataReady();
 }
 
 /**
@@ -1928,27 +1940,25 @@ function focusStep() {
   if (!focusOnMatch()) slot("step").focus?.();
 }
 
-for (const link of document.querySelectorAll("[data-step]")) {
-  link.addEventListener("click", (event) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-    event.preventDefault();
-    markRouteStart(event.timeStamp);
-    goTo(link.dataset.step);
-    // The audit log shows its data once it has loaded (`loadAudit`).
-    if (step !== "audit" || audit.entries.length > 0) markDataReady();
-  });
+/**
+ * The audit log loads ahead when the pointer or the focus reaches the link to its step. One
+ * listener on the page serves every such link, also one that a later redraw adds.
+ */
+function loadAuditAhead(event) {
+  if (event.target?.closest?.('[data-step="audit"]')) loadAuditOnce();
 }
-// The audit log loads ahead when the pointer or focus reaches its step (prefetch).
-const auditLink = document.querySelector('[data-step="audit"]');
-const loadAuditAhead = () => {
-  if (audit.entries.length === 0 && !audit.loading) {
-    audit.loading = true;
-    void loadAudit();
-  }
-};
-for (const type of ["pointerenter", "pointerdown", "focus"]) {
-  auditLink?.addEventListener(type, loadAuditAhead, { passive: true });
+const AHEAD_EVENTS = ["pointerover", "pointerdown", "focusin"];
+for (const type of AHEAD_EVENTS) {
+  document.addEventListener(type, loadAuditAhead, { passive: true });
 }
+onLeave(() => {
+  for (const type of AHEAD_EVENTS) document.removeEventListener(type, loadAuditAhead);
+});
+
+/** The command palette and the shortcuts ask for a step (palette.js). */
+const onOpenStep = (event) => goTo(resolveStep(event.detail?.step));
+document.addEventListener(OPEN_STEP_EVENT, onOpenStep);
+onLeave(() => document.removeEventListener(OPEN_STEP_EVENT, onOpenStep));
 const onPopState = () => {
   step = stepFromUrl();
   focusMatch = matchFromUrl();
@@ -1968,43 +1978,6 @@ function showLiveChange() {
   }
 }
 
-/** Names a control across a redraw: an input by its name, a button by its label. */
-const controlId = (control) => control.getAttribute("name") || control.textContent;
-
-/** The controls of a row: its inputs, then its buttons. */
-const controlsOf = (row) => [...row.querySelectorAll("input"), ...row.querySelectorAll("button")];
-
-const inputsOf = (row) => [...row.querySelectorAll("input")];
-
-/** The value of each input by its control name. */
-const valuesOf = (fields) =>
-  Object.fromEntries(fields.map((field) => [controlId(field), field.value]));
-
-/** What the organiser did in a results row: what it showed, what was typed and the focus. */
-function readRowInput(row) {
-  const focused = controlsOf(row).find((control) => control === document.activeElement);
-  const fields = inputsOf(row);
-  return {
-    key: row.dataset.key,
-    shown: valuesOf(fields),
-    typed: valuesOf(fields.filter((field) => field.value !== field.defaultValue)),
-    focus: focused ? controlId(focused) : null,
-  };
-}
-
-/** The key of a fresh row and what its inputs show. */
-const freshRowOf = (row) => ({ key: row.dataset.key, values: valuesOf(inputsOf(row)) });
-
-/** Gives a fresh row back what `keepRowInput` decided to keep: typed values and focus. */
-function writeRowInput(row, { typed, focus }) {
-  for (const field of row.querySelectorAll("input")) {
-    const value = typed[controlId(field)];
-    if (value !== undefined) field.value = value;
-  }
-  const control = controlsOf(row).find((candidate) => controlId(candidate) === focus);
-  control?.focus();
-}
-
 /** A link of the overview, named across a redraw by its step, its match and its place. */
 const linkId = (link) =>
   [link.dataset.step, link.dataset.match ?? "", link.dataset.place ?? ""].join("/");
@@ -2018,7 +1991,7 @@ const linkId = (link) =>
 function redrawKeepingInput() {
   const held = [...slot("step").querySelectorAll("tr")]
     .filter((row) => row.dataset.match)
-    .map((row) => ({ id: row.dataset.match, before: readRowInput(row) }))
+    .map((row) => ({ id: row.dataset.match, before: readRowInput(row, document.activeElement) }))
     .filter(({ before }) => before.focus !== null || Object.keys(before.typed).length > 0);
   const active = document.activeElement;
   const linked = step === HOME && slot("step").contains(active) ? linkId(active) : null;

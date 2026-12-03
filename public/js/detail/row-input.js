@@ -9,8 +9,9 @@
  *   shown: Record<string, string>,
  *   typed: Record<string, string>,
  *   focus: string | null,
- * }} RowInput What a row held before the redraw: the key of its match, every value its inputs
- *   showed (by control name), the values the organiser typed and the control with the focus.
+ * }} RowInput What a row held before the redraw (`readRowInput` in row-dom.js): the key of its
+ *   match, the value each input was drawn with (by control name), the values the organiser typed
+ *   since and the control with the focus.
  * @typedef {{ key: string, values: Record<string, string> }} FreshRow The key of the fresh row
  *   and the value of each of its inputs (by control name).
  * @typedef {{
@@ -29,11 +30,12 @@ export const resultKey = ({ status, score, penalties, home, away }) =>
   JSON.stringify([status, score, penalties, home, away]);
 
 /**
- * A score input value as a number. An empty value stays empty, so that "03" and "3" are equal.
+ * A score input value as the number a save sends for it, so that "03" and "3" are equal. A
+ * cleared field saves as 0, so it counts as 0.
  *
- * @param {string} value
+ * @param {string | undefined} value
  */
-const scoreOf = (value) => (value.trim() === "" ? "" : Number(value));
+const scoreOf = (value) => Number(value);
 
 /**
  * The names of the inputs that form one score with this input: "s-home" and "s-away" belong
@@ -61,16 +63,14 @@ const pairOf = (name, names) => {
  * @returns {KeptInput}
  */
 export function keepRowInput({ before, fresh }) {
-  const typed = Object.entries(before.typed);
+  const typed = Object.keys(before.typed);
   if (fresh === null) return { typed: {}, focus: null, dropped: typed.length > 0 };
   const unchanged = fresh.key === before.key;
-  const expected = (/** @type {string} */ name) => before.typed[name] ?? before.shown[name] ?? "";
+  const expected = (/** @type {string} */ name) => before.typed[name] ?? before.shown[name];
   const differs = (/** @type {string} */ name) =>
-    !(name in fresh.values) || scoreOf(fresh.values[name] ?? "") !== scoreOf(expected(name));
-  const lost = (/** @type {[string, string]} */ [name]) =>
-    unchanged
-      ? !(name in fresh.values)
-      : pairOf(name, Object.keys(before.shown)).some(differs) || differs(name);
+    !(name in fresh.values) || scoreOf(fresh.values[name]) !== scoreOf(expected(name));
+  const lost = (/** @type {string} */ name) =>
+    unchanged ? !(name in fresh.values) : pairOf(name, Object.keys(before.shown)).some(differs);
   return {
     typed: unchanged ? before.typed : {},
     focus: before.focus,

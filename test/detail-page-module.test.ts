@@ -15,7 +15,28 @@ vi.mock("../public/js/live.js", () => ({
   },
 }));
 
+// Page changes without reload are not under test here, and nav.js reads browser classes that the
+// fake page does not have.
+vi.mock("../public/js/nav.js", () => ({ navigate: vi.fn() }));
+
+const vitals = vi.hoisted(() => ({ start: vi.fn(), ready: vi.fn() }));
+vi.mock("../public/js/vitals.js", () => ({
+  markRouteStart: vitals.start,
+  markDataReady: vitals.ready,
+}));
+
 const SLUG = "cup";
+
+/** One entry of the audit log, so that the audit step has something to show. */
+const AUDIT_ENTRY = {
+  seq: 1,
+  at: "2027-01-09T09:00:00Z",
+  actor: { kind: "admin" },
+  type: "setVisibility",
+  subject: null,
+  command: { type: "setVisibility", visibility: "public" },
+  after: {},
+};
 
 function snapshotOf(teams: number) {
   const list = Array.from({ length: teams }, (_, i) => ({
@@ -128,16 +149,29 @@ async function openAdmin(options: {
   const snapshot = options.day ? daySnapshot() : snapshotOf(options.teams ?? 0);
   if (options.day) options.change?.(snapshot as ReturnType<typeof daySnapshot>);
   FakeNode.focused = null;
-  const server = { beforeAnswer: undefined as (() => void) | undefined };
+  const requests: string[] = [];
+  const server = {
+    beforeAnswer: undefined as (() => void) | undefined,
+    /** What the room holds now: the opening snapshot until a test changes it. */
+    current: snapshot as ReturnType<typeof daySnapshot>,
+    withoutSnapshot: false,
+  };
   vi.stubGlobal("fetch", async (path: string, init: { body?: string }) => {
+    requests.push(path);
     const reply = (status: number, body: unknown) => ({ status, json: async () => body });
     if (path.includes("/commands")) {
       sent.push(JSON.parse(init.body ?? "{}") as Sent);
       version += 1;
       server.beforeAnswer?.();
-      return reply(200, { ok: true, version });
+      const answer: Record<string, unknown> = { ok: true, version };
+      // Like the real route: the answer carries the admin snapshot when the page asks for it.
+      if (path.includes("include=adminSnapshot") && !server.withoutSnapshot) {
+        answer.adminSnapshot = { ...server.current, version };
+      }
+      return reply(200, answer);
     }
-    return reply(200, { ...snapshot, version });
+    if (path.includes("/audit")) return reply(200, { entries: [AUDIT_ENTRY] });
+    return reply(200, { ...server.current, version });
   });
   const page = new FakeDocument({
     ui: { locale: "de", ui: JSON.parse(uiCatalogJson("de")) },
@@ -151,7 +185,14 @@ async function openAdmin(options: {
   if (options.match) search.set("match", options.match);
   const pushed: string[] = [];
   vi.stubGlobal("Node", FakeNode);
+  vi.stubGlobal("Element", FakeNode);
+  vi.stubGlobal("HTMLElement", FakeNode);
   vi.stubGlobal("FormData", FakeFormData);
+  // The organiser bar, which the palette needs to act on this page.
+  const bar = new FakeNode("header");
+  bar.setAttribute("class", "topbar");
+  bar.setAttribute("data-role", "admin");
+  page.body.append(bar);
   const where = { pathname: `/admin/t/${SLUG}`, search: `?${search.toString()}` };
   const listeners: Record<string, () => void> = {};
   vi.stubGlobal("location", where);
@@ -176,6 +217,8 @@ async function openAdmin(options: {
   return {
     sent,
     pushed,
+    requests,
+    document: page,
     step,
     nav,
     status: page.slot("visibility"),
@@ -191,7 +234,18 @@ async function openAdmin(options: {
       const next = structuredClone(snapshot) as ReturnType<typeof daySnapshot>;
       next.version += 1;
       edit(next);
+      server.current = next;
       live.onSnapshot?.(next);
+    },
+    /** The room changes without a frame: the next answer and the next reload show it. */
+    changeOnServer: (edit: (next: ReturnType<typeof daySnapshot>) => void) => {
+      const next = structuredClone(snapshot) as ReturnType<typeof daySnapshot>;
+      edit(next);
+      server.current = next;
+    },
+    /** The next answers carry no snapshot: the page reloads the state. */
+    answerWithoutSnapshot: () => {
+      server.withoutSnapshot = true;
     },
     /** nav.js leaves the page for the next one without a reload. */
     leave: async () => (await import("../public/js/page.js")).leave(),
@@ -233,6 +287,8 @@ const makeDraft = (snapshot: Day) => {
 };
 
 afterEach(() => {
+  vitals.start.mockClear();
+  vitals.ready.mockClear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -653,5 +709,217 @@ describe("overview on the tournament day", () => {
     const next = page.step.find((n) => n.tag === "a" && n.attrs["data-match"] === "m3")[0];
     await next?.fire("click");
     expect(page.focused()?.text()).toBe("Anpfiff");
+  });
+});
+
+const auditLink = (page: Page) =>
+  page.step.find((n) => n.tag === "a" && n.attrs["data-step"] === "audit")[0] as FakeNode;
+
+const auditRequests = (page: Page) => page.requests.filter((path) => path.includes("/audit"));
+
+const reloads = (page: Page) => page.requests.filter((path) => path.endsWith("/state"));
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("speed measurement of a step change", () => {
+  it("times a step from the click to the drawn step", async () => {
+    const page = await openAdmin({});
+    await page.linkIn(page.step, "Teams eintragen")?.fire("click");
+    expect(vitals.start).toHaveBeenCalledTimes(1);
+    expect(vitals.ready).toHaveBeenCalledTimes(1);
+    expect(vitals.start.mock.invocationCallOrder[0]).toBeLessThan(
+      vitals.ready.mock.invocationCallOrder[0] as number,
+    );
+  });
+
+  it("times the way back to the overview too", async () => {
+    const page = await openAdmin({ step: "teams", teams: 2 });
+    await page.linkIn(page.nav, "Übersicht")?.fire("click");
+    expect(vitals.start).toHaveBeenCalledTimes(1);
+    expect(vitals.ready).toHaveBeenCalledTimes(1);
+  });
+
+  it("times the audit step until its log is drawn, not before", async () => {
+    const page = await openAdmin({ day: true });
+    await auditLink(page).fire("click");
+    expect(vitals.start).toHaveBeenCalledTimes(1);
+    expect(vitals.ready).not.toHaveBeenCalled();
+    await flush();
+    expect(page.step.find((n) => n.tag === "li")).toHaveLength(1);
+    expect(vitals.ready).toHaveBeenCalledTimes(1);
+  });
+
+  it("times the audit step at once when its log was loaded ahead", async () => {
+    const page = await openAdmin({ day: true });
+    await page.document.fire("pointerover", auditLink(page));
+    await flush();
+    await auditLink(page).fire("click");
+    expect(vitals.start).toHaveBeenCalledTimes(1);
+    expect(vitals.ready).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("audit log ahead of the click", () => {
+  it("loads the log when the pointer or the focus reaches the link to its step", async () => {
+    for (const type of ["pointerover", "pointerdown", "focusin"]) {
+      const page = await openAdmin({ day: true });
+      expect(auditRequests(page)).toHaveLength(0);
+      await page.document.fire(type, auditLink(page));
+      expect({ type, requests: auditRequests(page).length }).toEqual({ type, requests: 1 });
+    }
+  });
+
+  it("loads the log once while it is on its way", async () => {
+    const page = await openAdmin({ day: true });
+    await page.document.fire("pointerover", auditLink(page));
+    await page.document.fire("focusin", auditLink(page));
+    expect(auditRequests(page)).toHaveLength(1);
+  });
+
+  it("loads nothing for the link to another step", async () => {
+    const page = await openAdmin({ day: true });
+    const results = page.step.find((n) => n.tag === "a" && n.attrs["data-step"] === "publish")[0];
+    await page.document.fire("pointerover", results as FakeNode);
+    expect(auditRequests(page)).toHaveLength(0);
+  });
+
+  it("reaches a link that was drawn after the page opened", async () => {
+    const page = await openAdmin({ day: true, step: "results", match: "m2" });
+    await page.linkIn(page.nav, "Übersicht")?.fire("click");
+    await page.document.fire("pointerover", auditLink(page));
+    expect(auditRequests(page)).toHaveLength(1);
+  });
+});
+
+describe("palette and shortcuts on the organiser page", () => {
+  const STEP_LABELS = [
+    "Übersicht",
+    "Einstellungen",
+    "Teams",
+    "Gruppen",
+    "Spielplan",
+    "Finalrunde",
+    "Teilen",
+    "Ergebnisse",
+    "Entscheidungen",
+    "Veröffentlichen",
+    "Protokoll",
+  ];
+
+  async function openPalette(page: Page) {
+    const button = new FakeNode("button");
+    button.setAttribute("data-action", "palette");
+    await page.document.fire("click", button);
+    return page.document.body.find((n) => n.attrs.role === "option");
+  }
+
+  it("lists every step on the overview, and no match link", async () => {
+    const page = await openAdmin({ day: true });
+    const labels = (await openPalette(page)).map((n) => n.text());
+    expect(labels).toEqual(expect.arrayContaining(STEP_LABELS));
+    expect(labels.filter((label) => label.includes("FC Team"))).toEqual([]);
+    expect(labels.filter((label) => label === "Protokoll")).toHaveLength(1);
+  });
+
+  it("lists every step on a step page", async () => {
+    const page = await openAdmin({ day: true, step: "results", match: "m2" });
+    const labels = (await openPalette(page)).map((n) => n.text());
+    expect(labels).toEqual(expect.arrayContaining(STEP_LABELS));
+    expect(labels.filter((label) => label === "Ergebnisse")).toHaveLength(1);
+  });
+
+  it("opens the chosen step inside the page", async () => {
+    const page = await openAdmin({ day: true, step: "results", match: "m2" });
+    const entry = (await openPalette(page)).find((n) => n.text() === "Protokoll");
+    await entry?.fire("click");
+    expect(page.pushed.at(-1)).toBe("/admin/t/cup?step=audit");
+    expect(page.step.find((n) => n.tag === "h2")[0]?.text()).toBe("Protokoll");
+  });
+
+  it("opens the audit log with g a on the overview and on a step", async () => {
+    for (const options of [{ day: true }, { day: true, step: "results", match: "m2" }]) {
+      const page = await openAdmin(options);
+      await page.document.fire("keydown", null, { key: "g", timeStamp: 100 });
+      await page.document.fire("keydown", null, { key: "a", timeStamp: 200 });
+      expect({ options, pushed: page.pushed.at(-1) }).toEqual({
+        options,
+        pushed: "/admin/t/cup?step=audit",
+      });
+    }
+  });
+});
+
+describe("a command in one results row", () => {
+  const savedMatchTwo = (next: Day) => {
+    next.matches[1] = { ...next.matches[1], score: { home: 3, away: 0 } } as never;
+  };
+
+  async function typeInMatchFour() {
+    const page = await openAdmin({
+      day: true,
+      step: "results",
+      match: "m2",
+      change: startMatchFour,
+    });
+    scoreField(page, "m4", "s-home").value = "2";
+    scoreField(page, "m4", "s-away").value = "1";
+    scoreField(page, "m4", "s-home").focus();
+    scoreField(page, "m2", "s-home").value = "3";
+    return page;
+  }
+
+  function expectMatchFourKept(page: Page) {
+    expect(scoreField(page, "m4", "s-home").value).toBe("2");
+    expect(scoreField(page, "m4", "s-away").value).toBe("1");
+    expect(page.focused()).toBe(scoreField(page, "m4", "s-home"));
+    expect(scoreField(page, "m2", "s-home").value).toBe("3");
+    expect(page.notice.text()).toBe("Gespeichert.");
+  }
+
+  it("keeps a score typed in another row when the frame comes before the answer", async () => {
+    const page = await typeInMatchFour();
+    page.duringCommand(() => page.liveChange(savedMatchTwo));
+    await buttonIn(page, "m2", "Ergebnis setzen")?.fire("click");
+    expectMatchFourKept(page);
+    expect(reloads(page)).toEqual([]);
+  });
+
+  it("keeps a score typed in another row when the answer comes before the frame", async () => {
+    const page = await typeInMatchFour();
+    page.duringCommand(() => page.changeOnServer(savedMatchTwo));
+    await buttonIn(page, "m2", "Ergebnis setzen")?.fire("click");
+    page.liveChange(savedMatchTwo);
+    expectMatchFourKept(page);
+    expect(reloads(page)).toEqual([]);
+  });
+
+  it("reloads the state when the answer carries no snapshot, and keeps the typed score too", async () => {
+    const page = await typeInMatchFour();
+    page.answerWithoutSnapshot();
+    page.duringCommand(() => page.changeOnServer(savedMatchTwo));
+    await buttonIn(page, "m2", "Ergebnis setzen")?.fire("click");
+    expect(reloads(page)).toHaveLength(1);
+    expectMatchFourKept(page);
+  });
+
+  it("shows no notice for the own save of a cleared field, which saves as 0", async () => {
+    const page = await openAdmin({
+      day: true,
+      step: "results",
+      match: "m2",
+      change: (next) => {
+        next.matches[1] = { ...next.matches[1], score: { home: 1, away: 1 } } as never;
+      },
+    });
+    scoreField(page, "m2", "s-away").value = "";
+    page.duringCommand(() => {
+      page.liveChange((next) => {
+        next.matches[1] = { ...next.matches[1], score: { home: 1, away: 0 } } as never;
+      });
+      expect(page.notice.hidden).toBe(true);
+    });
+    await buttonIn(page, "m2", "Ergebnis setzen")?.fire("click");
+    expect(page.sent.at(-1)).toMatchObject({ type: "setScore", score: { home: 1, away: 0 } });
+    expect(page.notice.text()).toBe("Gespeichert.");
   });
 });

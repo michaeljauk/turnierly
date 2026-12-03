@@ -162,6 +162,13 @@ export class FakeNode {
     if (this.is(selector)) return this;
     return this.parent?.closest(selector) ?? null;
   }
+  /** `showModal` and `close` of a dialog: it is open while it has the `open` attribute. */
+  showModal(): void {
+    this.attrs.open = "";
+  }
+  close(): void {
+    delete this.attrs.open;
+  }
   /** The node that has the focus in the page after `focus()`, so a test can read it. */
   static focused: FakeNode | null = null;
   focus(): void {
@@ -251,8 +258,35 @@ export class FakeDocument {
     node.textContent = text;
     return node;
   };
-  addEventListener(): void {}
-  dispatchEvent(): boolean {
+  private readonly listeners = new Map<string, ((event: any) => unknown)[]>();
+  addEventListener(type: string, listener: (event: any) => unknown): void {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+  removeEventListener(type: string, listener: (event: any) => unknown): void {
+    this.listeners.set(
+      type,
+      (this.listeners.get(type) ?? []).filter((candidate) => candidate !== listener),
+    );
+  }
+  /** Runs the listeners of an event that the page dispatched itself, such as a `CustomEvent`. */
+  dispatchEvent(event: { type: string }): boolean {
+    for (const listener of this.listeners.get(event.type) ?? []) void listener(event);
     return true;
+  }
+  /** An event of the browser: a click, key press or focus change on `target`. */
+  async fire(type: string, target: FakeNode | null, event: object = {}): Promise<void> {
+    const full = {
+      type,
+      target,
+      key: "",
+      timeStamp: 0,
+      defaultPrevented: false,
+      isComposing: false,
+      preventDefault() {
+        this.defaultPrevented = true;
+      },
+      ...event,
+    };
+    for (const listener of this.listeners.get(type) ?? []) await listener(full);
   }
 }
