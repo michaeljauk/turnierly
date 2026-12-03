@@ -58,7 +58,7 @@ function overviewLine(nav, { step, counts, snap, done }) {
     done === undefined
       ? null
       : h("span", { class: "mark", "aria-label": done ? t.detail.done : t.detail.open }),
-    stepLink(nav, { step, label: stepLabel(step) }),
+    stepLink(nav, { step, place: "line", label: stepLabel(step) }),
     h("span", { class: "hint", text: stateText(step, counts, snap) }),
   );
 }
@@ -95,6 +95,7 @@ function matchLink(nav, snap, match, live) {
   return stepLink(nav, {
     step: "results",
     match: match.id,
+    place: "match",
     className: `next-match${live ? " live" : ""}`,
     content: matchParts(snap, match, {
       live,
@@ -119,6 +120,7 @@ function waitingRow(snap, match) {
 function stepRow(nav, step) {
   return stepLink(nav, {
     step,
+    place: "next",
     className: "next-match next-step",
     content: [
       h("span", { class: "next-problem", text: t.detail.nextText[step] }),
@@ -139,6 +141,7 @@ function dayRow(nav, snap, action) {
     default:
       return stepLink(nav, {
         step: action.step,
+        place: `decision-${action.group.id}`,
         className: "next-decision",
         content: [
           h("span", {
@@ -163,6 +166,7 @@ function nextParts(snap, nav) {
       h("p", { text: t.detail.nextText[first.step] }),
       stepLink(nav, {
         step: first.step,
+        place: "next",
         label: t.detail.nextAction[first.step],
         className: "button",
       }),
@@ -171,7 +175,12 @@ function nextParts(snap, nav) {
   if (first.kind === "done") {
     return [
       h("p", { text: t.detail.allPlayed }),
-      stepLink(nav, { step: "results", label: t.detail.seeResults, className: "button" }),
+      stepLink(nav, {
+        step: "results",
+        place: "next",
+        label: t.detail.seeResults,
+        className: "button",
+      }),
     ];
   }
   return [
@@ -181,7 +190,12 @@ function nextParts(snap, nav) {
       { class: "next-list" },
       actions.map((action) => h("li", {}, dayRow(nav, snap, action))),
     ),
-    stepLink(nav, { step: "results", label: t.detail.nextAction.results, className: "next-all" }),
+    stepLink(nav, {
+      step: "results",
+      place: "all",
+      label: t.detail.nextAction.results,
+      className: "next-all",
+    }),
   ];
 }
 

@@ -9,6 +9,7 @@ import {
   fill,
   fmt,
   h,
+  locale,
   matchContext,
   participantName,
   readData,
@@ -43,7 +44,7 @@ import { finalsFields, finalsPreview } from "./finals-form.js";
 import { logoValidity, revealInvalid, zoneOptions } from "./settings-form.js";
 import { fieldChip, qrCode } from "./views.js";
 import { overviewBack, renderOverview } from "./detail/overview.js";
-import { keepRowInput, resultKey } from "./detail/row-input.js";
+import { keepRowInput, lostInputNotice, resultKey } from "./detail/row-input.js";
 import {
   arrangeSettings,
   connectionLabels,
@@ -1983,23 +1984,30 @@ function readRowInput(row) {
     key: row.dataset.key,
     typed: Object.fromEntries(typed),
     focus: focused ? controlId(focused) : null,
-    caret: focused?.selectionStart ?? null,
   };
 }
 
-/** Gives a fresh row back what `keepRowInput` decided to keep: typed values, focus and caret. */
-function writeRowInput(row, { typed, focus, caret }) {
+/** The key of a fresh row and what its inputs show. */
+const freshRowOf = (row) => ({
+  key: row.dataset.key,
+  values: Object.fromEntries(
+    [...row.querySelectorAll("input")].map((field) => [controlId(field), field.value]),
+  ),
+});
+
+/** Gives a fresh row back what `keepRowInput` decided to keep: typed values and focus. */
+function writeRowInput(row, { typed, focus }) {
   for (const field of row.querySelectorAll("input")) {
     const value = typed[controlId(field)];
     if (value !== undefined) field.value = value;
   }
   const control = controlsOf(row).find((candidate) => controlId(candidate) === focus);
   control?.focus();
-  if (control && caret !== null) control.setSelectionRange?.(caret, caret);
 }
 
-/** A link of the overview, named across a redraw by its step and its match. */
-const linkId = (link) => `${link.dataset.step}/${link.dataset.match ?? ""}`;
+/** A link of the overview, named across a redraw by its step, its match and its place. */
+const linkId = (link) =>
+  [link.dataset.step, link.dataset.match ?? "", link.dataset.place ?? ""].join("/");
 
 /**
  * Draws the step again for a change from outside. Every results row is drawn fresh, so no row
@@ -2018,11 +2026,13 @@ function redrawKeepingInput() {
   const reset = [];
   for (const { id, before } of held) {
     const row = matchRow(id);
-    const kept = keepRowInput({ before, freshKey: row?.dataset.key ?? null });
+    const kept = keepRowInput({ before, fresh: row ? freshRowOf(row) : null });
     if (row) writeRowInput(row, kept);
     if (kept.dropped) reset.push(snap.matches.find((m) => m.id === id)?.number ?? id);
   }
-  if (reset.length > 0) notice(fmt(t.results.changedElsewhere, { numbers: reset.join(", ") }));
+  if (reset.length > 0) {
+    notice(lostInputNotice({ numbers: reset, locale, texts: t.results.inputReset }));
+  }
   if (linked) {
     [...slot("step").querySelectorAll("a")].find((link) => linkId(link) === linked)?.focus();
   }

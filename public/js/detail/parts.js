@@ -115,14 +115,16 @@ export function arrangeSettings(parts) {
 /**
  * A link to a step that opens it inside the page; with `match`, the step opens on that match. A
  * modified click (new tab) keeps the browser's own behaviour. The link shows `label`, or
- * `content` for a richer link.
+ * `content` for a richer link. `place` names the spot of the link on the page, so that two links
+ * to the same step and match stay apart when the page is drawn again.
  *
  * @param {{ goTo: (step: string, match?: string) => void }} ctx
  * @param {{
- *   step: string, match?: string, label?: string, content?: unknown[], className?: string,
+ *   step: string, match?: string, place?: string, label?: string, content?: unknown[],
+ *   className?: string,
  * }} link
  */
-export function stepLink(ctx, { step, match, label, content = [], className }) {
+export function stepLink(ctx, { step, match, place, label, content = [], className }) {
   return h(
     "a",
     {
@@ -130,6 +132,7 @@ export function stepLink(ctx, { step, match, label, content = [], className }) {
       class: className,
       "data-step": step,
       "data-match": match,
+      "data-place": place,
       text: label,
       onClick: (event) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey) return;

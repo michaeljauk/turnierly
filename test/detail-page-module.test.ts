@@ -128,11 +128,13 @@ async function openAdmin(options: {
   const snapshot = options.day ? daySnapshot() : snapshotOf(options.teams ?? 0);
   if (options.day) options.change?.(snapshot as ReturnType<typeof daySnapshot>);
   FakeNode.focused = null;
+  const server = { beforeAnswer: undefined as (() => void) | undefined };
   vi.stubGlobal("fetch", async (path: string, init: { body?: string }) => {
     const reply = (status: number, body: unknown) => ({ status, json: async () => body });
     if (path.endsWith("/commands")) {
       sent.push(JSON.parse(init.body ?? "{}") as Sent);
       version += 1;
+      server.beforeAnswer?.();
       return reply(200, { ok: true, version });
     }
     return reply(200, { ...snapshot, version });
@@ -177,6 +179,10 @@ async function openAdmin(options: {
     notice: page.slot("notice"),
     linkIn,
     focused: () => FakeNode.focused,
+    /** Runs while a command is on its way: the room sends its frames before it answers. */
+    duringCommand: (run: () => void) => {
+      server.beforeAnswer = run;
+    },
     /** A change from another device: the next version of the snapshot, edited by the test. */
     liveChange: (edit: (next: ReturnType<typeof daySnapshot>) => void) => {
       const next = structuredClone(snapshot) as ReturnType<typeof daySnapshot>;
@@ -415,15 +421,6 @@ describe("overview on the tournament day", () => {
     expect(page.focused()).not.toBe(home);
   });
 
-  it("puts the caret back into the field that had it", async () => {
-    const page = await openAdmin({ day: true, step: "results", match: "m2" });
-    const home = scoreField(page, "m2", "s-home");
-    home.focus();
-    home.selectionStart = 1;
-    page.liveChange(startMatchFour);
-    expect(scoreField(page, "m2", "s-home").selectionStart).toBe(1);
-  });
-
   it("shows the helper's goal in the row that has the focus", async () => {
     const page = await openAdmin({ day: true, step: "results", match: "m2" });
     scoreField(page, "m2", "s-home").focus();
@@ -462,7 +459,60 @@ describe("overview on the tournament day", () => {
     expect(buttonIn(page, "m2", "Abpfiff")).toBeUndefined();
     const notice = page.notice;
     expect(notice.hidden).toBe(false);
-    expect(notice.text()).toContain("Spiel 2 wurde auf einem anderen Gerät geändert");
+    expect(notice.text()).toBe("Spiel 2 wurde geändert. Deine Eingabe dort wurde zurückgesetzt.");
+  });
+
+  it("shows no notice for the organiser's own save that comes back before the answer", async () => {
+    const page = await openAdmin({ day: true, step: "results", match: "m2" });
+    scoreField(page, "m2", "s-home").value = "3";
+    page.duringCommand(() => {
+      page.liveChange((next) => {
+        next.matches[1] = { ...next.matches[1], score: { home: 3, away: 0 } } as never;
+      });
+      expect(page.notice.hidden).toBe(true);
+    });
+    await buttonIn(page, "m2", "Ergebnis setzen")?.fire("click");
+    expect(page.sent.at(-1)).toMatchObject({ type: "setScore", score: { home: 3, away: 0 } });
+    expect(page.notice.text()).toBe("Gespeichert.");
+  });
+
+  it("names the matches of several dropped entries in the plural", async () => {
+    const page = await openAdmin({ day: true, step: "results", change: startMatchFour });
+    scoreField(page, "m2", "s-home").value = "5";
+    scoreField(page, "m4", "s-home").value = "6";
+    page.liveChange((next) => {
+      for (const index of [1, 3]) {
+        next.matches[index] = {
+          ...next.matches[index],
+          status: "final",
+          score: { home: 2, away: 1 },
+        } as never;
+      }
+    });
+    expect(page.notice.text()).toBe(
+      "Spiele 2 und 4 wurden geändert. Deine Eingabe dort wurde zurückgesetzt.",
+    );
+  });
+
+  it("tells a typed shoot-out result that vanished with the shoot-out field", async () => {
+    const withShootouts = (snapshot: Day) => {
+      snapshot.matches[1] = { ...snapshot.matches[1], score: { home: 1, away: 1 } } as never;
+      snapshot.state.settings.tiebreakOrder = ["points", "penalties", "lots"];
+    };
+    const page = await openAdmin({
+      day: true,
+      step: "results",
+      match: "m2",
+      change: withShootouts,
+    });
+    scoreField(page, "m2", "p-home").value = "4";
+    page.liveChange((next) => {
+      next.state.settings.tiebreakOrder = ["points", "goalDifference", "lots"];
+    });
+    expect(rowOf(page, "m2")?.find((n) => n.attrs.name === "p-home")).toHaveLength(0);
+    expect(page.notice.text()).toBe(
+      "Spiel 2 wurde geändert. Deine Eingabe dort wurde zurückgesetzt.",
+    );
   });
 
   it("shows no notice when nothing typed was dropped", async () => {
@@ -506,6 +556,57 @@ describe("overview on the tournament day", () => {
     page.liveChange(startMatchFour);
     expect(page.focused()).toBe(decisionLink());
     expect(page.focused()).not.toBe(before);
+  });
+
+  it("keeps the focus on the second of two links that lead to the same step", async () => {
+    const page = await openAdmin({ day: true });
+    const toResults = () =>
+      page.step.find(
+        (n) => n.tag === "a" && n.attrs["data-step"] === "results" && !n.attrs["data-match"],
+      );
+    const [first, second] = toResults();
+    expect(first?.attrs["data-place"]).not.toBe(second?.attrs["data-place"]);
+    second?.focus();
+    page.liveChange(startMatchFour);
+    expect(page.focused()).toBe(toResults()[1]);
+  });
+
+  it("keeps the focus on the decision row of the second group", async () => {
+    const needsLots = (snapshot: Day) => {
+      const first = snapshot.groups[0] as { id: string; table: { rows: unknown[] } };
+      first.table.rows = [{ needsDecider: "lots" }];
+      snapshot.groups.push({ ...structuredClone(first), id: "gb", name: "Gruppe B" } as never);
+    };
+    const page = await openAdmin({ day: true, change: needsLots });
+    const decisionLinks = () =>
+      page.step.find(
+        (n) =>
+          n.tag === "a" &&
+          n.attrs["data-step"] === "decisions" &&
+          n.classes().includes("next-decision"),
+      );
+    expect(decisionLinks()).toHaveLength(2);
+    decisionLinks()[1]?.focus();
+    page.liveChange(startMatchFour);
+    expect(page.focused()).toBe(decisionLinks()[1]);
+  });
+
+  it("leaves the focus alone in a step that is not the overview", async () => {
+    const page = await openAdmin({ day: true, step: "publish" });
+    const makeDraft = page.step.find((n) => n.tag === "button")[0];
+    makeDraft?.focus();
+    page.liveChange(startMatchFour);
+    expect(page.focused()).toBe(makeDraft);
+  });
+
+  it("leaves the focus alone when it is on a link outside the list that shares a link's name", async () => {
+    const page = await openAdmin({ day: true });
+    const outside = new FakeNode("a");
+    outside.setAttribute("data-step", "results");
+    outside.setAttribute("data-place", "all");
+    outside.focus();
+    page.liveChange(startMatchFour);
+    expect(page.focused()).toBe(outside);
   });
 
   it("opens a scheduled match on its kick-off button", async () => {

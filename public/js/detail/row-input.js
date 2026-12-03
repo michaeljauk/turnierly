@@ -8,15 +8,15 @@
  *   key: string,
  *   typed: Record<string, string>,
  *   focus: string | null,
- *   caret: number | null,
  * }} RowInput What a row held before the redraw: the key of its match, the values the organiser
- *   typed (by control name), the control with the focus and the caret in it.
+ *   typed (by control name) and the control with the focus.
+ * @typedef {{ key: string, values: Record<string, string> }} FreshRow The key of the fresh row
+ *   and the value of each of its inputs (by control name).
  * @typedef {{
  *   typed: Record<string, string>,
  *   focus: string | null,
- *   caret: number | null,
  *   dropped: boolean,
- * }} KeptInput What the fresh row gets back; `dropped` is true when a typed value was not carried.
+ * }} KeptInput What the fresh row gets back; `dropped` is true when a typed value is lost.
  */
 
 /**
@@ -30,20 +30,47 @@ export const resultKey = ({ status, score, penalties, home, away }) =>
 /**
  * Decides what the fresh row takes over from the row before. The focus always returns to the
  * control with the same name. Typed values return only when the match is unchanged; after a
- * change they would be an entry for a state that no longer exists.
+ * change they would be an entry for a state that no longer exists. A typed value is lost only
+ * if the fresh row does not already show it: the organiser's own save comes back as a change
+ * of the match, and the fresh row then holds exactly what was typed.
  *
- * @param {{ before: RowInput, freshKey: string | null }} change `freshKey` is null when the
- *   match has no row any more.
+ * @param {{ before: RowInput, fresh: FreshRow | null }} change `fresh` is null when the match has
+ *   no row any more.
  * @returns {KeptInput}
  */
-export function keepRowInput({ before, freshKey }) {
-  const hadTyped = Object.keys(before.typed).length > 0;
-  if (freshKey === null) return { typed: {}, focus: null, caret: null, dropped: hadTyped };
-  const unchanged = freshKey === before.key;
+export function keepRowInput({ before, fresh }) {
+  const typed = Object.entries(before.typed);
+  if (fresh === null) return { typed: {}, focus: null, dropped: typed.length > 0 };
+  const unchanged = fresh.key === before.key;
+  const lost = (/** @type {[string, string]} */ [name, value]) =>
+    unchanged ? !(name in fresh.values) : fresh.values[name] !== value;
   return {
     typed: unchanged ? before.typed : {},
     focus: before.focus,
-    caret: before.caret,
-    dropped: hadTyped && !unchanged,
+    dropped: typed.some(lost),
   };
+}
+
+/**
+ * The numbers of matches as a list in the page language: "3", "3 und 5", "3, 4 und 5".
+ *
+ * @param {number[]} numbers
+ * @param {string} locale
+ */
+const numberList = (numbers, locale) =>
+  new Intl.ListFormat(locale, { type: "conjunction" }).format(numbers.map(String));
+
+/**
+ * The notice for typed values that were lost in the matches with these numbers. It does not say
+ * who changed the match, because the page cannot tell its own command from another device's.
+ *
+ * @param {{
+ *   numbers: number[],
+ *   locale: string,
+ *   texts: { one: string, many: string },
+ * }} lost `texts` hold `{numbers}`.
+ */
+export function lostInputNotice({ numbers, locale, texts }) {
+  const text = numbers.length === 1 ? texts.one : texts.many;
+  return text.replace("{numbers}", numberList(numbers, locale));
 }

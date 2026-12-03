@@ -112,10 +112,19 @@ export class FakeNode {
   getAttribute(name: string): string | null {
     return this.attrs[name] ?? null;
   }
-  /** The caret of a text control; null as in a number field, which has none. */
-  selectionStart: number | null = null;
+  /** The caret of a control. A number field has none: it reads null and refuses a new caret. */
+  get selectionStart(): number | null {
+    return this.attrs.type === "number" ? null : this.caret;
+  }
+  set selectionStart(position: number | null) {
+    this.caret = position;
+  }
+  private caret: number | null = null;
   setSelectionRange(start: number, _end: number): void {
-    this.selectionStart = start;
+    if (this.attrs.type === "number") {
+      throw new Error("InvalidStateError: a number field has no selection");
+    }
+    this.caret = start;
   }
   setAttribute(name: string, value: string): void {
     this.attrs[name] = value;
