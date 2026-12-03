@@ -24,6 +24,7 @@ import {
 } from "./core.js";
 import { planPending } from "./empty-states.js";
 import { createHelperActions } from "./helper-actions.js";
+import { hasSeveralFields } from "./field-chip.js";
 import { fieldOf, helperView, planFields, shownField } from "./helper-view.js";
 import { connectLive } from "./live.js";
 import { COMMAND_TIMEOUT_MS } from "./net.js";
@@ -650,7 +651,9 @@ function matchHead(match) {
     { class: "card-head" },
     h("strong", { text: fmt(t.common.matchNumber, { n: match.number }) }),
     h("span", {
-      text: `${timeOf(match.scheduledAt)} · ${fmt(t.common.field, { n: match.field })}`,
+      text: hasSeveralFields(snapshot.matches)
+        ? `${timeOf(match.scheduledAt)} · ${fmt(t.common.field, { n: match.field })}`
+        : timeOf(match.scheduledAt),
     }),
     h("span", { text: matchContext(snapshot, match) }),
     pending > 0 ? h("span", { class: "tag", text: queuedText(pending) }) : null,
@@ -861,7 +864,9 @@ function fieldSections(view) {
     moreOpen = more.open;
   });
   return [
-    h("h2", { text: fmt(t.common.field, { n: view.field }) }),
+    hasSeveralFields(snapshot.matches)
+      ? h("h2", { text: fmt(t.common.field, { n: view.field }) })
+      : null,
     view.current ? viewCard(view.current) : null,
     view.next ? [h("h2", { text: t.helper.afterThis }), viewCard(view.next)] : null,
     view.more.length > 0 ? more : null,
@@ -900,8 +905,9 @@ function render() {
   const select = slot("field-filter");
   const fields = planFields(snapshot);
   const field = shownField(snapshot, fieldOf(location.search));
-  // A link for one field shows that field only: no choice of another field.
-  slot("field-choice").hidden = field !== null;
+  // A link for one field shows that field only, and a tournament with one field has no other
+  // field to choose: no choice of a field.
+  slot("field-choice").hidden = field !== null || !hasSeveralFields(snapshot.matches);
   if (select.options.length !== fields.length + 1) {
     select.replaceChildren(
       select.options[0],

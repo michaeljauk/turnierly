@@ -3,6 +3,7 @@ import { getCookie } from "hono/cookie";
 import { sha256Hex } from "../auth/crypto";
 import { groupGoverned, inviteNeedsOidc, oidcConfig } from "../auth/oidc";
 import { readSession, recentSignIn, SESSION_COOKIE, type SessionUser } from "../auth/session";
+import { hasSeveralFields } from "../../public/js/field-chip.js";
 import { fieldOf } from "../../public/js/helper-view.js";
 import { type AppEnv, publicOrigin, room } from "../http";
 import { BUDGETS, dayOf, type Metric, readPercentiles, readTargets, SHOWN_DAYS } from "../vitals";
@@ -829,8 +830,11 @@ pages.get("/h/:token", async (c) => {
   const snapshot = await room(c.env, link.tournament_id).helperSnapshot(link.id);
   if (snapshot.status !== 200) return notFound(c, ctx);
   const t = ctx.t.helper;
-  // A link for one field offers no choice of another field; the page shows it hidden from the start.
+  // A link for one field, and a tournament with one field, offer no choice of another field; the
+  // page shows it hidden from the start.
   const fieldLink = fieldOf(new URL(c.req.url).search) !== null;
+  const plan = JSON.parse(snapshot.body) as { matches: { field: number }[] };
+  const hideFieldChoice = fieldLink || !hasSeveralFields(plan.matches);
   return renderPage(
     c,
     <Document
@@ -860,7 +864,7 @@ pages.get("/h/:token", async (c) => {
         <p class="hint" data-slot="intro">
           {t.intro}
         </p>
-        <label class="field-filter" data-slot="field-choice" hidden={fieldLink}>
+        <label class="field-filter" data-slot="field-choice" hidden={hideFieldChoice}>
           {t.field}
           <select data-slot="field-filter">
             <option value="">{t.allFields}</option>

@@ -1,7 +1,9 @@
 // Which matches the helper page shows and where, without the page. A link for one field
 // (`?field=N`) shows that field only: the current match big, the next one below it, the rest
-// folded. Without a field the page shows every field, grouped by field.
+// folded. A tournament with one field is shown the same way, whatever the link. Without a field
+// link, a tournament with several fields shows every field, grouped by field.
 
+import { hasSeveralFields } from "./field-chip.js";
 import { fieldFree } from "./field-free.js";
 
 /** At most this many upcoming matches show in the view of all fields, as before. */
@@ -66,6 +68,16 @@ export function shownField(snapshot, field) {
 }
 
 /**
+ * The field of a plan that has one field, else null.
+ *
+ * @param {ViewSnapshot} snapshot
+ * @returns {number | null}
+ */
+function soleField(snapshot) {
+  return hasSeveralFields(snapshot.matches) ? null : (snapshot.matches[0]?.field ?? null);
+}
+
+/**
  * What the helper page shows.
  *
  * @param {ViewSnapshot} snapshot
@@ -73,7 +85,8 @@ export function shownField(snapshot, field) {
  * @returns {FieldView | AllView}
  */
 export function helperView(snapshot, field) {
-  return field === null ? allFields(snapshot) : oneField(snapshot, field);
+  const shown = field ?? soleField(snapshot);
+  return shown === null ? allFields(snapshot) : oneField(snapshot, shown);
 }
 
 /**

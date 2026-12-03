@@ -156,6 +156,7 @@ export const MODULE_GRAPH: Readonly<Record<string, readonly string[]>> = {
     "adopt-answer.js",
     "helper-actions.js",
     "helper-view.js",
+    "field-chip.js",
     "field-free.js",
     "match-rules.js",
     "own-entries.js",
