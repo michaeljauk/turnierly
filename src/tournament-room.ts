@@ -988,13 +988,22 @@ export class TournamentRoom extends DurableObject<Env> {
    * public snapshot stays the same for every viewer.
    */
   private helperSnapshotBody(linkId: string): string {
-    return this.helperSnapshotView(linkId).body;
+    const body = this.publicSnapshotBody();
+    return body === "null" ? body : this.withStoredClientIds(JSON.parse(body), linkId);
   }
 
   /** The helper snapshot with the one fact the helper page needs from it before it draws. */
   private helperSnapshotView(linkId: string): Pick<RoomResponse, "body" | "severalFields"> {
     const body = this.publicSnapshotBody();
     if (body === "null") return { body, severalFields: false };
+    const publicSnapshot = JSON.parse(body) as PublicSnapshot;
+    return {
+      body: this.withStoredClientIds(publicSnapshot, linkId),
+      severalFields: hasSeveralFields(publicSnapshot.matches),
+    };
+  }
+
+  private withStoredClientIds(publicSnapshot: PublicSnapshot, linkId: string): string {
     const ids = this.sql
       .exec<{ client_id: string }>(
         `SELECT c.client_id FROM events e JOIN client_commands c ON c.version = e.version
@@ -1005,12 +1014,8 @@ export class TournamentRoom extends DurableObject<Env> {
       )
       .toArray()
       .map((row) => row.client_id);
-    const publicSnapshot = JSON.parse(body) as PublicSnapshot;
     const snapshot: HelperSnapshot = { ...publicSnapshot, storedClientIds: ids };
-    return {
-      body: JSON.stringify(snapshot),
-      severalFields: hasSeveralFields(publicSnapshot.matches),
-    };
+    return JSON.stringify(snapshot);
   }
 
   /** The cached public snapshot as JSON. Recomputed after a write or a restart. */
