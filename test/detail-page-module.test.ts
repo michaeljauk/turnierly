@@ -1011,6 +1011,14 @@ describe("leaving the organiser page", () => {
     expect(page.pushed).toHaveLength(0);
     expect(auditRequests(page)).toHaveLength(0);
   });
+
+  it("leaves no listener of the audit hover and no step event on the document", async () => {
+    const types = ["pointerover", "pointerdown", "focusin", "turnierwand:open-step"];
+    const page = await openAdmin({ day: true });
+    expect(types.map((type) => page.document.listenerCount(type))).toEqual([1, 1, 1, 1]);
+    await page.leave();
+    expect(types.map((type) => page.document.listenerCount(type))).toEqual([0, 0, 0, 0]);
+  });
 });
 
 describe("palette and shortcuts on the organiser page", () => {

@@ -262,6 +262,10 @@ export class FakeDocument {
   addEventListener(type: string, listener: (event: any) => unknown): void {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
   }
+  /** How many listeners the page holds on the document for this event. */
+  listenerCount(type: string): number {
+    return (this.listeners.get(type) ?? []).length;
+  }
   removeEventListener(type: string, listener: (event: any) => unknown): void {
     this.listeners.set(
       type,

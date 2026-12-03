@@ -118,6 +118,20 @@ describe("next actions", () => {
     });
   });
 
+  it("queues the matches behind the first running match of a field only", () => {
+    const onField = (n: number, status: Status = "scheduled") => ({
+      ...match(n, status),
+      field: 1,
+    });
+    const matches = [onField(1, "live"), onField(2, "live"), onField(3), onField(4), onField(5)];
+    expect(shown(day(matches))).toEqual([
+      "live 1 -> results",
+      "queued 3 -> results",
+      "queued 4 -> results",
+      "live 2 -> results",
+    ]);
+  });
+
   describe("with four fields", () => {
     const onField = (n: number, field: number, status: Status = "scheduled") => ({
       ...match(n, status),
