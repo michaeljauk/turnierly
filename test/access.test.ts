@@ -150,6 +150,32 @@ describe("passkey origin", () => {
     expect(foreign.finish.status).toBe(400);
     expect(await json(foreign.finish)).toMatchObject({ code: "passkeyRejected" });
   });
+
+  /** Signs in on a request that reaches the Worker at HALL, signed for `signedFor`. */
+  async function loginOnHall(authenticator: SoftAuthenticator, signedFor: string) {
+    const start = await json<Options>(
+      await call("/api/v1/auth/login/options", { host: HALL, body: {} }),
+    );
+    const response = await authenticator.login(start.options, signedFor);
+    const finish = await call("/api/v1/auth/login/verify", {
+      host: HALL,
+      body: { challengeId: start.challengeId, response },
+    });
+    return { rpId: start.options.rpId, finish };
+  }
+
+  it("signs in with the origin of PUBLIC_URL, not with the host the request arrives at", async () => {
+    const authenticator = await SoftAuthenticator.create();
+    await runSetup(authenticator);
+
+    const own = await loginOnHall(authenticator, ORIGIN);
+    expect(own.rpId).toBe(new URL(ORIGIN).hostname);
+    expect(own.finish.status).toBe(200);
+
+    const foreign = await loginOnHall(authenticator, HALL);
+    expect(foreign.finish.status).toBe(401);
+    expect(await json(foreign.finish)).toMatchObject({ code: "loginFailed" });
+  });
 });
 
 describe("passkey login", () => {
