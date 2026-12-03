@@ -124,6 +124,34 @@ describe("first admin setup", () => {
   });
 });
 
+describe("passkey origin", () => {
+  const HALL = "https://hall.example";
+  beforeEach(reopenSetup);
+
+  /** Runs the setup ceremony on a request that reaches the Worker at HALL, signed for `signedFor`. */
+  async function setupOnHall(signedFor: string) {
+    const body = { token: SETUP_TOKEN, displayName: "Erste Admin" };
+    const start = await json<Options>(await call("/api/v1/setup/options", { host: HALL, body }));
+    const response = await (await SoftAuthenticator.create()).register(start.options, signedFor);
+    const finish = await call("/api/v1/setup/verify", {
+      host: HALL,
+      body: { ...body, challengeId: start.challengeId, orgName: "FC Example", response },
+    });
+    return { rpId: start.options.rp.id, finish };
+  }
+
+  it("binds a passkey to PUBLIC_URL, not to the host the request arrives at", async () => {
+    const own = await setupOnHall(ORIGIN);
+    expect(own.rpId).toBe(new URL(ORIGIN).hostname);
+    expect(own.finish.status).toBe(200);
+
+    await reopenSetup();
+    const foreign = await setupOnHall(HALL);
+    expect(foreign.finish.status).toBe(400);
+    expect(await json(foreign.finish)).toMatchObject({ code: "passkeyRejected" });
+  });
+});
+
 describe("passkey login", () => {
   beforeEach(reopenSetup);
 
