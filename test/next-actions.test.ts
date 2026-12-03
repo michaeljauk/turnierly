@@ -42,8 +42,8 @@ const shown = (snap: DaySnapshot) =>
   nextActions(snap).map((a) =>
     a.kind === "match"
       ? `${a.live ? "live" : "next"} ${a.match.number} -> ${a.step}`
-      : a.kind === "waiting"
-        ? `waiting ${a.match.number} -> ${a.step}`
+      : a.kind === "waiting" || a.kind === "queued"
+        ? `${a.kind} ${a.match.number} -> ${a.step}`
         : a.kind === "decision"
           ? `decide ${a.group.name} by ${a.decider} -> ${a.step}`
           : `${a.kind} -> ${a.step}`,
@@ -60,32 +60,108 @@ describe("next actions", () => {
   it("leads with the running match and the next match of each free field, each to its result entry", () => {
     const matches = [1, 2, 3, 4, 5, 6].map((n) => match(n, n <= 2 ? "final" : "scheduled"));
     matches[2] = match(3, "live");
-    expect(shown(day(matches))).toEqual(["live 3 -> results", "next 4 -> results"]);
+    expect(shown(day(matches))).toEqual([
+      "live 3 -> results",
+      "queued 5 -> results",
+      "next 4 -> results",
+    ]);
   });
 
-  it("offers no next match on a field where a match is running", () => {
+  it("offers no match to start on a field where a match is running, and queues the ones behind it", () => {
     expect(shown(day([match(1, "live"), match(2), match(3)]))).toEqual([
       "live 1 -> results",
+      "queued 3 -> results",
       "next 2 -> results",
     ]);
   });
 
-  it("offers no next match at all when the only field has a running match", () => {
+  describe("with one field", () => {
     const onlyField = (n: number, status: Status = "scheduled") => ({
       ...match(n, status),
       field: 1,
     });
-    expect(shown(day([onlyField(1, "live"), onlyField(2), onlyField(3)]))).toEqual([
-      "live 1 -> results",
-    ]);
-    expect(shown(day([onlyField(1, "final"), onlyField(2), onlyField(3)]))).toEqual([
-      "next 2 -> results",
-    ]);
+
+    it("lists the next two matches behind the running match, without a result link to start them", () => {
+      const matches = [
+        onlyField(1, "final"),
+        onlyField(2, "live"),
+        ...[3, 4, 5, 6].map((n) => onlyField(n)),
+      ];
+      expect(shown(day(matches))).toEqual([
+        "live 2 -> results",
+        "queued 3 -> results",
+        "queued 4 -> results",
+      ]);
+    });
+
+    it("lists what is left when fewer than two matches follow", () => {
+      expect(shown(day([onlyField(1, "live"), onlyField(2)]))).toEqual([
+        "live 1 -> results",
+        "queued 2 -> results",
+      ]);
+      expect(shown(day([onlyField(1, "live")]))).toEqual(["live 1 -> results"]);
+    });
+
+    it("offers the first match to start when none runs", () => {
+      expect(shown(day([onlyField(1, "final"), onlyField(2), onlyField(3)]))).toEqual([
+        "next 2 -> results",
+      ]);
+    });
+
+    it("queues the matches by kick-off, whatever the order of the list", () => {
+      const matches = [onlyField(5), onlyField(3), onlyField(1, "live"), onlyField(4)];
+      expect(shown(day(matches))).toEqual([
+        "live 1 -> results",
+        "queued 3 -> results",
+        "queued 4 -> results",
+      ]);
+    });
   });
 
-  it("shows two running matches first, by kick-off, and no next match while every field is busy", () => {
+  describe("with four fields", () => {
+    const onField = (n: number, field: number, status: Status = "scheduled") => ({
+      ...match(n, status),
+      field,
+      scheduledAt: `2027-01-09T${String(9 + Math.floor(n / 10)).padStart(2, "0")}:00`,
+    });
+
+    it("queues the next two matches under the running match of each field", () => {
+      const matches = [
+        onField(1, 1, "live"),
+        onField(2, 2, "live"),
+        onField(11, 1),
+        onField(12, 1),
+        onField(13, 1),
+        onField(14, 2),
+        onField(15, 3),
+        onField(16, 4),
+      ];
+      expect(shown(day(matches))).toEqual([
+        "live 1 -> results",
+        "queued 11 -> results",
+        "queued 12 -> results",
+        "live 2 -> results",
+        "queued 14 -> results",
+        "next 15 -> results",
+        "next 16 -> results",
+      ]);
+    });
+
+    it("lists no queue for a field without a running match", () => {
+      const matches = [onField(1, 1), onField(2, 2), onField(11, 1), onField(12, 2)];
+      expect(shown(day(matches))).toEqual(["next 1 -> results", "next 2 -> results"]);
+    });
+  });
+
+  it("shows two running matches first, by kick-off, with the matches behind each", () => {
     const matches = [match(4, "live"), match(3, "live"), match(6), match(5), match(7)];
-    expect(shown(day(matches))).toEqual(["live 3 -> results", "live 4 -> results"]);
+    expect(shown(day(matches))).toEqual([
+      "live 3 -> results",
+      "queued 5 -> results",
+      "queued 7 -> results",
+      "live 4 -> results",
+      "queued 6 -> results",
+    ]);
   });
 
   it("offers the first match by kick-off on a free field, also when its time has passed", () => {

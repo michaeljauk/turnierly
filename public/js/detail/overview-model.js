@@ -2,15 +2,37 @@
 // step. Pure, so that a test can run it without a page.
 
 /**
- * @typedef {{ status?: string, groupId?: string | null }} OverviewMatch
+ * @typedef {{ status?: string, groupId?: string | null, stageId?: string }} OverviewMatch
+ * @typedef {{ stageId?: string } & Record<string, unknown>} OverviewGroup
+ * @typedef {{ id: string, kind: string, order: number }} OverviewStage
  * @typedef {{
  *   visibility: string,
- *   state: { teams: unknown[], groups: unknown[], matches: OverviewMatch[] },
+ *   state: {
+ *     teams: unknown[],
+ *     groups: OverviewGroup[],
+ *     matches: OverviewMatch[],
+ *     stages?: OverviewStage[],
+ *   },
  *   groups?: { table: { rows: { needsDecider?: string | null }[] } }[],
  *   helperLinks?: { revokedAt?: string | null }[],
  * }} OverviewSnapshot
  * @typedef {"teams" | "groups" | "schedule" | "publish" | "results"} NextStep
  */
+
+/**
+ * Tells whether a group or a match belongs to the final round: it sits in a stage after the
+ * first group stage, so a final that is played as a follow-up group counts as the final, not as
+ * one more group.
+ *
+ * @param {OverviewSnapshot["state"]} state
+ * @returns {(item: { stageId?: string }) => boolean}
+ */
+function inFinalRound(state) {
+  const first = [...(state.stages ?? [])]
+    .sort((a, b) => a.order - b.order)
+    .find((stage) => stage.kind === "group");
+  return (item) => first !== undefined && item.stageId !== undefined && item.stageId !== first.id;
+}
 
 /**
  * Counts of the snapshot that the overview lines name.
@@ -19,11 +41,14 @@
  */
 export function overviewCounts(snap) {
   const matches = snap.state.matches ?? [];
+  const isFinalRound = inFinalRound(snap.state);
   return {
     teams: (snap.state.teams ?? []).length,
-    groups: (snap.state.groups ?? []).length,
+    groups: (snap.state.groups ?? []).filter((group) => !isFinalRound(group)).length,
     matches: matches.length,
-    finalsMatches: matches.filter((m) => m.groupId === null || m.groupId === undefined).length,
+    finalsMatches: matches.filter(
+      (m) => m.groupId === null || m.groupId === undefined || isFinalRound(m),
+    ).length,
     played: matches.filter((m) => m.status === "final").length,
     live: matches.filter((m) => m.status === "live").length,
     helperLinks: (snap.helperLinks ?? []).filter((link) => !link.revokedAt).length,

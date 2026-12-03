@@ -954,6 +954,9 @@ function conflictText(c) {
 
 function renderSchedule() {
   const parts = [h("h2", { text: t.steps.schedule })];
+  // With one field the column says nothing. Its cells stay in the row, hidden, because the phone
+  // layout addresses the cells by position.
+  const fieldHidden = !hasSeveralFields(snap.matches);
   const stages = [...snap.state.stages].sort((a, b) => a.order - b.order);
   draft.order ??= {};
   for (const stage of stages) {
@@ -1001,7 +1004,7 @@ function renderSchedule() {
                       {},
                       h("th", { scope: "col", text: t.schedule.match }),
                       h("th", { scope: "col", text: t.schedule.time }),
-                      h("th", { scope: "col", text: t.schedule.field }),
+                      h("th", { scope: "col", text: t.schedule.field, hidden: fieldHidden }),
                       h("th", { scope: "col", text: t.schedule.group }),
                       h("th", { scope: "col", text: t.schedule.home }),
                       h("th", { scope: "col", text: t.schedule.away }),
@@ -1022,7 +1025,7 @@ function renderSchedule() {
                           { class: `sortable${conflictIds.has(m.id) ? " conflict" : ""}` },
                           h("td", { text: m.number }),
                           h("td", { text: changed ? "…" : timeOf(m.scheduledAt) }),
-                          h("td", { text: changed ? "…" : m.field }),
+                          h("td", { text: changed ? "…" : m.field, hidden: fieldHidden }),
                           h("td", {}, matchContext(snap, m), chipFor(m)),
                           h("td", { text: participantName(snap, m.home) }),
                           h("td", { text: participantName(snap, m.away) }),

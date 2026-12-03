@@ -176,7 +176,12 @@ describe("tournament overview", () => {
   const snap = (o: Partial<OverviewSnapshot["state"]> & { visibility?: string }) =>
     ({
       visibility: o.visibility ?? "draft",
-      state: { teams: o.teams ?? [], groups: o.groups ?? [], matches: o.matches ?? [] },
+      state: {
+        teams: o.teams ?? [],
+        groups: o.groups ?? [],
+        matches: o.matches ?? [],
+        stages: o.stages,
+      },
       groups: [],
       helperLinks: [{ revokedAt: null }, { revokedAt: "2027-01-09T08:00:00Z" }],
     }) satisfies OverviewSnapshot;
@@ -185,9 +190,9 @@ describe("tournament overview", () => {
     const steps = [
       snap({}),
       snap({ teams: [1] }),
-      snap({ teams: [1], groups: [1] }),
-      snap({ teams: [1], groups: [1], matches: [{ groupId: "A" }] }),
-      snap({ teams: [1], groups: [1], matches: [{ groupId: "A" }], visibility: "public" }),
+      snap({ teams: [1], groups: [{}] }),
+      snap({ teams: [1], groups: [{}], matches: [{ groupId: "A" }] }),
+      snap({ teams: [1], groups: [{}], matches: [{ groupId: "A" }], visibility: "public" }),
     ].map((s) => nextStep(overviewCounts(s)));
     expect(steps).toEqual(["teams", "groups", "schedule", "publish", "results"]);
   });
@@ -196,7 +201,7 @@ describe("tournament overview", () => {
     const counts = overviewCounts(
       snap({
         teams: [1, 2],
-        groups: [1],
+        groups: [{}],
         matches: [
           { groupId: "A", status: "final" },
           { groupId: "A", status: "live" },
@@ -207,5 +212,41 @@ describe("tournament overview", () => {
     expect(counts).toMatchObject({ matches: 3, played: 1, live: 1, finalsMatches: 1 });
     expect(counts.helperLinks).toBe(1);
     expect(setupChecklist(counts).map((item) => item.done)).toEqual([true, true, true, true, true]);
+  });
+
+  describe("a final played as a follow-up group", () => {
+    const stages = [
+      { id: "groups", kind: "group", order: 1 },
+      { id: "final", kind: "group", order: 2 },
+    ];
+    const followUp = snap({
+      teams: [1, 2, 3, 4],
+      stages,
+      groups: [{ stageId: "groups" }, { stageId: "final" }],
+      matches: [
+        { groupId: "ga", stageId: "groups", status: "final" },
+        { groupId: "gf", stageId: "final", status: "scheduled" },
+      ],
+    });
+
+    it("counts as the final round, not as a second group", () => {
+      const counts = overviewCounts(followUp);
+      expect(counts).toMatchObject({ groups: 1, finalsMatches: 1, matches: 2 });
+      expect(setupChecklist(counts).find((item) => item.step === "finals")?.done).toBe(true);
+    });
+
+    it("counts a group of the first stage whatever the order of the stages", () => {
+      const reversed = { ...followUp, state: { ...followUp.state, stages: [...stages].reverse() } };
+      expect(overviewCounts(reversed)).toMatchObject({ groups: 1, finalsMatches: 1 });
+    });
+
+    it("counts every group and no final round when there is no later stage", () => {
+      const twoGroups = snap({
+        stages: [stages[0] as never],
+        groups: [{ stageId: "groups" }, { stageId: "groups" }],
+        matches: [{ groupId: "ga", stageId: "groups" }],
+      });
+      expect(overviewCounts(twoGroups)).toMatchObject({ groups: 2, finalsMatches: 0 });
+    });
   });
 });

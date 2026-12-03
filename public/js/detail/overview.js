@@ -20,7 +20,9 @@ function stateText(step, counts, snap) {
     case "teams":
       return fmt(t.detail.teamsCount, { n: counts.teams });
     case "groups":
-      return fmt(t.detail.groupsCount, { n: counts.groups });
+      return counts.groups === 1
+        ? t.detail.groupsCountOne
+        : fmt(t.detail.groupsCount, { n: counts.groups });
     case "schedule":
       return fmt(t.detail.matchesCount, { n: counts.matches });
     case "finals":
@@ -116,6 +118,18 @@ function waitingRow(snap, match) {
   );
 }
 
+/** A match that follows a running match on its field: it names its place in line and opens nothing. */
+function queuedRow(snap, match) {
+  return h(
+    "div",
+    { class: "next-queued" },
+    matchParts(snap, match, {
+      live: false,
+      closing: h("span", { class: "next-go", text: t.detail.queued }),
+    }),
+  );
+}
+
 /** The step that a draft tournament still needs, next to the matches of the day. */
 function stepRow(nav, step) {
   return stepLink(nav, {
@@ -136,6 +150,8 @@ function dayRow(nav, snap, action) {
       return matchLink(nav, snap, action.match, action.live);
     case "waiting":
       return waitingRow(snap, action.match);
+    case "queued":
+      return queuedRow(snap, action.match);
     case "step":
       return stepRow(nav, action.step);
     default:

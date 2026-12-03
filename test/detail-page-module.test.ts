@@ -286,6 +286,33 @@ const awayGoalInMatchTwo = (next: Day) => {
   next.matches[1] = { ...next.matches[1], score: { home: 1, away: 1 } } as never;
 };
 
+/**
+ * Puts the matches of the day snapshot on these fields. Entries after the fourth add matches
+ * that wait on their field, so that a field has more than one match to wait for.
+ */
+const onFields = (fields: number[]) => (snapshot: Day) => {
+  snapshot.matches.forEach((m, i) => {
+    (m as { field: number }).field = fields[i] as number;
+  });
+  for (const [i, field] of fields.slice(4).entries()) {
+    const number = 5 + i;
+    snapshot.matches.push({
+      ...snapshot.matches[3],
+      id: `m${number}`,
+      number,
+      field,
+      scheduledAt: "2027-01-09T09:30",
+    } as never);
+  }
+};
+
+/** The group stage that the schedule step lists the matches under. */
+const withGroupStage = (snapshot: Day) => {
+  snapshot.state.stages = [
+    { id: "groups", kind: "group", order: 1, matchMinutes: 10, pauseMinutes: 2, fields: 2 },
+  ] as never;
+};
+
 const makeDraft = (snapshot: Day) => {
   snapshot.visibility = "draft";
 };
@@ -404,6 +431,53 @@ describe("overview on the tournament day", () => {
     expect(publish?.classes()).not.toContain("next-decision");
     await publish?.fire("click");
     expect(page.pushed.at(-1)).toBe("/admin/t/cup?step=publish");
+  });
+
+  const queuedRows = (page: Page) => page.step.find((n) => n.attrs.class === "next-queued");
+
+  it("lists the match behind a running match as a Danach row without a link, before the next match to start", async () => {
+    const page = await openAdmin({ day: true });
+    const rows = queuedRows(page);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.text()).toContain("Danach");
+    expect(rows[0]?.text()).toContain("FC Team 2");
+    expect(rows[0]?.find((n) => n.tag === "a")).toHaveLength(0);
+    const order = page.step
+      .find((n) => n.attrs["data-match"] !== undefined || n.attrs.class === "next-queued")
+      .map((n) => n.attrs["data-match"] ?? "queued");
+    expect(order).toEqual(["m2", "queued", "m3"]);
+  });
+
+  it("reads as one queue with one field: the running match, two Danach rows, no field label", async () => {
+    const page = await openAdmin({ day: true, change: onFields([1, 1, 1, 1, 1, 1]) });
+    expect(queuedRows(page).map((row) => row.text())).toEqual([
+      expect.stringContaining("FC Team 1"),
+      expect.stringContaining("FC Team 2"),
+    ]);
+    expect(queuedRows(page).every((row) => row.text().includes("Danach"))).toBe(true);
+    const links = page.step.find((n) => n.tag === "a" && n.attrs["data-match"] !== undefined);
+    expect(links.map((a) => a.attrs["data-match"])).toEqual(["m2"]);
+    expect(page.step.text()).not.toContain("Feld");
+  });
+
+  it("queues the matches behind each running match of four fields, and names the field", async () => {
+    const page = await openAdmin({
+      day: true,
+      change: (snapshot) => {
+        onFields([1, 2, 3, 2, 3, 3])(snapshot);
+        snapshot.matches[2] = {
+          ...snapshot.matches[2],
+          status: "live",
+          score: { home: 0, away: 0 },
+        } as never;
+      },
+    });
+    const sequence = page.step
+      .find((n) => n.attrs["data-match"] !== undefined || n.attrs.class === "next-queued")
+      .map((n) => n.attrs["data-match"] ?? `queued ${/Spiel (\d+)/.exec(n.text())?.[1]}`);
+    expect(sequence).toEqual(["m2", "queued 4", "m3", "queued 5", "queued 6"]);
+    expect(queuedRows(page)[0]?.text()).toContain("Feld 2");
+    expect(queuedRows(page)[1]?.text()).toContain("Feld 3");
   });
 
   it("shows a match whose teams are not decided as waiting, without a link", async () => {
@@ -724,6 +798,84 @@ const auditRequests = (page: Page) => page.requests.filter((path) => path.includ
 const reloads = (page: Page) => page.requests.filter((path) => path.endsWith("/state"));
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("final round that is played as a follow-up group", () => {
+  /** One group of four teams in the group stage, and the final as a group of its own. */
+  const withFollowUpFinal = (snapshot: Day) => {
+    withGroupStage(snapshot);
+    snapshot.state.stages.push({
+      id: "final",
+      kind: "group",
+      order: 2,
+      matchMinutes: 10,
+      pauseMinutes: 2,
+      fields: 1,
+    } as never);
+    snapshot.state.groups = [
+      { ...snapshot.state.groups[0], stageId: "groups" },
+      { ...snapshot.state.groups[0], id: "gf", name: "Finale", stageId: "final" },
+    ] as never;
+    snapshot.matches.push({
+      ...snapshot.matches[3],
+      id: "m5",
+      number: 5,
+      stageId: "final",
+      groupId: "gf",
+    } as never);
+  };
+
+  const lineOf = (page: Page, label: string) =>
+    page.step.find((n) => n.tag === "li" && n.find((a) => a.text() === label).length > 0)[0];
+
+  it("counts one group and a final round that is set up", async () => {
+    const page = await openAdmin({ day: true, change: withFollowUpFinal });
+    expect(lineOf(page, "Gruppen")?.text()).toContain("1 Gruppe");
+    const finals = lineOf(page, "Finalrunde");
+    expect(finals?.text()).not.toContain("optional");
+    expect(finals?.attrs.class).toContain("done");
+  });
+
+  it("still counts every group of a tournament without a later stage", async () => {
+    const page = await openAdmin({
+      day: true,
+      change: (snapshot) => {
+        withGroupStage(snapshot);
+        snapshot.state.groups = [
+          { ...snapshot.state.groups[0], stageId: "groups" },
+          { ...snapshot.state.groups[0], id: "gb", name: "Gruppe B", stageId: "groups" },
+        ] as never;
+      },
+    });
+    expect(lineOf(page, "Gruppen")?.text()).toContain("2 Gruppen");
+    expect(lineOf(page, "Finalrunde")?.text()).toContain("optional");
+  });
+});
+
+describe("schedule step", () => {
+  const headers = (page: Page) =>
+    page.step.find((n) => n.tag === "th" && !n.hidden).map((n) => n.text());
+  const hiddenCells = (page: Page) =>
+    page.step.find((n) => (n.tag === "th" || n.tag === "td") && n.hidden);
+
+  it("shows no field column with one field", async () => {
+    const page = await openAdmin({
+      day: true,
+      step: "schedule",
+      change: (snapshot) => {
+        withGroupStage(snapshot);
+        onFields([1, 1, 1, 1])(snapshot);
+      },
+    });
+    expect(headers(page)).not.toContain("Feld");
+    expect(hiddenCells(page)).toHaveLength(5);
+  });
+
+  it("shows the field column with several fields", async () => {
+    const page = await openAdmin({ day: true, step: "schedule", change: withGroupStage });
+    expect(headers(page)).toContain("Feld");
+    expect(hiddenCells(page)).toHaveLength(0);
+  });
+});
 
 describe("speed measurement of a step change", () => {
   it("times a step from the click to the drawn step", async () => {
