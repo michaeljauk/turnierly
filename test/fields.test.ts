@@ -1,7 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { fieldFree, hasSeveralFields, planFields } from "../public/js/fields.js";
+import { fieldFree, fieldNounOf, hasSeveralFields, planFields } from "../public/js/fields.js";
 
 /** The rules of the playing areas that every page shares. */
+
+describe("word of a snapshot", () => {
+  it("is the word the tournament chose", () => {
+    for (const fieldNoun of ["field", "table", "court"]) {
+      expect(fieldNounOf({ tournament: { fieldNoun } })).toBe(fieldNoun);
+    }
+  });
+
+  it("is field for a snapshot of an older server, which has no word", () => {
+    expect(fieldNounOf({ tournament: {} })).toBe("field");
+    expect(fieldNounOf({})).toBe("field");
+    expect(fieldNounOf(null)).toBe("field");
+  });
+
+  it("is field for a word this page does not know", () => {
+    expect(fieldNounOf({ tournament: { fieldNoun: "hall" } })).toBe("field");
+  });
+});
 
 describe("several fields", () => {
   it("is true only when the matches use more than one field", () => {

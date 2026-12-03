@@ -1,3 +1,4 @@
+import { DEFAULT_FIELD_NOUN, type FieldNoun } from "../../public/js/fields.js";
 import { type FinalRanking, finalRanking } from "../core/final-ranking";
 import type { Issue } from "../core/issues";
 import {
@@ -47,6 +48,8 @@ export interface PublicSnapshot {
      * rows, no live table, no shoot-out order and no final ranking rows.
      */
     hideRanking: boolean;
+    /** What the pages call a playing area. A snapshot of an older server has no such key. */
+    fieldNoun: FieldNoun;
   };
   teams: { id: string; name: string; shortName: string | null }[];
   stages: {
@@ -266,6 +269,7 @@ function buildFullSnapshot(
       lotsDrawn: s.lotSeed !== undefined,
       sponsor: meta.sponsor ?? null,
       hideRanking: meta.hideRanking ?? false,
+      fieldNoun: meta.fieldNoun ?? DEFAULT_FIELD_NOUN,
     },
     teams: state.teams.map((t) => ({ id: t.id, name: t.name, shortName: t.shortName ?? null })),
     stages: [...state.stages]

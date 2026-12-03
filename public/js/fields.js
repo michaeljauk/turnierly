@@ -1,5 +1,23 @@
-// The playing areas of a tournament and when a page names them. Every page takes the rules from
-// here, and the room imports them too. Pure: no page, no DOM.
+// The playing areas of a tournament: what they are called and when a page names them. A
+// tournament calls them fields, tables or courts (`tournament.fieldNoun`). Every page takes the
+// word and the rules from here, and the room imports the list of words, so the pages, the room
+// and the API agree. Pure: no page, no DOM.
+
+/** The words a tournament can choose for its playing areas. */
+export const FIELD_NOUNS = Object.freeze(/** @type {const} */ (["field", "table", "court"]));
+
+/** The word of a tournament that chose none: older rooms and older snapshots. */
+export const DEFAULT_FIELD_NOUN = "field";
+
+/**
+ * The word of a snapshot. A snapshot of an older server has no `fieldNoun` and reads "field", and
+ * so does a word this page does not know.
+ *
+ * @param {{ tournament?: { fieldNoun?: string } } | null | undefined} snapshot
+ * @returns {"field" | "table" | "court"}
+ */
+export const fieldNounOf = (snapshot) =>
+  FIELD_NOUNS.find((known) => known === snapshot?.tournament?.fieldNoun) ?? DEFAULT_FIELD_NOUN;
 
 /**
  * True when the matches use more than one field. Judged on all matches of the tournament, so the

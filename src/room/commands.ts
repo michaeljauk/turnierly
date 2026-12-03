@@ -11,6 +11,7 @@ import { evaluateTournament } from "../core/resolve";
 import type { Conflict, MatchSpec } from "../core/schedule";
 import { retime, scheduleGroupStage, scheduleSpecs } from "../core/schedule";
 import { groupSchema, scoreSchema, settingsSchema, stageSchema, teamSchema } from "../core/schema";
+import { FIELD_NOUNS } from "../../public/js/fields.js";
 import { decidingPenalties, needsWinner, penaltiesAllowed } from "../../public/js/match-rules.js";
 import { cleanTeamName } from "../../public/js/team-name.js";
 import { renameTeam } from "../core/teams";
@@ -199,6 +200,8 @@ export const adminCommandSchema = z.discriminatedUnion("type", [
     venue: z.string().trim().min(1).max(120).nullable(),
     sponsor: sponsorSchema.nullable(),
     hideRanking: z.boolean(),
+    /** Optional: a client that does not know it sends none, and the stored word stays. */
+    fieldNoun: z.enum(FIELD_NOUNS).optional(),
   }),
   z.object({ type: z.literal("setVisibility"), expectedVersion, visibility: visibilitySchema }),
   z.object({
