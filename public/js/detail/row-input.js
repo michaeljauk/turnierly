@@ -31,7 +31,8 @@ export const resultKey = ({ status, score, penalties, home, away }) =>
 
 /**
  * A score input value as the number a save sends for it, so that "03" and "3" are equal. A
- * cleared field saves as 0, so it counts as 0.
+ * cleared field saves as 0, so it counts as 0. An input that does not exist (undefined) reads as
+ * NaN, which is equal to no number.
  *
  * @param {string | undefined} value
  */
@@ -68,7 +69,7 @@ export function keepRowInput({ before, fresh }) {
   const unchanged = fresh.key === before.key;
   const expected = (/** @type {string} */ name) => before.typed[name] ?? before.shown[name];
   const differs = (/** @type {string} */ name) =>
-    !(name in fresh.values) || scoreOf(fresh.values[name]) !== scoreOf(expected(name));
+    scoreOf(fresh.values[name]) !== scoreOf(expected(name));
   const lost = (/** @type {string} */ name) =>
     unchanged ? !(name in fresh.values) : pairOf(name, Object.keys(before.shown)).some(differs);
   return {
