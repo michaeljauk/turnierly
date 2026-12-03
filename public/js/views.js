@@ -15,7 +15,7 @@ import {
   timeOf,
 } from "./core.js";
 import { emptyText, planPending } from "./empty-states.js";
-import { hasSeveralFields } from "./field-chip.js";
+import { hasSeveralFields } from "./fields.js";
 import { qrPath } from "./qr.js";
 import { scoreParts } from "./score.js";
 

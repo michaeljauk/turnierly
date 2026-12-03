@@ -3,7 +3,7 @@
 
 import { dateText, fill, h, readData, slot, t } from "./core.js";
 import { emptyText } from "./empty-states.js";
-import { hasSeveralFields } from "./field-chip.js";
+import { hasSeveralFields } from "./fields.js";
 import { bracketHeading, groupTables, qrCode, renderHeader, scheduleTable } from "./views.js";
 
 const snapshot = readData("turnierwand-snapshot");

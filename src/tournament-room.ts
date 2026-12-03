@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
-import { hasSeveralFields } from "../public/js/field-chip.js";
+import { hasSeveralFields } from "../public/js/fields.js";
 import { randomId, randomToken, sha256Hex } from "./auth/crypto";
 import type { Issue } from "./core/issues";
 import type { ErrorCode } from "./errors";

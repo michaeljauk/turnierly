@@ -14,7 +14,7 @@ import {
   t,
   timeOf,
 } from "../core.js";
-import { hasSeveralFields } from "../field-chip.js";
+import { hasSeveralFields } from "../fields.js";
 import { nextActions } from "./next-actions.js";
 import { overviewCounts, setupChecklist } from "./overview-model.js";
 import { stepLabel, stepLink } from "./parts.js";

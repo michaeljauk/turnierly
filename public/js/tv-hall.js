@@ -4,7 +4,7 @@
 
 import { fill, fmt, h, scoreText, slot, participantName, t } from "./core.js";
 import { emptyText } from "./empty-states.js";
-import { hasSeveralFields } from "./field-chip.js";
+import { hasSeveralFields } from "./fields.js";
 import {
   changedScores,
   createRotation,

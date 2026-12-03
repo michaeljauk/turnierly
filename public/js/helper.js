@@ -24,8 +24,8 @@ import {
 } from "./core.js";
 import { planPending } from "./empty-states.js";
 import { createHelperActions } from "./helper-actions.js";
-import { hasSeveralFields } from "./field-chip.js";
-import { fieldOf, helperView, planFields, shownField } from "./helper-view.js";
+import { hasSeveralFields, planFields } from "./fields.js";
+import { fieldOf, helperView, shownField } from "./helper-view.js";
 import { connectLive } from "./live.js";
 import { COMMAND_TIMEOUT_MS } from "./net.js";
 import { rollsBack, snapshotGate } from "./optimistic.js";

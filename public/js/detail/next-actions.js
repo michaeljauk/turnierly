@@ -5,7 +5,7 @@
 // step is next, or when a match is running or played, also while the tournament is a draft. Pure,
 // so that a test can run it without a page.
 
-import { fieldFree } from "../field-free.js";
+import { fieldFree } from "../fields.js";
 import { nextStep, overviewCounts } from "./overview-model.js";
 
 /**
