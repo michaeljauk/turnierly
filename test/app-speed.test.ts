@@ -146,6 +146,53 @@ describe("versioned assets", () => {
     );
   });
 
+  it("serves every module that a page preloads or imports, also those in subfolders", async () => {
+    const served: string[] = [];
+    for (const page of Object.keys(MODULE_GRAPH)) {
+      for (const file of new Set([page, ...(MODULE_GRAPH[page] ?? []), ...closure(page)])) {
+        const res = await call(`/v/a1b2c3d4e5f6/js/${file}`);
+        expect({ page, file, status: res.status }).toEqual({ page, file, status: 200 });
+        expect(res.headers.get("content-type") ?? "").toContain("javascript");
+        expect(res.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+        await res.arrayBuffer();
+        served.push(file);
+      }
+    }
+    // A graph without the subfolder modules would pass the loop above.
+    expect(served).toContain("detail/row-input.js");
+    expect(served).toContain("detail/overview.js");
+  });
+
+  it("serves subfolders of the module folder only, with plain lowercase names", async () => {
+    // Without the asset binding, a path that passes the name rule answers 307 to the plain file
+    // and any other path answers 404, so the rule shows without a file behind the path.
+    const app = new Hono<AppEnv>();
+    app.get("/v/*", serveVersionedAsset);
+    const answer = async (path: string) =>
+      app.request(`https://turnierwand.example/v/a1b2c3d4e5f6${path}`, {}, {
+        ...env,
+        ASSETS: undefined,
+      } as unknown as Env);
+    const nested = await answer("/js/detail/row-input.js");
+    expect(nested.status).toBe(307);
+    expect(nested.headers.get("location")).toBe("/js/detail/row-input.js");
+    expect((await answer("/js/a/b/c.js")).status).toBe(307);
+    for (const path of [
+      "/js/detail/..%2Fcore.js",
+      "/js/detail/%2E%2E%2Fsrc%2Findex.tsx",
+      "/js/detail//row-input.js",
+      "/js/Detail/row-input.js",
+      "/js/detail/Row_Input.js",
+      "/js/detail/.row-input.js",
+      "/js/detail/",
+      "/js/detail/row-input.d.ts",
+      "/css/detail/detail.css",
+      "/fonts/x/y.woff2",
+    ]) {
+      expect({ path, status: (await answer(path)).status }).toEqual({ path, status: 404 });
+    }
+  });
+
   it("serves the current build for a year and another version without caching", async () => {
     const current = await call("/v/a1b2c3d4e5f6/js/core.js");
     expect(current.status).toBe(200);

@@ -228,6 +228,16 @@ export const MODULE_GRAPH: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 
+/**
+ * The paths that a versioned URL may name. Every folder and file name is lowercase letters,
+ * digits and hyphens, so a path cannot hold `..`, an empty segment or a dot file. Modules may sit
+ * in subfolders (`js/detail/`); styles, fonts and images stay at their one level.
+ */
+const NAME = "[a-z0-9-]+";
+const ASSET_PATH = new RegExp(
+  `^/js/(?:${NAME}/)*${NAME}\\.js$|^/css/${NAME}\\.css$|^/fonts/${NAME}\\.woff2$|^/${NAME}\\.svg$`,
+);
+
 /** `immutable` for a year: the URL changes with every deploy. */
 const IMMUTABLE = "public, max-age=31536000, immutable";
 
@@ -241,15 +251,9 @@ export async function serveVersionedAsset(c: Context<AppEnv>): Promise<Response>
   const match = /^\/v\/([0-9a-z]{1,40})(\/.+)$/.exec(url.pathname);
   if (!match) return c.notFound();
   const [, version, path] = match as unknown as [string, string, string];
-  // Only CSS, JavaScript, the fonts that app.css names and images: the asset folder holds
-  // nothing else that a page loads.
-  if (
-    !/^\/(?:css|js)\/[a-z0-9-]+\.(?:css|js)$|^\/fonts\/[a-z0-9-]+\.woff2$|^\/[a-z0-9-]+\.svg$/.test(
-      path,
-    )
-  ) {
-    return c.notFound();
-  }
+  // Only CSS, JavaScript (also in subfolders), the fonts that app.css names and images: the
+  // asset folder holds nothing else that a page loads.
+  if (!ASSET_PATH.test(path)) return c.notFound();
   // A config without the binding (an instance config from before this version): the plain path
   // is a static file, so the page keeps its CSS and JavaScript. scripts/deploy.sh refuses such a
   // config; this covers a deploy without it.
