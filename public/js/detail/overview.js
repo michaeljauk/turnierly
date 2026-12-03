@@ -15,6 +15,12 @@ import { DAY_STEPS, HOME } from "./structure.js";
 /** "1 Spiel", "4 Spiele". */
 const matchesText = (n) => (n === 1 ? t.detail.matchesCountOne : fmt(t.detail.matchesCount, { n }));
 
+/** "0 von 1 Spiel gespielt", "2 von 4 Spielen gespielt". */
+const playedText = ({ played, matches }) =>
+  matches === 1
+    ? fmt(t.detail.playedCountOne, { played })
+    : fmt(t.detail.playedCount, { played, total: matches });
+
 /** The short state of a step, next to its name. */
 function stateText(step, counts, snap) {
   switch (step) {
@@ -33,10 +39,7 @@ function stateText(step, counts, snap) {
     case "helpers":
       return fmt(t.detail.linksCount, { n: counts.helperLinks });
     case "results":
-      return [
-        fmt(t.detail.playedCount, { played: counts.played, total: counts.matches }),
-        counts.live ? fmt(t.detail.liveCount, { n: counts.live }) : null,
-      ]
+      return [playedText(counts), counts.live ? fmt(t.detail.liveCount, { n: counts.live }) : null]
         .filter(Boolean)
         .join(", ");
     case "decisions":

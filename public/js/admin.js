@@ -1096,7 +1096,15 @@ function renderFinals() {
   const later = laterStages()[0];
   const laterMatches = later ? snap.matches.filter((m) => m.stageId === later.id) : [];
   if (later && laterMatches.length) {
-    parts.push(h("p", { class: "hint", text: fmt(t.finals.current, { n: laterMatches.length }) }));
+    parts.push(
+      h("p", {
+        class: "hint",
+        text:
+          laterMatches.length === 1
+            ? t.finals.currentOne
+            : fmt(t.finals.current, { n: laterMatches.length }),
+      }),
+    );
   }
   const kinds = [
     ["none", t.finals.none],

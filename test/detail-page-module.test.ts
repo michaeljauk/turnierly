@@ -870,6 +870,38 @@ describe("final round that is played as a follow-up group", () => {
     expect(lineOf(page, "Spielplan")?.text()).not.toContain("1 Spiele");
   });
 
+  it("counts the played matches of a one-match tournament in the singular", async () => {
+    const page = await openAdmin({
+      day: true,
+      change: (snapshot) => {
+        snapshot.matches.length = 1;
+      },
+    });
+    expect(lineOf(page, "Ergebnisse")?.text()).toContain("1 von 1 Spiel gespielt");
+  });
+
+  it("counts the played matches of several matches in the plural", async () => {
+    const page = await openAdmin({ day: true });
+    expect(lineOf(page, "Ergebnisse")?.text()).toContain("von 4 Spielen gespielt");
+  });
+
+  it("names one match of the current final round in the singular on the finals step", async () => {
+    const page = await openAdmin({ day: true, step: "finals", change: withFollowUpFinal });
+    expect(page.step.text()).toContain("Aktuelle Finalrunde: 1 Spiel.");
+  });
+
+  it("names two matches of the current final round in the plural on the finals step", async () => {
+    const page = await openAdmin({
+      day: true,
+      step: "finals",
+      change: (snapshot) => {
+        withFollowUpFinal(snapshot);
+        snapshot.matches.push({ ...snapshot.matches[4], id: "m6", number: 6 } as never);
+      },
+    });
+    expect(page.step.text()).toContain("Aktuelle Finalrunde: 2 Spiele.");
+  });
+
   it("still counts every group of a tournament without a later stage", async () => {
     const page = await openAdmin({
       day: true,
