@@ -102,6 +102,7 @@ export const MODULE_GRAPH: Readonly<Record<string, readonly string[]>> = {
     "qr.js",
     "helper-view.js",
     "field-free.js",
+    "detail/helper-form.js",
     "detail/next-actions.js",
     "detail/overview.js",
     "detail/overview-model.js",

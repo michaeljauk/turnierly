@@ -45,6 +45,7 @@ import { logoValidity, revealInvalid, zoneOptions } from "./settings-form.js";
 import { fieldChip, qrCode } from "./views.js";
 import { overviewBack, renderOverview } from "./detail/overview.js";
 import { keepRowInput, lostInputNotice, resultKey } from "./detail/row-input.js";
+import { readHelperForm, writeHelperForm } from "./detail/helper-form.js";
 import { freshRowOf, readRowInput, writeRowInput } from "./detail/row-dom.js";
 import {
   arrangeSettings,
@@ -64,7 +65,7 @@ const api = whileAlive(pageLife(), request);
 let snap = readData("turnierwand-snapshot");
 const base = `/api/v1/admin/tournaments/${page.slug}`;
 /** Steps with forms the organiser types into. A live update does not redraw them. */
-const FORM_STEPS = new Set(["settings", "teams", "groups", "finals", "helpers"]);
+const FORM_STEPS = new Set(["settings", "teams", "groups", "finals"]);
 const CRITERIA = [
   "points",
   "goalDifference",
@@ -2013,16 +2014,20 @@ const linkId = (link) =>
  * Draws the step again for a change from outside. Every results row is drawn fresh, so no row
  * shows a score or a button from before the change. What the organiser typed or focused in a row
  * comes back as `keepRowInput` decides, and a dropped entry is named in the notice. On the
- * overview, the link that had the focus gets it back.
+ * overview, the link that had the focus gets it back. The create form of the helper links step
+ * keeps its typed label and chosen field.
  */
 function redrawKeepingInput() {
   const held = [...slot("step").querySelectorAll("tr")]
     .filter((row) => row.dataset.match)
     .map((row) => ({ id: row.dataset.match, before: readRowInput(row, document.activeElement) }))
     .filter(({ before }) => before.focus !== null || Object.keys(before.typed).length > 0);
+  const helperForm = step === "helpers" ? slot("step").querySelector("form") : null;
+  const typedHelper = helperForm ? readHelperForm(helperForm) : null;
   const active = document.activeElement;
   const linked = step === HOME && slot("step").contains(active) ? linkId(active) : null;
   render();
+  if (typedHelper) writeHelperForm(slot("step").querySelector("form"), typedHelper);
   const reset = [];
   for (const { id, before } of held) {
     const row = matchRow(id);

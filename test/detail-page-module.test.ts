@@ -38,6 +38,13 @@ const AUDIT_ENTRY = {
   after: {},
 };
 
+interface HelperLink {
+  id: string;
+  label: string;
+  createdAt: string;
+  revokedAt: string | null;
+}
+
 function snapshotOf(teams: number) {
   const list = Array.from({ length: teams }, (_, i) => ({
     id: `t${i + 1}`,
@@ -74,7 +81,7 @@ function snapshotOf(teams: number) {
     },
     issues: [],
     conflicts: [],
-    helperLinks: [],
+    helperLinks: [] as HelperLink[],
     publishMissing: [],
   };
 }
@@ -1339,26 +1346,24 @@ describe("a command in one results row", () => {
     const typed = label();
     if (typed) typed.value = "Anna";
     page.liveChange(startMatchFour);
-    expect(label()).toBe(typed);
     expect(label()?.value).toBe("Anna");
   });
 
   it("keeps a helper label that the organiser typed while a results command was on its way", async () => {
     const page = await openAdmin({ day: true, step: "results", match: "m2" });
     scoreField(page, "m2", "s-home").value = "3";
-    let typed: FakeNode | undefined;
     page.duringCommand(() => {
       page.document.dispatchEvent(
         new CustomEvent("turnierwand:open-step", { detail: { step: "helpers" } }),
       );
-      typed = page.step.find((n) => n.attrs.name === "label")[0];
+      const typed = page.step.find((n) => n.attrs.name === "label")[0];
       if (typed) typed.value = "Anna";
       page.changeOnServer(startMatchFour);
     });
     await buttonIn(page, "m2", "Ergebnis setzen")?.fire("click");
-    expect(typed).toBeDefined();
-    expect(page.step.find((n) => n === typed)).toHaveLength(1);
-    expect(typed?.value).toBe("Anna");
+    const label = page.step.find((n) => n.attrs.name === "label");
+    expect(label).toHaveLength(1);
+    expect(label[0]?.value).toBe("Anna");
   });
 
   it("shows no notice for the own save of a cleared field, which saves as 0", async () => {
@@ -1380,5 +1385,54 @@ describe("a command in one results row", () => {
     await buttonIn(page, "m2", "Ergebnis setzen")?.fire("click");
     expect(page.sent.at(-1)).toMatchObject({ type: "setScore", score: { home: 1, away: 0 } });
     expect(page.notice.text()).toBe("Gespeichert.");
+  });
+});
+
+describe("the helper links step on a change from another device", () => {
+  const anna: HelperLink = {
+    id: "link-a",
+    label: "Anna",
+    createdAt: "2027-01-09T08:00:00Z",
+    revokedAt: null,
+  };
+  const fieldChoice = (page: Awaited<ReturnType<typeof openAdmin>>) =>
+    page.step.find((n) => n.attrs.name === "field");
+
+  it("shows a link that another device revoked as revoked", async () => {
+    const page = await openAdmin({
+      day: true,
+      step: "helpers",
+      change: (s) => {
+        s.helperLinks = [anna];
+      },
+    });
+    expect(page.step.text()).toContain("aktiv");
+    page.liveChange((next) => {
+      next.helperLinks = [{ ...anna, revokedAt: "2027-01-09T09:00:00Z" }];
+    });
+    expect(page.step.text()).toContain("widerrufen");
+  });
+
+  it("lists a link that another device created", async () => {
+    const page = await openAdmin({ day: true, step: "helpers" });
+    page.liveChange((next) => {
+      next.helperLinks = [anna];
+    });
+    expect(page.step.text()).toContain("Anna");
+  });
+
+  it("offers the field choice once a second field gets a match", async () => {
+    const page = await openAdmin({ day: true, step: "helpers", change: onFields([1, 1, 1, 1]) });
+    expect(fieldChoice(page)).toHaveLength(0);
+    page.liveChange(onFields([1, 2, 1, 2]));
+    expect(fieldChoice(page)).toHaveLength(1);
+  });
+
+  it("keeps the chosen field of the create form across such a change", async () => {
+    const page = await openAdmin({ day: true, step: "helpers", change: onFields([1, 2, 1, 2]) });
+    const chosen = fieldChoice(page)[0];
+    if (chosen) chosen.value = "2";
+    page.liveChange(startMatchFour);
+    expect(fieldChoice(page)[0]?.value).toBe("2");
   });
 });
