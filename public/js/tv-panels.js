@@ -125,13 +125,13 @@ const sameKey = (a, b) => a.kind === b.kind && a.page === b.page;
 
 /**
  * Rotates through panels: `show(panel, { fresh })` runs for the first panel at once and for the
- * next one every `ms`. `fresh` is true when a panel comes on screen, false when the panel on
+ * next one every `PANEL_MS`. `fresh` is true when a panel comes on screen, false when the panel on
  * screen is shown again with new content. A goal puts the lanes of its match on screen and keeps
  * them for a full cycle from then on, so nobody misses the score.
  *
- * @param {{ show: (panel: Panel, state: { fresh: boolean, index: number, count: number }) => void, ms?: number }} input
+ * @param {{ show: (panel: Panel, state: { fresh: boolean, index: number, count: number }) => void }} input
  */
-export function createRotation({ show, ms = PANEL_MS }) {
+export function createRotation({ show }) {
   /** @type {Panel[]} */
   let panels = [];
   let index = 0;
@@ -141,7 +141,7 @@ export function createRotation({ show, ms = PANEL_MS }) {
   const present = () => {
     clearTimeout(timer);
     show(panels[index], { fresh: true, index, count: panels.length });
-    if (panels.length > 1) timer = setTimeout(advance, ms);
+    if (panels.length > 1) timer = setTimeout(advance, PANEL_MS);
   };
   function advance() {
     index = (index + 1) % panels.length;

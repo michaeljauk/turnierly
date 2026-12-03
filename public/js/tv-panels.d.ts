@@ -19,7 +19,6 @@ type Scored = { id: string; score: { home: number; away: number } | null };
 export function changedScores(before: Scored[], after: Scored[]): string[];
 export function createRotation(input: {
   show: (panel: Panel, state: { fresh: boolean; index: number; count: number }) => void;
-  ms?: number;
 }): {
   set: (panels: Panel[]) => void;
   goal: (panel: Panel) => void;
