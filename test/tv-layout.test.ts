@@ -18,7 +18,6 @@ import {
   rowsThatFit,
   settleFull,
   tableUse,
-  usesOneField,
   windowStart,
 } from "../public/js/tv-layout.js";
 
@@ -146,8 +145,10 @@ describe("tv full view: tall rows and result cell", () => {
   });
 
   it("hides the field column only when all matches share one field", () => {
-    expect(usesOneField([{ field: 1 }, { field: 1 }])).toBe(true);
-    expect(usesOneField([{ field: 1 }, { field: 2 }])).toBe(false);
+    const options = (fields: number[]) =>
+      columnOptions(fields.map((field, i) => ({ field, number: i + 1 })));
+    expect(options([1, 1]).hideField).toBe(true);
+    expect(options([1, 2]).hideField).toBe(false);
   });
 
   it("splits a shoot-out result into the main score and the penalty text", () => {
@@ -167,7 +168,6 @@ describe("tv full view: tall rows and result cell", () => {
   it("wraps names to two lines and puts the penalty text on its own line", () => {
     expect(tvCss).toMatch(/\.clamp \{[^}]*-webkit-line-clamp: 2;/);
     expect(tvCss).toMatch(/\.score-pen \{[^}]*display: block;/);
-    expect(tvCss).toMatch(/\.no-field td:nth-child\(3\) \{\s*display: none;/);
   });
 });
 

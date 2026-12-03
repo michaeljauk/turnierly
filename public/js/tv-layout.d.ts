@@ -34,7 +34,6 @@ export function fullLayout(input: {
   limit: number;
   columns?: number;
 }): Layout;
-export function usesOneField(matches: { field: number | string }[]): boolean;
 export function anchorSpan(matches: { status: string }[]): Span;
 export function windowStart(input: {
   span: Span;

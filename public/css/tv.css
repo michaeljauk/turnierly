@@ -365,11 +365,6 @@ body.tv .page-footer {
   white-space: nowrap;
 }
 
-.tv-plan .schedule.no-field th:nth-child(3),
-.tv-plan .schedule.no-field td:nth-child(3) {
-  display: none;
-}
-
 .tv-plan .schedule .clamp {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -620,6 +615,8 @@ body.tv .page-footer {
   background: var(--primary);
   transform-origin: left;
   animation: tv-progress var(--panel-ms, 12s) linear forwards;
+  /* Negative: the mark starts part way, where the panel on screen already is. */
+  animation-delay: var(--panel-elapsed, 0ms);
 }
 
 @keyframes tv-progress {

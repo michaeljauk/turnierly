@@ -90,22 +90,26 @@ export const MIN_TICKER_NAME_CHARS = 10;
 
 /**
  * The text of a team name in the ticker. A name that would show fewer than `MIN_TICKER_NAME_CHARS`
- * characters gives way to the short name of its team. Without a short name, or with one that is the
- * name itself, the name stays and ends in an ellipsis.
+ * characters gives way to the short name of its team. A team without a short name has its name as
+ * short name, so the name stays and ends in an ellipsis.
  *
  * @param {{ name: string, shortName: string, visibleChars: number }} input `shortName` is the name
  *   itself for a team without a short name. `visibleChars` is `Infinity` for a name that shows whole.
  */
 export const tickerName = ({ name, shortName, visibleChars }) =>
-  visibleChars < MIN_TICKER_NAME_CHARS && shortName !== name ? shortName : name;
+  visibleChars < MIN_TICKER_NAME_CHARS ? shortName : name;
 
 /**
- * Whether every name of the ticker shows enough of itself.
+ * Whether one line holds the ticker: every name shows enough of itself, and no part is wider than
+ * its room. The second condition catches what the names do not show: a score or a field that
+ * pushes an item out of the line.
  *
- * @param {number[]} visibleChars One entry per name, `Infinity` for a name that shows whole.
+ * @param {{ visibleChars: number[], overflowing: boolean }} input `visibleChars` has one entry per
+ *   name, `Infinity` for a name that shows whole. `overflowing` is true when the ticker or one of its
+ *   items is wider than it is.
  */
-export const tickerFits = (visibleChars) =>
-  visibleChars.every((chars) => chars >= MIN_TICKER_NAME_CHARS);
+export const tickerFits = ({ visibleChars, overflowing }) =>
+  !overflowing && visibleChars.every((chars) => chars >= MIN_TICKER_NAME_CHARS);
 
 /**
  * How many ticker items sit on one line when the ticker wraps, or 0 when it stays on one line. The
@@ -160,26 +164,26 @@ const sameKey = (a, b) => a.kind === b.kind && a.page === b.page;
 /**
  * Rotates through panels: `show(panel, { fresh })` runs for the first panel at once and for the
  * next one every `PANEL_MS`. `fresh` is true when a panel comes on screen, false when the panel on
- * screen is shown again with new content. A goal puts the lanes of its match on screen and keeps
- * them for a full cycle from then on, so nobody misses the score.
+ * screen is shown again with new content. `elapsed` is how long the panel on screen has been there,
+ * so that its progress mark can start at that point. A goal puts the lanes of its match on screen
+ * and keeps them for a full cycle from then on, so nobody misses the score.
  *
- * @param {{ show: (panel: Panel, state: { fresh: boolean, index: number, count: number }) => void }} input
+ * @param {{ show: (panel: Panel, state: { fresh: boolean, index: number, count: number, elapsed: number }) => void }} input
  */
 export function createRotation({ show }) {
   /** @type {Panel[]} */
   let panels = [];
   let index = 0;
   let timer = 0;
+  /** When the panel on screen came on screen. */
+  let shownAt = 0;
 
-  /** Starts the cycle of the panel on screen: the next panel shows after `PANEL_MS`. */
-  const restartCycle = () => {
+  /** Puts the panel at `index` on screen and starts its cycle: the next one shows after `PANEL_MS`. */
+  const present = () => {
+    shownAt = Date.now();
+    show(panels[index], { fresh: true, index, count: panels.length, elapsed: 0 });
     clearTimeout(timer);
     if (panels.length > 1) timer = setTimeout(advance, PANEL_MS);
-  };
-  /** Puts the panel at `index` on screen and starts its cycle. */
-  const present = () => {
-    show(panels[index], { fresh: true, index, count: panels.length });
-    restartCycle();
   };
   function advance() {
     index = (index + 1) % panels.length;
@@ -188,21 +192,25 @@ export function createRotation({ show }) {
 
   return {
     /**
-     * Takes the panels. The panel on screen stays when the new list has it. If its place or the
-     * count changed, the marks start again, so its cycle starts again with them.
+     * Takes the panels. The panel on screen stays when the new list has it, and so does its
+     * deadline: a list that changes more often than `PANEL_MS` still lets the rotation move on.
+     * The marks, drawn again for a new place or count, start at the time already elapsed.
      */
     set(next) {
       const current = panels[index];
       const kept = current ? next.findIndex((panel) => sameKey(panel, current)) : -1;
-      const marksChanged = kept !== index || next.length !== panels.length;
       panels = next;
       index = Math.max(kept, 0);
       if (kept < 0) {
         present();
         return;
       }
-      show(panels[index], { fresh: false, index, count: panels.length });
-      if (marksChanged) restartCycle();
+      show(panels[index], {
+        fresh: false,
+        index,
+        count: panels.length,
+        elapsed: Date.now() - shownAt,
+      });
     },
     /** A goal fell: shows `panel` (the lanes of that match) and holds it for one cycle. */
     goal(panel) {

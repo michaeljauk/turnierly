@@ -1,5 +1,7 @@
 // Row maths of the full TV view. Pure, so that a test can run it without a page.
 
+import { hasSeveralFields } from "./field-chip.js";
+
 /** Smallest row height of the full view, the header row included, as a share of the screen height. */
 export const MIN_ROW = 0.049;
 /** Largest row height, so that a short plan does not become a few giant rows. */
@@ -34,9 +36,6 @@ export function fullLayout({ room, screen, matchCount, portrait, limit, columns 
     rowHeight: Math.min(MAX_ROW * screen, room / (rows + 1)),
   };
 }
-
-/** True when every match is on the same field: the field column carries no information then. */
-export const usesOneField = (matches) => new Set(matches.map((m) => m.field)).size <= 1;
 
 /** Matches shown before the first anchor match, so that the latest results stay in view. */
 const MATCHES_BEFORE_ANCHOR = 4;
@@ -141,7 +140,7 @@ export function layoutKey({ snapshot, card, screen, portrait }) {
     card.height,
     screen,
     snapshot.matches.length,
-    usesOneField(snapshot.matches) ? 1 : 0,
+    hasSeveralFields(snapshot.matches) ? 0 : 1,
     portrait ? 1 : 0,
   ].join(":");
 }
@@ -184,7 +183,7 @@ export const numberDigits = (matches) =>
 /** Table options of the full view: short names, a hidden field column for one field, penalties below. */
 export const columnOptions = (matches) => ({
   short: true,
-  hideField: usesOneField(matches),
+  hideField: !hasSeveralFields(matches),
   penaltyBelow: true,
   numberDigits: numberDigits(matches),
 });

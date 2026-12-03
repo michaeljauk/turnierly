@@ -15,7 +15,7 @@ export function tickerName(input: {
   shortName: string;
   visibleChars: number;
 }): string;
-export function tickerFits(visibleChars: number[]): boolean;
+export function tickerFits(input: { visibleChars: number[]; overflowing: boolean }): boolean;
 export function tickerColumns(input: { liveCount: number; fits: boolean }): number;
 export function pageOfField(runs: { field: number }[][], field: number): number;
 export function layoutKey(snapshot: {
@@ -27,7 +27,10 @@ export function layoutKey(snapshot: {
 type Scored = { id: string; score: { home: number; away: number } | null };
 export function changedScores(before: Scored[], after: Scored[]): string[];
 export function createRotation(input: {
-  show: (panel: Panel, state: { fresh: boolean; index: number; count: number }) => void;
+  show: (
+    panel: Panel,
+    state: { fresh: boolean; index: number; count: number; elapsed: number },
+  ) => void;
 }): {
   set: (panels: Panel[]) => void;
   goal: (panel: Panel) => void;

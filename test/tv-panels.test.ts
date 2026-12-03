@@ -190,11 +190,17 @@ describe("changedScores", () => {
 describe("createRotation", () => {
   const PANELS: Panel[] = panelSequence({ nowPages: 1, tablePages: 1 });
   let shown: string[];
+  /** The time on screen that each `show` call reported. */
+  let elapsed: number[];
 
   const start = (panels: Panel[] = PANELS) => {
     shown = [];
+    elapsed = [];
     const rotation = createRotation({
-      show: (panel, { fresh }) => shown.push(`${panel.kind}${fresh ? "" : "*"}`),
+      show: (panel, state) => {
+        shown.push(`${panel.kind}${state.fresh ? "" : "*"}`);
+        elapsed.push(state.elapsed);
+      },
     });
     rotation.set(panels);
     return rotation;
@@ -231,25 +237,38 @@ describe("createRotation", () => {
     expect(shown.at(-1)).toBe("plan");
   });
 
-  it("starts the cycle again when the count of panels changes under the panel on screen", () => {
+  it("keeps the deadline when the count of panels changes, and reports the time on screen", () => {
     const rotation = start();
     vi.advanceTimersByTime(PANEL_MS);
     vi.advanceTimersByTime(PANEL_MS - 1000);
     rotation.set(panelSequence({ nowPages: 1, tablePages: 2 }));
     expect(shown.at(-1)).toBe("tables*");
-    vi.advanceTimersByTime(PANEL_MS - 1);
+    expect(elapsed.at(-1)).toBe(PANEL_MS - 1000);
+    vi.advanceTimersByTime(999);
     expect(shown.at(-1)).toBe("tables*");
     vi.advanceTimersByTime(1);
     expect(shown.at(-1)).toBe("tables");
   });
 
-  it("starts the cycle again when the panel on screen moves to another place", () => {
+  it("keeps the deadline when the panel on screen moves to another place", () => {
     const rotation = start();
     vi.advanceTimersByTime(PANEL_MS);
     vi.advanceTimersByTime(PANEL_MS - 1000);
     rotation.set(panelSequence({ nowPages: 2, tablePages: 1 }));
-    vi.advanceTimersByTime(PANEL_MS - 1);
-    expect(shown.at(-1)).toBe("tables*");
+    expect(elapsed.at(-1)).toBe(PANEL_MS - 1000);
+    vi.advanceTimersByTime(1000);
+    expect(shown.at(-1)).toBe("plan");
+  });
+
+  it("moves on although the list changes its count every second", () => {
+    const rotation = start();
+    const seen = new Set<string>();
+    for (let second = 1; second <= 120; second++) {
+      vi.advanceTimersByTime(1000);
+      rotation.set(panelSequence({ nowPages: 1, tablePages: 1 + (second % 3) }));
+      seen.add(shown.at(-1)!.replace("*", ""));
+    }
+    expect(seen.has("tables")).toBe(true);
   });
 
   it("starts at the first panel when the new list lost the one on screen", () => {
@@ -328,12 +347,16 @@ describe("tickerColumns", () => {
 
 describe("tickerFits", () => {
   it("accepts whole names and names with at least 10 characters", () => {
-    expect(tickerFits([Infinity, 10, 12])).toBe(true);
-    expect(tickerFits([])).toBe(true);
+    expect(tickerFits({ visibleChars: [Infinity, 10, 12], overflowing: false })).toBe(true);
+    expect(tickerFits({ visibleChars: [], overflowing: false })).toBe(true);
   });
 
   it("rejects one name that shows 9 characters or fewer", () => {
-    expect(tickerFits([Infinity, 9])).toBe(false);
+    expect(tickerFits({ visibleChars: [Infinity, 9], overflowing: false })).toBe(false);
+  });
+
+  it("rejects a line that is wider than its room although every name shows whole", () => {
+    expect(tickerFits({ visibleChars: [Infinity, Infinity], overflowing: true })).toBe(false);
   });
 });
 

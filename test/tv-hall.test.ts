@@ -253,6 +253,58 @@ describe("hall view that fits", () => {
   });
 });
 
+describe("field labels", () => {
+  /** Every match of `fieldNumber` is final: its lane is gone, the field still belongs to the plan. */
+  const finished = (fieldNumber: number, base = snapshot({ fields: 2, live: 1 })) => ({
+    ...base,
+    matches: base.matches.map((m) =>
+      m.field === fieldNumber ? { ...m, status: "final", score: { home: 1, away: 0 } } : m,
+    ),
+  });
+  const matchFields = (hall: Awaited<ReturnType<typeof openHall>>) =>
+    hall.page.slot("lanes").find((n) => n.attrs.class === "match-field");
+  const headings = (hall: Awaited<ReturnType<typeof openHall>>) =>
+    hall.lanes().flatMap((lane) => lane.find((n) => n.tag === "h3").map((n) => n.text()));
+
+  it("names no field anywhere when the tournament has one field", async () => {
+    const hall = await openHall({ sideBySideFits: false });
+    hall.hall.render(snapshot({ fields: 1, live: 1, goals: 1 }));
+    expect(headings(hall)).toEqual([]);
+    expect(matchFields(hall)).toEqual([]);
+    vi.advanceTimersByTime(PANEL_MS);
+    expect(hall.ticker()).toEqual(["Team A0 1:0 Team B0"]);
+    expect(hall.page.slot("ticker").find((n) => n.attrs.class === "tick-field")).toEqual([]);
+  });
+
+  it("counts a second field without matches as no second field", async () => {
+    const base = snapshot({ fields: 2, live: 1 });
+    const hall = await openHall({ sideBySideFits: false });
+    hall.hall.render({ ...base, matches: base.matches.filter((m) => m.field === 1) });
+    expect(headings(hall)).toEqual([]);
+  });
+
+  it("names the field in the lane heading only, with several fields", async () => {
+    const hall = await openHall();
+    hall.hall.render(snapshot({ fields: 2 }));
+    expect(headings(hall)).toEqual(["Feld 1", "Feld 2"]);
+    expect(matchFields(hall)).toEqual([]);
+  });
+
+  it("keeps the lane heading when only one field has matches left", async () => {
+    const hall = await openHall();
+    hall.hall.render(finished(2));
+    expect(hall.lanes()).toHaveLength(1);
+    expect(headings(hall)).toEqual(["Feld 1"]);
+  });
+
+  it("keeps the ticker prefix with several fields", async () => {
+    const hall = await openHall({ sideBySideFits: false });
+    hall.hall.render(snapshot({ fields: 2, goals: 1 }));
+    vi.advanceTimersByTime(PANEL_MS);
+    expect(hall.ticker()).toEqual(["F1 Team A0 1:0 Team B0", "F2 Team A0 1:0 Team B0"]);
+  });
+});
+
 describe("idle lane", () => {
   it("says only that the field rests, without the heading for a running match", async () => {
     const hall = await openHall();
@@ -305,7 +357,7 @@ describe("live ticker", () => {
     const hall = await openHall({ sideBySideFits: false, tickerNameChars: 4 });
     hall.hall.render(snapshot({ fields: 1, goals: 1, shortNames: "distinct" }));
     vi.advanceTimersByTime(PANEL_MS);
-    expect(hall.ticker()).toEqual(["F1 S-A0 1:0 S-B0"]);
+    expect(hall.ticker()).toEqual(["S-A0 1:0 S-B0"]);
     const names = hall.page.slot("ticker").find((n) => n.tag === "span" && Boolean(n.attrs.title));
     expect(names.map((n) => n.attrs.title)).toEqual(["Team A0", "Team B0"]);
   });
@@ -320,7 +372,7 @@ describe("live ticker", () => {
     const hall = await openHall({ sideBySideFits: false, tickerNameChars: 4 });
     hall.hall.render(snapshot({ fields: 1, goals: 1 }));
     vi.advanceTimersByTime(PANEL_MS);
-    expect(hall.ticker()).toEqual(["F1 Team A0 1:0 Team B0"]);
+    expect(hall.ticker()).toEqual(["Team A0 1:0 Team B0"]);
   });
 
   it("keeps the name for a team whose short name is the name", async () => {
@@ -383,6 +435,19 @@ describe("two live matches on one field", () => {
     ).toHaveLength(1);
     expect(fieldOne?.text()).toContain("2:0");
     expect(hall.ticker()).toEqual(["F1 Team A0 1:0 Team B0"]);
+  });
+});
+
+describe("progress marks", () => {
+  it("start part way when the count of panels changes under the panel on screen", async () => {
+    const hall = await openHall({ sideBySideFits: false, tablesFit: 1 });
+    hall.hall.render(snapshot({ fields: 1, groups: 2 }));
+    vi.advanceTimersByTime(PANEL_MS);
+    vi.advanceTimersByTime(5000);
+    const marks = hall.progress().length;
+    hall.hall.render(snapshot({ fields: 1, groups: 3 }));
+    expect(hall.progress().length).toBe(marks + 1);
+    expect(hall.page.slot("progress").styleProperties["--panel-elapsed"]).toBe("-5000ms");
   });
 });
 

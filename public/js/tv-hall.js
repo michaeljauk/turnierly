@@ -4,6 +4,7 @@
 
 import { fill, fmt, h, scoreText, slot, participantName, t } from "./core.js";
 import { emptyText } from "./empty-states.js";
+import { hasSeveralFields } from "./field-chip.js";
 import {
   changedScores,
   createRotation,
@@ -43,15 +44,18 @@ function visibleChars(el) {
 
 const overflowsX = (el) => el.scrollWidth > el.clientWidth + 1;
 
+/** How much of each team name in the ticker `node` shows. */
+const tickerChars = (node) => [...node.querySelectorAll(".team")].map(visibleChars);
+
 /**
  * Draws the live matches `matches` in the ticker `node`. Every name that shows too little of
  * itself gives way to its short name. All names are measured in the same layout first, because a
- * shorter name changes the width of the others. Returns how much of each name shows then.
+ * shorter name changes the width of the others.
  */
-function fillTicker({ node, snapshot, matches }) {
+function fillTicker({ node, snapshot, matches, withField }) {
   fill(
     node,
-    matches.map((match) => tickNode(snapshot, match)),
+    matches.map((match) => tickNode({ snapshot, match, withField })),
   );
   const teams = [...node.querySelectorAll(".team")];
   const texts = teams.map((team) =>
@@ -64,7 +68,6 @@ function fillTicker({ node, snapshot, matches }) {
   teams.forEach((team, i) => {
     if (team.textContent !== texts[i]) team.textContent = texts[i];
   });
-  return teams.map(visibleChars);
 }
 
 const PANELS = ["now", "tables", "plan"];
@@ -74,7 +77,7 @@ const overflows = (node) => node.scrollHeight > node.clientHeight + 1;
 /** One field: what runs, what comes next. A field without a live match says only that it rests. */
 function laneNode(snapshot, lane, withField) {
   const matches = (list, empty) =>
-    matchList(snapshot, list, emptyText(snapshot, empty, t.plan), { short: true });
+    matchList(snapshot, list, emptyText(snapshot, empty, t.plan), { short: true, field: false });
   const running = lane.live !== null;
   return h(
     "section",
@@ -97,8 +100,11 @@ function laneNode(snapshot, lane, withField) {
   );
 }
 
-/** One live match as a line of the ticker: field, names (may end in an ellipsis), score. */
-function tickNode(snapshot, match) {
+/**
+ * One live match as a line of the ticker: field (with several fields), names (may end in an
+ * ellipsis), score.
+ */
+function tickNode({ snapshot, match, withField }) {
   const name = (side, participant) => {
     const text = participantName(snapshot, participant);
     const node = h("span", { class: `team ${side}`, title: text, text });
@@ -109,7 +115,9 @@ function tickNode(snapshot, match) {
   return h(
     "li",
     { class: "tick", "data-match": match.id },
-    h("span", { class: "tick-field", text: fmt(t.plan.fieldShort, { n: match.field }) }),
+    withField
+      ? h("span", { class: "tick-field", text: fmt(t.plan.fieldShort, { n: match.field }) })
+      : null,
     name("home", match.home),
     h("span", { class: "score", text: scoreText(match) }),
     name("away", match.away),
@@ -131,7 +139,7 @@ export function createHall({ plan, scrolls }) {
   let laneRuns = [];
   /** The group ids of each table page while the panels rotate. */
   let runs = [];
-  /** Whether lanes name their field: more than one field plays. */
+  /** Whether the hall names fields (lane headings, ticker): the tournament has several. */
   let namesFields = false;
   /** Which mark is on and how many there are, as drawn. */
   let progressDrawn = "";
@@ -157,10 +165,12 @@ export function createHall({ plan, scrolls }) {
     fill(node, groupTables(snapshot, { compact: true, short: true, hints: true, groups }));
   }
 
-  function drawProgress({ index, count }) {
+  /** Draws the marks. The mark of the panel on screen starts `elapsed` milliseconds in. */
+  function drawProgress({ index, count, elapsed }) {
     progressDrawn = `${index}/${count}`;
     const bar = slot("progress");
     bar.style.setProperty("--panel-ms", `${PANEL_MS}ms`);
+    bar.style.setProperty("--panel-elapsed", `${-elapsed}ms`);
     fill(
       bar,
       Array.from({ length: count }, (_, i) => h("li", { class: i === index ? "on" : undefined })),
@@ -189,7 +199,12 @@ export function createHall({ plan, scrolls }) {
     if (!node) return;
     const onScreen = shown.flatMap((lane) => (lane.live ? [lane.live] : []));
     setWrap(node, tickerCols);
-    fillTicker({ node, snapshot, matches: tickerMatches(snapshot.matches, onScreen) });
+    fillTicker({
+      node,
+      snapshot,
+      matches: tickerMatches(snapshot.matches, onScreen),
+      withField: namesFields,
+    });
   }
 
   /**
@@ -202,8 +217,11 @@ export function createHall({ plan, scrolls }) {
     if (!node) return;
     const matches = tickerMatches(snapshot.matches, []);
     setWrap(node, 0);
-    const chars = fillTicker({ node, snapshot, matches });
-    const fits = tickerFits(chars) && ![node, ...node.children].some(overflowsX);
+    fillTicker({ node, snapshot, matches, withField: namesFields });
+    const fits = tickerFits({
+      visibleChars: tickerChars(node),
+      overflowing: [node, ...node.children].some(overflowsX),
+    });
     tickerCols = tickerColumns({ liveCount: matches.length, fits });
   }
 
@@ -251,7 +269,7 @@ export function createHall({ plan, scrolls }) {
       const body = slot("hall");
       slot("foot-name").textContent = next.tournament.name;
       const lanes = fieldLanes(next.matches);
-      namesFields = lanes.length > 1;
+      namesFields = hasSeveralFields(next.matches);
       drawLanes(lanes);
       planTicker();
       drawTicker(lanes);

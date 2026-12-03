@@ -1,6 +1,6 @@
 import { chromium, type Browser, type Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PANEL_MS, TICKER_WRAP_FROM } from "../../public/js/tv-panels.js";
+import { MIN_TICKER_NAME_CHARS, PANEL_MS, TICKER_WRAP_FROM } from "../../public/js/tv-panels.js";
 import { FIXTURES, liveMatches, tvSnapshot, type PlanSpec } from "./fixtures";
 import { inspectScreen, type Inspection, type Limits } from "./inspect-screen";
 import { startTvSite, TV_PATH } from "./tv-site";
@@ -22,8 +22,6 @@ const AT_1080P = { text: 20, matchName: 40, liveScore: 120, rowName: 28, tickerN
 /** Largest share of the window height that may hold no text. */
 const MAX_EMPTY_BAND = 0.25;
 const MAX_TICKER_ROWS = 2;
-/** A team name in the ticker shows this many characters before its ellipsis, if it has a short name. */
-const MIN_TICKER_NAME_CHARS = 10;
 
 const scaleOf = ({ width, height }: { width: number; height: number }): number =>
   width < height ? width / 1080 : Math.min(width / 1920, height / 1080);

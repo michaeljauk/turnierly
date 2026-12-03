@@ -2501,6 +2501,12 @@ body.embed {
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
 }
 
+/* One field: the field column says "1" in every row. */
+.schedule.no-field th:nth-child(3),
+.schedule.no-field td:nth-child(3) {
+  display: none;
+}
+
 /* ---------------------------------------------------------------- phones */
 
 /* Shown where the schedule has no field column, see the phone rules. */
