@@ -243,6 +243,7 @@ export const en = {
       allPlayed: "Every match is played.",
       seeResults: "See the results",
       teamsCount: "{n} teams",
+      teamsCountOne: "1 team",
       groupsCount: "{n} groups",
       groupsCountOne: "1 group",
       matchesCountOne: "1 match",
@@ -309,6 +310,7 @@ export const en = {
     },
     teams: {
       count: "{n} teams",
+      countOne: "1 team",
       empty: "No teams yet. Add the first teams below.",
       editHint: "Tap a name to change it. Matches and results stay.",
       name: "Name of {team}",
@@ -331,7 +333,7 @@ export const en = {
     groups: {
       stage: "Group stage",
       count: "How many groups?",
-      summary: "{teams} teams in {groups} groups: {sizes}.",
+      summary: "{teams} in {groups}: {sizes}.",
       settingsTitle: "Match time, break and fields",
       matchMinutes: "Match time (minutes)",
       pauseMinutes: "Break (minutes)",
@@ -395,6 +397,7 @@ export const en = {
       previewFinal: "Final.",
       previewPlacementsBelow: "Placement matches for fifth place and lower.",
       previewFollowUp: "Another group round: {groups} groups with the group places {ranks}.",
+      previewFollowUpOne: "Another group round: 1 group with the group places {ranks}.",
     },
     helpers: {
       intro:

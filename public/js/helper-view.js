@@ -45,6 +45,17 @@ export function helperLinkUrl({ origin, token, field }) {
 }
 
 /**
+ * Whether the link that was just created can still be handed out: the plan lists it and it is not
+ * revoked. A link that another device revoked must not keep offering its address.
+ *
+ * @param {string} linkId
+ * @param {{ id: string, revokedAt?: string | null }[]} links
+ * @returns {boolean}
+ */
+export const isLinkActive = (linkId, links) =>
+  links.some((link) => link.id === linkId && !link.revokedAt);
+
+/**
  * The fields of the plan, in order.
  *
  * @param {ViewSnapshot} snapshot

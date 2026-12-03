@@ -231,6 +231,7 @@ export const de: Messages = {
       allPlayed: "Alle Spiele sind gespielt.",
       seeResults: "Ergebnisse ansehen",
       teamsCount: "{n} Teams",
+      teamsCountOne: "1 Team",
       groupsCount: "{n} Gruppen",
       groupsCountOne: "1 Gruppe",
       matchesCountOne: "1 Spiel",
@@ -299,6 +300,7 @@ export const de: Messages = {
     },
     teams: {
       count: "{n} Teams",
+      countOne: "1 Team",
       empty: "Noch keine Teams. Füge unten die ersten Teams hinzu.",
       editHint: "Tippe auf einen Namen, um ihn zu ändern. Spiele und Ergebnisse bleiben erhalten.",
       name: "Name von {team}",
@@ -322,7 +324,7 @@ export const de: Messages = {
     groups: {
       stage: "Gruppenphase",
       count: "Wie viele Gruppen?",
-      summary: "{teams} Teams in {groups} Gruppen: {sizes}.",
+      summary: "{teams} in {groups}: {sizes}.",
       settingsTitle: "Spielzeit, Pause und Felder",
       matchMinutes: "Spielzeit (Minuten)",
       pauseMinutes: "Pause (Minuten)",
@@ -385,6 +387,7 @@ export const de: Messages = {
       previewFinal: "Finale.",
       previewPlacementsBelow: "Platzierungsspiele um Platz 5 und tiefer.",
       previewFollowUp: "Weitere Gruppenrunde: {groups} Gruppen mit den Gruppenplätzen {ranks}.",
+      previewFollowUpOne: "Weitere Gruppenrunde: 1 Gruppe mit den Gruppenplätzen {ranks}.",
     },
     helpers: {
       intro:

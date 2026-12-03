@@ -185,6 +185,11 @@ describe("groups step", () => {
     expect(boxes.map((b) => b.find((n) => n.attrs.class === "chip").length)).toEqual([5, 5, 0]);
   });
 
+  it("names one team and one group in the singular in the summary", async () => {
+    const page = await openAdmin({ step: "groups", teams: 1 });
+    expect(page.text()).toContain("1 Team in 1 Gruppe: 1.");
+  });
+
   it("changes the summary and the boxes when the count changes", async () => {
     const page = await openAdmin({ step: "groups", teams: 10 });
     const [count] = page.control("count");

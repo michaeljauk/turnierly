@@ -33,6 +33,13 @@ export function fmt(template, values = {}) {
   });
 }
 
+/**
+ * A count with its noun: the singular text for 1, else the plural template filled with `{n}`.
+ *
+ * @param {{ n: number, one: string, many: string }} count
+ */
+export const countText = ({ n, one, many }) => (n === 1 ? one : fmt(many, { n }));
+
 /** A text field of a form, or the fallback. */
 export function formText(data, name, fallback = "") {
   const value = data.get(name);

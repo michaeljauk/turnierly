@@ -121,13 +121,20 @@ export class FakeNode {
       throw new Error("InvalidStateError: a number field has no selection");
     }
     this.caret = position;
+    this.caretEnd = null;
   }
   private caret: number | null = null;
-  setSelectionRange(start: number, _end: number): void {
+  private caretEnd: number | null = null;
+  /** The end of the selected text; it equals the caret when nothing is selected. */
+  get selectionEnd(): number | null {
+    return this.attrs.type === "number" ? null : (this.caretEnd ?? this.caret);
+  }
+  setSelectionRange(start: number, end: number): void {
     if (this.attrs.type === "number") {
       throw new Error("InvalidStateError: a number field has no selection");
     }
     this.caret = start;
+    this.caretEnd = end;
   }
   setAttribute(name: string, value: string): void {
     this.attrs[name] = value;

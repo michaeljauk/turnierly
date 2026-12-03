@@ -3,7 +3,17 @@
 // entry), and every step as a line with its state. A step opens as a page of its own with a way
 // back to the overview; there is no tab row.
 
-import { dateText, fmt, h, matchContext, participantName, scoreText, t, timeOf } from "../core.js";
+import {
+  countText,
+  dateText,
+  fmt,
+  h,
+  matchContext,
+  participantName,
+  scoreText,
+  t,
+  timeOf,
+} from "../core.js";
 import { hasSeveralFields } from "../field-chip.js";
 import { nextActions } from "./next-actions.js";
 import { overviewCounts, setupChecklist } from "./overview-model.js";
@@ -13,7 +23,8 @@ import { DAY_STEPS, HOME } from "./structure.js";
 /** @typedef {{ goTo: (step: string, match?: string) => void }} Navigation */
 
 /** "1 Spiel", "4 Spiele". */
-const matchesText = (n) => (n === 1 ? t.detail.matchesCountOne : fmt(t.detail.matchesCount, { n }));
+const matchesText = (n) =>
+  countText({ n, one: t.detail.matchesCountOne, many: t.detail.matchesCount });
 
 /** "0 von 1 Spiel gespielt", "2 von 4 Spielen gespielt". */
 const playedText = ({ played, matches }) =>
@@ -27,11 +38,13 @@ function stateText(step, counts, snap) {
     case "settings":
       return [dateText(snap.tournament.date), snap.tournament.venue].filter(Boolean).join(", ");
     case "teams":
-      return fmt(t.detail.teamsCount, { n: counts.teams });
+      return countText({ n: counts.teams, one: t.detail.teamsCountOne, many: t.detail.teamsCount });
     case "groups":
-      return counts.groups === 1
-        ? t.detail.groupsCountOne
-        : fmt(t.detail.groupsCount, { n: counts.groups });
+      return countText({
+        n: counts.groups,
+        one: t.detail.groupsCountOne,
+        many: t.detail.groupsCount,
+      });
     case "schedule":
       return matchesText(counts.matches);
     case "finals":

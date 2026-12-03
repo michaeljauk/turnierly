@@ -140,6 +140,9 @@ class FakeFormData {
   }
 }
 
+/** The id that the fake room gives to a helper link that the page creates. */
+const FRESH_LINK_ID = "link-fresh";
+
 type Sent = Record<string, unknown> & { type: string };
 
 async function openAdmin(options: {
@@ -173,6 +176,9 @@ async function openAdmin(options: {
       version += 1;
       server.beforeAnswer?.();
       const answer: Record<string, unknown> = { ok: true, version };
+      if (sent.at(-1)?.type === "rotateHelperLink") {
+        answer.data = { linkId: FRESH_LINK_ID, token: "fresh-token" };
+      }
       // Like the real route: the answer carries the admin snapshot when the page asks for it.
       if (path.includes("include=adminSnapshot") && !server.withoutSnapshot) {
         answer.adminSnapshot = { ...server.current, version };
@@ -870,6 +876,15 @@ describe("final round that is played as a follow-up group", () => {
     expect(lineOf(page, "Spielplan")?.text()).not.toContain("1 Spiele");
   });
 
+  it("names one team in the singular on the overview and on the teams step", async () => {
+    const overview = await openAdmin({ teams: 1 });
+    expect(lineOf(overview, "Teams")?.text()).toContain("1 Team");
+    expect(lineOf(overview, "Teams")?.text()).not.toContain("1 Teams");
+    const teams = await openAdmin({ step: "teams", teams: 1 });
+    expect(teams.step.text()).toContain("1 Team");
+    expect(teams.step.text()).not.toContain("1 Teams");
+  });
+
   it("counts the played matches of a one-match tournament in the singular", async () => {
     const page = await openAdmin({
       day: true,
@@ -1466,5 +1481,92 @@ describe("the helper links step on a change from another device", () => {
     if (chosen) chosen.value = "2";
     page.liveChange(startMatchFour);
     expect(fieldChoice(page)[0]?.value).toBe("2");
+  });
+
+  it("keeps the focus and the caret of the label that the organiser is typing in", async () => {
+    const page = await openAdmin({ day: true, step: "helpers" });
+    const label = () => page.step.find((n) => n.attrs.name === "label")[0];
+    const typing = label();
+    if (!typing) throw new Error("no label field");
+    typing.value = "An";
+    typing.focus();
+    typing.setSelectionRange(2, 2);
+    page.liveChange(startMatchFour);
+    expect(page.focused()).toBe(label());
+    expect(page.focused()).not.toBe(typing);
+    expect([label()?.selectionStart, label()?.selectionEnd]).toEqual([2, 2]);
+  });
+
+  it("keeps the focus of the field choice", async () => {
+    const page = await openAdmin({ day: true, step: "helpers" });
+    const chosen = fieldChoice(page)[0];
+    if (!chosen) throw new Error("no field choice");
+    chosen.value = "2";
+    chosen.focus();
+    page.liveChange(startMatchFour);
+    expect(page.focused()).toBe(fieldChoice(page)[0]);
+    expect(page.focused()).not.toBe(chosen);
+  });
+
+  it("leaves the focus outside the step where it was", async () => {
+    const page = await openAdmin({ day: true, step: "helpers" });
+    const outside = new FakeNode("button");
+    page.document.body.append(outside);
+    outside.focus();
+    page.liveChange(startMatchFour);
+    expect(page.focused()).toBe(outside);
+  });
+
+  describe("the address of a link that was just created", () => {
+    const fresh: HelperLink = {
+      id: FRESH_LINK_ID,
+      label: "Feld 1",
+      createdAt: "2027-01-09T08:00:00Z",
+      revokedAt: null,
+    };
+    /** The snapshot that the room holds once the link exists; later frames are newer. */
+    const NEWER_THAN_CREATE = 100;
+    const addressBox = (page: Awaited<ReturnType<typeof openAdmin>>) =>
+      page.step.find((n) => n.attrs.class === "fresh-link");
+
+    async function createLink() {
+      const page = await openAdmin({ day: true, step: "helpers" });
+      page.duringCommand(() =>
+        page.changeOnServer((next) => {
+          next.helperLinks = [fresh];
+        }),
+      );
+      const form = page.step.find((n) => n.tag === "form")[0];
+      const typed = page.step.find((n) => n.attrs.name === "label")[0];
+      if (!form || !typed) throw new Error("no create form");
+      typed.value = "Feld 1";
+      await form.fire("submit");
+      return page;
+    }
+
+    it("shows the address until the link is revoked on another device", async () => {
+      const page = await createLink();
+      expect(addressBox(page).length).toBe(1);
+      page.liveChange((next) => {
+        next.version = NEWER_THAN_CREATE;
+        next.helperLinks = [fresh];
+        startMatchFour(next);
+      });
+      expect(addressBox(page).length).toBe(1);
+      page.liveChange((next) => {
+        next.version = NEWER_THAN_CREATE + 1;
+        next.helperLinks = [{ ...fresh, revokedAt: "2027-01-09T09:00:00Z" }];
+      });
+      expect(addressBox(page).length).toBe(0);
+    });
+
+    it("drops the address when the plan no longer lists the link", async () => {
+      const page = await createLink();
+      page.liveChange((next) => {
+        next.version = NEWER_THAN_CREATE;
+        next.helperLinks = [];
+      });
+      expect(addressBox(page).length).toBe(0);
+    });
   });
 });

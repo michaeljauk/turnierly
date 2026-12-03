@@ -4,6 +4,7 @@
 
 import {
   api as request,
+  countText,
   formText,
   errorText,
   fill,
@@ -26,7 +27,7 @@ import { activityLine } from "./activity.js";
 import { createReload, takeNewerSnapshot } from "./adopt-answer.js";
 import { createSender } from "./command-sender.js";
 import { issueItems } from "./error-text.js";
-import { helperLinkUrl, planFields } from "./helper-view.js";
+import { helperLinkUrl, isLinkActive, planFields } from "./helper-view.js";
 import { penaltiesAllowed } from "./match-rules.js";
 import { problemsState } from "./publish-problems.js";
 import { connectShared } from "./live-pool.js";
@@ -673,7 +674,10 @@ function renderTeams() {
       ? h("p", { class: "muted", text: t.teams.empty })
       : [
           h("p", { class: "hint", text: t.teams.editHint }),
-          h("p", { class: "hint", text: fmt(t.teams.count, { n: teams.length }) }),
+          h("p", {
+            class: "hint",
+            text: countText({ n: teams.length, one: t.teams.countOne, many: t.teams.count }),
+          }),
           h(
             "ol",
             { class: "team-list", "aria-label": t.steps.teams },
@@ -794,8 +798,12 @@ function renderGroups() {
   const redraw = () => {
     fill(board, boardContent());
     summary.textContent = fmt(t.groups.summary, {
-      teams: teams.length,
-      groups: draft.count,
+      teams: countText({ n: teams.length, one: t.teams.countOne, many: t.teams.count }),
+      groups: countText({
+        n: draft.count,
+        one: t.detail.groupsCountOne,
+        many: t.detail.groupsCount,
+      }),
       sizes: Array.from(
         { length: draft.count },
         (_, i) => teams.filter((x) => draft.assign.get(x.id) === i).length,
@@ -1315,6 +1323,7 @@ function linkBox(url) {
 }
 
 function renderHelpers() {
+  if (freshLink && !isLinkActive(freshLink.linkId, snap.helperLinks ?? [])) freshLink = null;
   const form = h(
     "form",
     { class: "form inline-form" },
@@ -2031,8 +2040,8 @@ function redrawKeepingInput() {
     .map((row) => ({ id: row.dataset.match, before: readRowInput(row, document.activeElement) }))
     .filter(({ before }) => before.focus !== null || Object.keys(before.typed).length > 0);
   const helperForm = step === "helpers" ? slot("step").querySelector("form") : null;
-  const typedHelper = helperForm ? readHelperForm(helperForm) : null;
   const active = document.activeElement;
+  const typedHelper = helperForm ? readHelperForm(helperForm, active) : null;
   const linked = step === HOME && slot("step").contains(active) ? linkId(active) : null;
   render();
   if (typedHelper) writeHelperForm(slot("step").querySelector("form"), typedHelper);
