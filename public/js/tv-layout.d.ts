@@ -32,13 +32,14 @@ export function fullLayout(input: {
   matchCount: number;
   portrait: boolean;
   limit: number;
+  columns?: number;
 }): Layout;
-export function usesOneField(matches: { field: number | string }[]): boolean;
 export function anchorSpan(matches: { status: string }[]): Span;
 export function windowStart(input: {
   span: Span;
   perColumn: number | "all";
   matchCount: number;
+  columns?: number;
 }): number;
 export function earlierOpen(
   matches: { status: string; number: number }[],
@@ -67,6 +68,7 @@ export function columnMatches<T>(
   matches: T[],
   from: number,
   perColumn: number | "all",
+  columns?: number,
 ): { left: T[]; right: T[] };
 export function numberDigits(matches: { number: number }[]): number;
 export function columnOptions(matches: { field: number | string; number: number }[]): {
@@ -81,6 +83,7 @@ export function settleFull(input: {
   measure: (input: { limit: number; matchCount: number; lead: number }) => Layout;
   draw: (from: number, layout: Layout) => void;
   used: () => Use;
+  columns?: number;
 }): void;
 export function tableUse(
   tables: Rect[],
@@ -105,6 +108,7 @@ export function layoutFull(input: {
     readCard: () => RawCard;
     screen: () => number;
     portrait: () => boolean;
+    columns?: () => number;
     draw: (from: number, layout: Layout) => void;
     readRows: () => RowRects;
   };

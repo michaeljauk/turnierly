@@ -300,7 +300,10 @@ async function openTv(input: {
     get innerHeight() {
       return page.window.innerHeight;
     },
-    matchMedia: () => ({ matches: input.portrait ?? false }),
+    // `portrait` is a phone: a narrow portrait window. The portrait TV query never matches here.
+    matchMedia: (query: string) => ({
+      matches: query.includes("max-width") ? (input.portrait ?? false) : false,
+    }),
     addEventListener: (type: string, listener: () => void) => {
       if (type === "resize") page.listeners.push(listener);
     },
@@ -341,7 +344,11 @@ describe("tv full page: columns", () => {
     expect(rowsAtMinimum(930, 1080)).toBe(16);
     expect(page.draws).toBe(1);
     expect(page.numbers()).toEqual([range(9, 24), range(25, 40)]);
-    expect(page.columns().props).toEqual({ "--tv-rows": "16", "--tv-row": "54px" });
+    expect(page.columns().props).toEqual({
+      "--tv-columns": "2",
+      "--tv-rows": "16",
+      "--tv-row": "54px",
+    });
     expect(page.tablesBottom()).toBeLessThanOrEqual(page.contentBottom());
   });
 
@@ -355,7 +362,11 @@ describe("tv full page: columns", () => {
     expect(rowsAtMinimum(530, 700)).toBe(14);
     expect(page.draws).toBe(1);
     expect(page.numbers()).toEqual([range(9, 22), range(23, 36)]);
-    expect(page.columns().props).toEqual({ "--tv-rows": "14", "--tv-row": "35px" });
+    expect(page.columns().props).toEqual({
+      "--tv-columns": "2",
+      "--tv-rows": "14",
+      "--tv-row": "35px",
+    });
   });
 
   it("hides the field column for one field and puts the penalty text below the live badge", async () => {
@@ -460,7 +471,11 @@ describe("tv full page: updates", () => {
     vi.advanceTimersByTime(1);
     expect(page.draws).toBe(2);
     // 1030 px room on a 1200 px window: 16 rows of 1030 / 17 px.
-    expect(page.columns().props).toEqual({ "--tv-rows": "16", "--tv-row": "60px" });
+    expect(page.columns().props).toEqual({
+      "--tv-columns": "2",
+      "--tv-rows": "16",
+      "--tv-row": "60px",
+    });
     page.resize(taller);
     vi.advanceTimersByTime(150);
     expect(page.draws).toBe(2);
@@ -567,7 +582,7 @@ describe("tv full page: portrait window", () => {
       portrait: true,
     });
     expect(page.numbers()).toEqual([range(42, 51), range(52, 60)]);
-    expect(page.columns().props).toEqual({});
+    expect(page.columns().props).toEqual({ "--tv-columns": "2" });
     expect(page.hint()).toBe("Noch offen: Spiel 21");
     expect(page.draws).toBe(1);
   });

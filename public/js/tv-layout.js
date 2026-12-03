@@ -1,9 +1,13 @@
 // Row maths of the full TV view. Pure, so that a test can run it without a page.
 
+import { hasSeveralFields } from "./field-chip.js";
+
 /** Smallest row height of the full view, the header row included, as a share of the screen height. */
 export const MIN_ROW = 0.049;
 /** Largest row height, so that a short plan does not become a few giant rows. */
 export const MAX_ROW = 0.12;
+/** Columns of the plan on a landscape screen. */
+const COLUMNS = 2;
 
 /**
  * The room for the schedule in the full view.
@@ -17,22 +21,21 @@ export const MAX_ROW = 0.12;
  * `limit` caps the rows per column below what the smallest row height allows: the caller lowers it
  * when taller rows (names on two lines) do not fit. Pass `Infinity` for no cap.
  *
- * @param {{ room: number, screen: number, matchCount: number, portrait: boolean, limit: number }} input
+ * `columns` is how many columns share the matches: 2 on a landscape screen, 1 on a portrait TV.
+ *
+ * @param {{ room: number, screen: number, matchCount: number, portrait: boolean, limit: number, columns?: number }} input
  * @returns {{ perColumn: number | "all", rows: number, rowHeight: number | null }}
  */
-export function fullLayout({ room, screen, matchCount, portrait, limit }) {
+export function fullLayout({ room, screen, matchCount, portrait, limit, columns = COLUMNS }) {
   if (portrait) return { perColumn: "all", rows: Math.max(1, matchCount), rowHeight: null };
   const perColumn = Math.max(1, Math.min(limit, Math.floor(room / (MIN_ROW * screen)) - 1));
-  const rows = Math.max(1, Math.min(perColumn, Math.ceil(matchCount / 2)));
+  const rows = Math.max(1, Math.min(perColumn, Math.ceil(matchCount / columns)));
   return {
     perColumn,
     rows,
     rowHeight: Math.min(MAX_ROW * screen, room / (rows + 1)),
   };
 }
-
-/** True when every match is on the same field: the field column carries no information then. */
-export const usesOneField = (matches) => new Set(matches.map((m) => m.field)).size <= 1;
 
 /** Matches shown before the first anchor match, so that the latest results stay in view. */
 const MATCHES_BEFORE_ANCHOR = 4;
@@ -60,8 +63,8 @@ export function anchorSpan(matches) {
 }
 
 /**
- * Index of the first match of the window. A window of `perColumn` rows holds `perColumn * 2`
- * matches. What it shows, in this order of priority: the last (newest) anchor match; the first
+ * Index of the first match of the window. A window of `perColumn` rows holds `perColumn * columns`
+ * matches (`columns` is 2 by default). What it shows, in this order of priority: the last (newest) anchor match; the first
  * anchor match, if the window holds it together with the matches after the newest one (in a window
  * of at most four rows it holds both and the matches after are fewer); up to four matches after
  * the newest one (fewer at the end of the plan); up to four matches before the first one.
@@ -70,13 +73,13 @@ export function anchorSpan(matches) {
  * A portrait window (`perColumn` "all") is not height-bound: the page scrolls and shows every
  * match from the start on, so the start only keeps a few matches before the first anchor.
  *
- * @param {{ span: { first: number, last: number }, perColumn: number | "all", matchCount: number }} input
+ * @param {{ span: { first: number, last: number }, perColumn: number | "all", matchCount: number, columns?: number }} input
  *   `span` is from `anchorSpan`.
  */
-export function windowStart({ span: { first, last }, perColumn, matchCount }) {
+export function windowStart({ span: { first, last }, perColumn, matchCount, columns = COLUMNS }) {
   const before = first - MATCHES_BEFORE_ANCHOR;
   if (perColumn === "all") return Math.max(0, before);
-  const size = perColumn * 2;
+  const size = perColumn * columns;
   const after = Math.max(0, Math.min(MATCHES_AFTER_ANCHOR, size - 1, matchCount - 1 - last));
   const start = Math.max(0, before, last + after - size + 1);
   const holdsBoth =
@@ -137,7 +140,7 @@ export function layoutKey({ snapshot, card, screen, portrait }) {
     card.height,
     screen,
     snapshot.matches.length,
-    usesOneField(snapshot.matches) ? 1 : 0,
+    hasSeveralFields(snapshot.matches) ? 0 : 1,
     portrait ? 1 : 0,
   ].join(":");
 }
@@ -162,11 +165,14 @@ export function cardBox({ clientWidth, clientHeight, rect, paddingTop, paddingBo
   };
 }
 
-/** The matches of the two schedule columns for `perColumn` rows each ("all": the whole rest). */
-export function columnMatches(matches, from, perColumn) {
+/**
+ * The matches of the schedule columns for `perColumn` rows each ("all": the whole rest). With one
+ * column all of them are on the left.
+ */
+export function columnMatches(matches, from, perColumn, columns = COLUMNS) {
   const shown =
-    perColumn === "all" ? matches.slice(from) : matches.slice(from, from + perColumn * 2);
-  const half = Math.ceil(shown.length / 2);
+    perColumn === "all" ? matches.slice(from) : matches.slice(from, from + perColumn * columns);
+  const half = columns === 1 ? shown.length : Math.ceil(shown.length / 2);
   return { left: shown.slice(0, half), right: shown.slice(half) };
 }
 
@@ -177,7 +183,7 @@ export const numberDigits = (matches) =>
 /** Table options of the full view: short names, a hidden field column for one field, penalties below. */
 export const columnOptions = (matches) => ({
   short: true,
-  hideField: usesOneField(matches),
+  hideField: !hasSeveralFields(matches),
   penaltyBelow: true,
   numberDigits: numberDigits(matches),
 });
@@ -198,15 +204,16 @@ export const columnOptions = (matches) => ({
  *   measure: (input: { limit: number, matchCount: number, lead: number }) => ReturnType<typeof fullLayout>,
  *   draw: (from: number, layout: ReturnType<typeof fullLayout>) => void,
  *   used: () => ReturnType<typeof tableUse>,
+ *   columns?: number,
  * }} input
  */
-export function settleFull({ matchCount, span, measure, draw, used }) {
+export function settleFull({ matchCount, span, measure, draw, used, columns = COLUMNS }) {
   const remaining = matchCount - windowStart({ span, perColumn: "all", matchCount });
   let cap = Infinity;
   let lead = 0;
   for (;;) {
     const layout = measure({ limit: cap, matchCount: remaining, lead });
-    draw(windowStart({ span, perColumn: layout.perColumn, matchCount }), layout);
+    draw(windowStart({ span, perColumn: layout.perColumn, matchCount, columns }), layout);
     if (layout.perColumn === "all" || layout.perColumn <= 1) return;
     const pass = used();
     if (pass.used <= pass.room + 1) return;
@@ -299,8 +306,8 @@ export function layoutGate() {
 /**
  * Lays the full plan out for the current snapshot, unless nothing about the layout changed since
  * the last draw. `page` is the DOM side: `readCard()` (see `cardBox`), `screen()` (window height),
- * `portrait()`, `draw(from, layout)` (replaces the tables) and `readRows()` (the rects of the
- * drawn `tables`, `header` rows and `body` rows).
+ * `portrait()`, `columns()` (2 when missing), `draw(from, layout)` (replaces the tables) and
+ * `readRows()` (the rects of the drawn `tables`, `header` rows and `body` rows).
  *
  * @param {{
  *   gate: ReturnType<typeof layoutGate>,
@@ -310,19 +317,21 @@ export function layoutGate() {
  *     readCard: () => Parameters<typeof cardBox>[0],
  *     screen: () => number,
  *     portrait: () => boolean,
+ *     columns?: () => number,
  *     draw: (from: number, layout: ReturnType<typeof fullLayout>) => void,
  *     readRows: () => { tables: { top: number, bottom: number }[], header: { height: number }[], body: { height: number }[] },
  *   },
  * }} input
  */
 export function layoutFull({ gate, snapshot, force, page }) {
+  const columns = page.columns?.() ?? COLUMNS;
   const key = () =>
     layoutKey({
       snapshot,
       card: cardBox(page.readCard()),
       screen: page.screen(),
       portrait: page.portrait(),
-    });
+    }) + `:${columns}`;
   if (!gate.needsDraw(key(), force)) return;
   settleFull({
     matchCount: snapshot.matches.length,
@@ -334,8 +343,10 @@ export function layoutFull({ gate, snapshot, force, page }) {
         matchCount,
         portrait: page.portrait(),
         limit,
+        columns,
       }),
     draw: page.draw,
+    columns,
     used: () => {
       const card = cardBox(page.readCard());
       const rows = page.readRows();

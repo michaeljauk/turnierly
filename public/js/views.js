@@ -36,9 +36,14 @@ export function pick(snapshot, ids, filter = {}) {
     .filter((m) => !filter.team || hasTeam(m, filter.team));
 }
 
-/** One match as a list item: time, field, context, teams, score. */
+/**
+ * One match as a list item: time, field, context, teams, score. The field shows only in a
+ * tournament with several fields, and not where `options.field` is false (a lane that its
+ * heading names already).
+ */
 export function matchItem(snapshot, match, options = {}) {
   const live = match.status === "live";
+  const withField = options.field !== false && hasSeveralFields(snapshot.matches);
   const score = scoreText(match);
   return h(
     "li",
@@ -47,7 +52,9 @@ export function matchItem(snapshot, match, options = {}) {
       "div",
       { class: "match-meta" },
       h("span", { class: "match-time", text: timeOf(match.scheduledAt) }),
-      h("span", { class: "match-field", text: fmt(t.common.field, { n: match.field }) }),
+      withField
+        ? h("span", { class: "match-field", text: fmt(t.common.field, { n: match.field }) })
+        : null,
       h("span", { class: "match-context", text: matchContext(snapshot, match) }),
       options.number === false
         ? null
@@ -163,10 +170,14 @@ export function groupTable(snapshot, group, options = {}) {
   );
 }
 
-/** Tables of all groups, or of one. Groups without rows (a later stage not reached) are left out. */
+/**
+ * Tables of all groups, of one (`options.group`) or of the listed ones (`options.groups`, ids).
+ * Groups without rows (a later stage not reached) are left out.
+ */
 export function groupTables(snapshot, options = {}) {
   const groups = snapshot.groups
     .filter((g) => !options.group || g.id === options.group)
+    .filter((g) => !options.groups || options.groups.includes(g.id))
     .filter((g) => (g.liveTable?.rows ?? g.table.rows).length > 0);
   if (groups.length === 0) {
     return h("p", { class: "muted empty", text: emptyText(snapshot, "noResults", t.plan) });
@@ -246,6 +257,20 @@ function contextCell(snapshot, match, withFieldChip) {
 export const fieldChip = (match) =>
   h("span", { class: "field-chip", text: fmt(t.common.field, { n: match.field }) });
 
+/**
+ * The heading of the final stage in the print view. It names the field when the tournament has
+ * several fields and the stage uses one of them.
+ *
+ * @param {{ field: number }[]} all Every match of the tournament.
+ * @param {{ field: number }[]} stage The matches of the final stage.
+ */
+export function bracketHeading(all, stage) {
+  const fields = [...new Set(stage.map((m) => m.field))];
+  return hasSeveralFields(all) && fields.length === 1
+    ? `${t.common.bracketStage} · ${fmt(t.common.field, { n: fields[0] })}`
+    : t.common.bracketStage;
+}
+
 function nameCell(snapshot, participant, options) {
   const name = participantName(snapshot, participant, options.short);
   return h(
@@ -264,7 +289,10 @@ const shootOut = (m) =>
     ? [" ", h("span", { class: "score-pen", text: `(${scoreParts(m, penaltyText).penalty})` })]
     : null;
 
-/** The whole schedule as a table, filtered. */
+/**
+ * The whole schedule as a table, filtered. The field column is hidden in a tournament with one
+ * field; `options.hideField` decides where `snapshot` holds only some of the matches.
+ */
 export function scheduleTable(snapshot, filter = {}, options = {}) {
   const matches = pick(
     snapshot,
@@ -275,12 +303,13 @@ export function scheduleTable(snapshot, filter = {}, options = {}) {
     return h("p", { class: "muted empty", text: emptyText(snapshot, "noMatches", t.plan) });
   }
   const withFieldChip = hasSeveralFields(snapshot.matches);
+  const hideField = options.hideField ?? !withFieldChip;
   const wrap = h(
     "div",
     { class: "table-wrap" },
     h(
       "table",
-      { class: `schedule${options.hideField ? " no-field" : ""}` },
+      { class: `schedule${hideField ? " no-field" : ""}` },
       h(
         "thead",
         {},

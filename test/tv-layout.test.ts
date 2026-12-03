@@ -18,7 +18,6 @@ import {
   rowsThatFit,
   settleFull,
   tableUse,
-  usesOneField,
   windowStart,
 } from "../public/js/tv-layout.js";
 
@@ -38,8 +37,8 @@ const tvCss = css(
   }),
 );
 
-/** Width of the table of the full view in its own em, measured at 1920x1080 with two fields. */
-const TABLE_EM = 34.88;
+/** Width of a table of the plan in its own em, measured at 1920x1080 with two fields. */
+const TABLE_EM = 30.96;
 /** Width in em of the fixed column `nth` of the full view (`th:nth-child(nth)`). */
 const columnEm = (nth: number) =>
   Number(new RegExp(`th:nth-child\\(${nth}\\) \\{\\s*width: calc\\(([\\d.]+)em`).exec(tvCss)?.[1]);
@@ -51,7 +50,7 @@ const columnEm = (nth: number) =>
  */
 const nrEm = (digits: number) => {
   const rule =
-    /th:nth-child\(1\) \{\s*width: calc\(\(var\(--nr-digits, (\d)\) \* ([\d.]+)em \+ ([\d.]+)em\) \/ var\(--label-scale\)\);/.exec(
+    /th:nth-child\(1\) \{\s*width: calc\(\(max\(var\(--nr-digits, (\d)\), 2\) \* ([\d.]+)em \+ ([\d.]+)em\) \/ var\(--label-scale\)\);/.exec(
       tvCss,
     );
   expect(rule, "number column rule, divided by the label scale").not.toBeNull();
@@ -110,8 +109,9 @@ describe("tv full view: rows per column", () => {
 
 describe("tv full view: style sheet", () => {
   it("lays the schedule out with fixed columns in a landscape window", () => {
-    const landscape = /@media \(aspect-ratio >= 1\) \{[\s\S]*?\n\}\n/.exec(tvCss)?.[0] ?? "";
-    expect(landscape).toMatch(/\.tv-full \.schedule \{[^}]*table-layout: fixed;/);
+    const landscape =
+      /@media \(aspect-ratio >= 1\), \(min-width: 700px\) \{[\s\S]*?\n\}\n/.exec(tvCss)?.[0] ?? "";
+    expect(landscape).toMatch(/\.tv-plan \.schedule \{[^}]*table-layout: fixed;/);
     expect(landscape).toMatch(/th:nth-child\(7\) \{\s*width:/);
   });
 
@@ -145,8 +145,10 @@ describe("tv full view: tall rows and result cell", () => {
   });
 
   it("hides the field column only when all matches share one field", () => {
-    expect(usesOneField([{ field: 1 }, { field: 1 }])).toBe(true);
-    expect(usesOneField([{ field: 1 }, { field: 2 }])).toBe(false);
+    const options = (fields: number[]) =>
+      columnOptions(fields.map((field, i) => ({ field, number: i + 1 })));
+    expect(options([1, 1]).hideField).toBe(true);
+    expect(options([1, 2]).hideField).toBe(false);
   });
 
   it("splits a shoot-out result into the main score and the penalty text", () => {
@@ -163,10 +165,18 @@ describe("tv full view: tall rows and result cell", () => {
     expect(scoreParts({ score: null, penalties: null }, format).main).toBe("");
   });
 
+  it("stacks the panels of a one-field tournament on a portrait TV only", () => {
+    const rule =
+      /@media \(aspect-ratio < 1\) and \(min-width: 700px\) \{\s*\.tv-split \.tv-body\[data-rotation="off"\]\[data-fields="one"\] \{([^}]*)\}/.exec(
+        tvCss,
+      );
+    expect(rule?.[1]).toMatch(/grid-template-columns: minmax\(0, 1fr\);/);
+    expect(rule?.[1]).toMatch(/grid-template-rows: minmax\(0, 3fr\) minmax\(0, 2fr\);/);
+  });
+
   it("wraps names to two lines and puts the penalty text on its own line", () => {
     expect(tvCss).toMatch(/\.clamp \{[^}]*-webkit-line-clamp: 2;/);
     expect(tvCss).toMatch(/\.score-pen \{[^}]*display: block;/);
-    expect(tvCss).toMatch(/\.no-field td:nth-child\(3\) \{\s*display: none;/);
   });
 });
 
@@ -650,7 +660,8 @@ describe("tv full view: card fit, key, fonts and resize", () => {
   });
 
   it("sizes the gaps of the live badge in em, so that it fits the result column on a small screen", () => {
-    const landscape = /@media \(aspect-ratio >= 1\) \{[\s\S]*?\n\}\n/.exec(tvCss)?.[0] ?? "";
+    const landscape =
+      /@media \(aspect-ratio >= 1\), \(min-width: 700px\) \{[\s\S]*?\n\}\n/.exec(tvCss)?.[0] ?? "";
     const badge = /\.live-badge \{[^}]*margin-left: ([\d.]+)em;[^}]*padding: 0 ([\d.]+)em;/.exec(
       landscape,
     );
@@ -661,9 +672,10 @@ describe("tv full view: card fit, key, fonts and resize", () => {
   });
 
   it("leaves the team names their width with a little to spare", () => {
-    // An 18-character name needs 9.07 em in a team cell at 1920x1080 (padding included).
+    // A 12-character name ("FC Example 3") needs 5.8 em in a team cell at 1920x1080 (padding
+    // included). A longer one wraps to a second line before it ends in an ellipsis.
     const fixed = nrEm(2) + [2, 3, 4, 7].reduce((sum, nth) => sum + columnEm(nth), 0);
-    expect((TABLE_EM - fixed) / 2).toBeGreaterThanOrEqual(9.07 + 0.2);
+    expect((TABLE_EM - fixed) / 2).toBeGreaterThanOrEqual(5.8 + 0.2);
   });
 
   it("sizes the number column from the digits of the highest match number", () => {
@@ -714,8 +726,9 @@ describe("tv full view: open matches line", () => {
   it("stays on one line, as calm text below the type size of the table", () => {
     expect(hint).toMatch(/white-space: nowrap;/);
     expect(hint).toMatch(/text-overflow: ellipsis;/);
-    const vh = Number(/font-size: min\(([\d.]+)vh/.exec(hint)?.[1]);
-    expect(vh).toBeLessThanOrEqual(2.5);
+    const em = Number(/font-size: ([\d.]+)em/.exec(hint)?.[1]);
+    // The table type is 1.4 em of the body type at its smallest.
+    expect(em).toBeLessThan(1.4);
     expect(hint).toMatch(/color: var\(--ink-2\);/);
   });
 });

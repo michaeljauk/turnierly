@@ -252,12 +252,30 @@ describe("public pages", () => {
     expect(split.html).toContain('href="/v/a1b2c3d4e5f6/css/tv.css"');
     expect(split.html).toContain('src="/v/a1b2c3d4e5f6/js/tv.js"');
     expect(split.html).toContain('data-slot="tables"');
-    expect(split.html).toContain('data-slot="next"');
+    expect(split.html).toContain('data-slot="lanes"');
     // The hall sees no footer, so the TV header carries the brand.
     expect(split.html).toContain('<span class="plan-brand">');
     const full = await page("/t/tv-cup/tv?ansicht=voll&lang=en");
     expect(full.html).toContain('class="tv tv-full"');
     expect(full.html).toContain('data-slot="schedule"');
+  });
+
+  it("gives the TV view a QR code with the absolute address of the public plan", async () => {
+    await publicCup("qr-cup");
+    const german = await page("/t/qr-cup/tv");
+    expect(german.html).toContain(`data-slot="qr" data-url="${ORIGIN}/t/qr-cup"`);
+    expect(german.html).toContain("turnierwand.example/t/qr-cup");
+    expect(german.html).toContain("Zum Mitverfolgen am Handy scannen");
+    const english = await page("/t/qr-cup/tv?lang=en");
+    expect(english.html).toContain(`data-url="${ORIGIN}/t/qr-cup?lang=en"`);
+    const full = await page("/t/qr-cup/tv?ansicht=voll");
+    expect(full.html).not.toContain('data-slot="qr"');
+  });
+
+  it("builds the QR address from PUBLIC_URL, also when the TV page opens on another host", async () => {
+    await publicCup("origin-cup");
+    const res = await exports.default.fetch(new Request("https://hall.example/t/origin-cup/tv"));
+    expect(await res.text()).toContain(`data-url="${ORIGIN}/t/origin-cup"`);
   });
 
   it("renders the print view", async () => {

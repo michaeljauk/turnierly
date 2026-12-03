@@ -1,9 +1,10 @@
 // The print view: A4 portrait through print CSS. Schedule per group and per final stage with
 // empty score boxes for unplayed matches, the group tables and a QR code to the live plan.
 
-import { dateText, fill, fmt, h, readData, slot, t } from "./core.js";
+import { dateText, fill, h, readData, slot, t } from "./core.js";
 import { emptyText } from "./empty-states.js";
-import { groupTables, qrCode, renderHeader, scheduleTable } from "./views.js";
+import { hasSeveralFields } from "./field-chip.js";
+import { bracketHeading, groupTables, qrCode, renderHeader, scheduleTable } from "./views.js";
 
 const snapshot = readData("turnierwand-snapshot");
 
@@ -24,24 +25,19 @@ function render() {
   }
   const knockout = snapshot.matches.filter((m) => !m.groupId);
   if (knockout.length > 0) {
-    const fields = [...new Set(knockout.map((m) => m.field))].sort((a, b) => a - b);
     parts.push(
       h(
         "section",
         { class: "print-group" },
-        h("h3", {
-          text:
-            fields.length > 1
-              ? t.common.bracketStage
-              : `${t.common.bracketStage} · ${fmt(t.common.field, { n: fields[0] })}`,
-        }),
+        h("h3", { text: bracketHeading(snapshot.matches, knockout) }),
         scheduleTable(
           {
             ...snapshot,
             matches: knockout,
           },
           {},
-          { boxes: true },
+          // The matches of the stage alone must not decide whether the tournament has one field.
+          { boxes: true, hideField: !hasSeveralFields(snapshot.matches) },
         ),
       ),
     );

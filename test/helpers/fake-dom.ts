@@ -14,6 +14,13 @@ export class FakeNode {
   private storedValue: string | undefined;
   private storedChecked: boolean | undefined;
   private readonly listeners = new Map<string, ((event: object) => unknown)[]>();
+  /** The custom properties set on `style`, by name. */
+  readonly styleProperties: Record<string, string> = {};
+  readonly style = {
+    setProperty: (name: string, value: string) => {
+      this.styleProperties[name] = value;
+    },
+  };
   /** The controls of a form by name, as `form.elements`. */
   elements: Record<string, FakeNode> = {};
   private own = "";

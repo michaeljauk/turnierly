@@ -6,6 +6,8 @@ import { createSession, type Role, SESSION_COOKIE } from "../../src/auth/session
 export const ORIGIN = "https://turnierwand.example";
 
 export interface CallInit {
+  /** The origin the request is sent to. Default: PUBLIC_URL. */
+  host?: string;
   method?: string;
   body?: unknown;
   cookie?: string;
@@ -18,7 +20,7 @@ export function call(path: string, init: CallInit = {}): Promise<Response> {
   if (init.cookie) headers.cookie = init.cookie;
   if (init.body !== undefined) headers["content-type"] ??= "application/json";
   return exports.default.fetch(
-    new Request(`${ORIGIN}${path}`, {
+    new Request(`${init.host ?? ORIGIN}${path}`, {
       method: init.method ?? (init.body === undefined ? "GET" : "POST"),
       headers,
       ...(init.body === undefined

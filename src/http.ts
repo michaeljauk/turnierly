@@ -69,6 +69,19 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 /** The speed beacon (src/routes/vitals.ts). */
 export const VITALS_PATH = "/api/v1/vitals";
 
+/** The address people reach this deployment at: PUBLIC_URL if set and valid, else the request. */
+export function publicOrigin(publicUrl: string | undefined, request: Request): string {
+  const configured = publicUrl?.trim();
+  if (configured) {
+    try {
+      return new URL(configured).origin;
+    } catch {
+      // A malformed PUBLIC_URL falls back to the request origin.
+    }
+  }
+  return new URL(request.url).origin;
+}
+
 /** The origins of this deployment: the request's own and the one in PUBLIC_URL. */
 function allowedOrigins(request: Request, publicUrl: string | undefined): string[] {
   const allowed = [new URL(request.url).origin];

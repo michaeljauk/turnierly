@@ -30,6 +30,19 @@ type ScheduleOptions = {
   numberDigits?: number;
 };
 
+/** One match as a list item. `field: false` leaves the field out (a lane names it in its heading). */
+export function matchItem(
+  snapshot: ScheduleSnapshot,
+  match: ScheduleMatch,
+  options?: { short?: boolean; number?: boolean; field?: boolean },
+): unknown;
+
+/** The heading of the final stage in the print view. */
+export function bracketHeading(
+  all: { field: number | string }[],
+  stage: { field: number | string }[],
+): string;
+
 /** The schedule as a DOM element; the type of the element comes from the DOM the caller has. */
 export function scheduleTable(
   snapshot: ScheduleSnapshot,

@@ -4,7 +4,7 @@ import { sha256Hex } from "../auth/crypto";
 import { groupGoverned, inviteNeedsOidc, oidcConfig } from "../auth/oidc";
 import { readSession, recentSignIn, SESSION_COOKIE, type SessionUser } from "../auth/session";
 import { fieldOf } from "../../public/js/helper-view.js";
-import { type AppEnv, room } from "../http";
+import { type AppEnv, publicOrigin, room } from "../http";
 import { BUDGETS, dayOf, type Metric, readPercentiles, readTargets, SHOWN_DAYS } from "../vitals";
 import {
   Document,
@@ -16,6 +16,9 @@ import {
   renderPage,
 } from "../pages/layout";
 import { Lockup } from "../pages/brand";
+import { planUrl } from "../pages/plan-url";
+import { type PublicRow, TournamentHeader } from "../pages/tournament-header";
+import { TvPage } from "../pages/tv";
 import { HomeBoard } from "../pages/home-board";
 import { dateIn, DEFAULT_TIME_ZONE } from "../pages/today";
 
@@ -922,13 +925,6 @@ pages.get("/h/:token", async (c) => {
   );
 });
 
-interface PublicRow {
-  id: string;
-  name: string;
-  date: string;
-  venue: string | null;
-}
-
 /** A public tournament and its snapshot, or null for an unknown or draft one. */
 async function publicTournament(c: Context<AppEnv>) {
   const row = await c.env.DB.prepare(
@@ -940,37 +936,6 @@ async function publicTournament(c: Context<AppEnv>) {
   const snapshot = await room(c.env, row.id).publicSnapshot();
   if (snapshot.status !== 200) return null;
   return { row, snapshot };
-}
-
-function TournamentHeader(props: {
-  ctx: PageContext;
-  row: PublicRow;
-  level?: "h1" | "p";
-  /** Show the turnierwand lockup in the header (TV: the hall sees no footer). */
-  brand?: boolean;
-}) {
-  const { ctx, row } = props;
-  const Title = props.level ?? "h1";
-  return (
-    <header class="plan-header">
-      <div class="plan-title">
-        <Title class="plan-name" data-slot="name">
-          {row.name}
-        </Title>
-        <p class="plan-meta">
-          <span data-slot="date">{formatDate(ctx.locale, row.date)}</span>
-          {row.venue ? <span data-slot="venue">{row.venue}</span> : <span data-slot="venue" />}
-        </p>
-      </div>
-      <div class="sponsor" data-slot="sponsor" hidden />
-      <p class="connection" data-slot="connection" role="status" aria-live="polite" />
-      {props.brand ? (
-        <span class="plan-brand">
-          <Lockup />
-        </span>
-      ) : null}
-    </header>
-  );
 }
 
 pages.get("/t/:slug", async (c) => {
@@ -1077,46 +1042,20 @@ pages.get("/t/:slug/tv", async (c) => {
   const found = await publicTournament(c);
   if (!found) return notFound(c, ctx);
   const { row, snapshot } = found;
-  const t = ctx.t.plan;
-  const full = c.req.query("ansicht") === "voll";
-  const hidden = snapshot.hideRanking === true;
   return renderPage(
     c,
-    <Document
+    <TvPage
       ctx={ctx}
-      title={row.name}
-      bodyClass={`tv ${full ? "tv-full" : "tv-split"}`}
-      styles={["/css/tv.css"]}
-      script="tv.js"
-      route="/t/:slug/tv"
-      data={{ "turnierwand-snapshot": snapshot.body }}
-    >
-      <main id="main" class="tv-screen">
-        <TournamentHeader ctx={ctx} row={row} brand />
-        {full ? (
-          <div class="tv-body">
-            <section class="tv-panel tv-plan" aria-label={t.schedule}>
-              <div data-slot="schedule" />
-            </section>
-          </div>
-        ) : (
-          <div class="tv-body">
-            <section class="tv-panel tv-tables" aria-labelledby="tv-tables">
-              <h2 id="tv-tables">{hidden ? t.schedule : t.tables}</h2>
-              {hidden ? <div data-slot="schedule" /> : <div data-slot="tables" />}
-            </section>
-            <section class="tv-panel tv-side">
-              <h2>{t.liveNow}</h2>
-              <div data-slot="live" />
-              <h2>{t.next}</h2>
-              <div data-slot="next" />
-              <h2>{t.results}</h2>
-              <div data-slot="recent" />
-            </section>
-          </div>
-        )}
-      </main>
-    </Document>,
+      row={row}
+      snapshotBody={snapshot.body}
+      full={c.req.query("ansicht") === "voll"}
+      hidden={snapshot.hideRanking === true}
+      planUrl={planUrl({
+        origin: publicOrigin(c.env.PUBLIC_URL, c.req.raw),
+        slug: c.req.param("slug"),
+        locale: ctx.locale,
+      })}
+    />,
     { cache: "no-cache" },
   );
 });

@@ -1,15 +1,35 @@
 /*
- * TV view: fills a 16:9 screen, text sized from the viewport so it reads from 5 m. Every size
- * below is in em of the body, so a 4K screen gets the same layout as 1080p, only sharper. Light
- * surfaces: a hall is bright, and dark text on white carries furthest.
+ * TV view for a hall screen (Annahme: 50 inch, viewers 5 to 10 m away). Every size is a multiple
+ * of --u, which is 20 px at 1920x1080 and scales with the window: a 1366x768 or a 4K screen keeps
+ * the proportions of 1080p, only smaller or sharper. A portrait TV counts the width as the height
+ * of a landscape one. Minimum sizes at 1080p: text 20 px, team names of live and next match
+ * 40 px, live score 120 px, table names 28 px, table rows 44 px. A phone (portrait, under 700 px
+ * wide) scrolls at 15 px. Light surfaces: a hall is bright, and dark text on white carries furthest.
  */
 body.tv {
+  --u: min(1.0417vw, 1.852vh);
+  /* One percent of the screen height that row heights scale with. */
+  --vu: 1vh;
+  /* The plan font may not outgrow the width of its columns. */
+  --plan-cap: 1.5vw;
+  /* Header labels are smaller than the cells. Column widths in em on a th need this factor. */
+  --label-scale: 0.72;
+  /* Table text, in em of the screen unit: 28 px at 1080p. The ticker score is never smaller. */
+  --table-em: 1.4;
   margin: 0;
   height: 100vh;
   overflow: hidden;
   background: var(--paper);
   background-image: none;
-  font-size: max(1.1vw, 1.95vh);
+  font-size: var(--u);
+}
+
+@media (aspect-ratio < 1) and (min-width: 700px) {
+  body.tv {
+    --u: 1.852vw;
+    --vu: 1vw;
+    --plan-cap: 3vw;
+  }
 }
 
 body.tv .skip,
@@ -35,13 +55,15 @@ body.tv .page-footer {
   font-size: 2.3em;
 }
 
-.tv .plan-meta {
+.tv .plan-meta,
+.tv .sponsor,
+.tv .connection,
+.tv .plan-brand {
   font-size: 1em;
-  margin-top: 0.3em;
 }
 
-.tv .sponsor {
-  font-size: 0.9em;
+.tv .plan-meta {
+  margin-top: 0.3em;
 }
 
 .tv .sponsor-logo {
@@ -49,15 +71,10 @@ body.tv .page-footer {
   max-width: 18vw;
 }
 
-.tv .connection {
-  font-size: 0.8em;
-}
-
 .tv .plan-brand {
   display: inline-flex;
   align-items: center;
   gap: 0.35em;
-  font-size: 0.9em;
   color: var(--ink);
 }
 
@@ -70,15 +87,41 @@ body.tv .page-footer {
   flex: 1;
   min-height: 0;
   display: grid;
-  align-items: start;
+  grid-template-rows: minmax(0, 1fr);
   gap: 1.4vw;
 }
 
-.tv-split .tv-body {
+/* Live matches and tables side by side while both fit; one panel at a time while they rotate. */
+.tv-split .tv-body[data-rotation="off"] {
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
 }
 
+.tv-split .tv-body[data-rotation="on"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* One field on a portrait TV: the live match and the tables stack. Side by side, the tables get
+   a column too narrow for the team names, and the live match floats in a tall, narrow panel. */
+@media (aspect-ratio < 1) and (min-width: 700px) {
+  .tv-split .tv-body[data-rotation="off"][data-fields="one"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+  }
+
+  /* The lane fills its panel, so the scoreboard grows instead of floating in the middle. */
+  .tv-split .tv-body[data-rotation="off"][data-fields="one"] .lanes {
+    grid-auto-rows: minmax(0, 1fr);
+    align-content: stretch;
+  }
+
+  .tv-split .tv-body[data-rotation="off"][data-fields="one"] .lanes-solo .lane-live .match.live {
+    min-height: 0;
+  }
+}
+
 .tv-panel {
+  display: flex;
+  flex-direction: column;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: calc(var(--radius) * 1.5);
@@ -87,29 +130,227 @@ body.tv .page-footer {
   min-height: 0;
 }
 
+.tv-panel[hidden] {
+  display: none;
+}
+
 .tv-panel h2 {
   font-size: 1.25em;
   margin: 0 0 0.5em;
 }
 
-.tv-side h2:not(:first-child) {
-  margin-top: 0.9em;
+/* Panels change without a motion for people who ask the system for less of it. */
+@media (prefers-reduced-motion: no-preference) {
+  .tv-split .tv-body[data-rotation="on"] .tv-panel {
+    animation: tv-panel-in 0.5s ease-out;
+  }
 }
 
-/* Labels are in rem elsewhere; here they follow the screen. */
-.tv {
-  /* Header labels are smaller than the cells. Column widths in em on a th need this factor. */
-  --label-scale: 0.62;
+@keyframes tv-panel-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.tv .badge,
+.tv .tag,
+.tv .live-badge {
+  font-size: var(--u);
 }
 
 .tv thead th {
   font-size: calc(1em * var(--label-scale));
 }
 
-.tv .badge,
-.tv .tag,
-.tv .live-badge {
-  font-size: 0.55em;
+/* Live and next matches: one lane per field. The live match is the hall scoreboard (the .board
+   component): the score is the largest thing on the screen, yellow digits in a dark cell. */
+.tv-now [data-slot="lanes"] {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.lanes {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--lanes, 1), minmax(0, 1fr));
+  gap: 1.4vw;
+}
+
+/* A portrait TV stacks the fields: two lanes side by side would be too narrow for the names. A
+   page with few lanes stays together in the middle of the panel. */
+@media (aspect-ratio < 1) and (min-width: 700px) {
+  .lanes {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: minmax(0, max-content);
+    align-content: center;
+  }
+
+  /* A page with one lane gives its scoreboard more height, so the page does not stand mostly empty. */
+  .lanes-solo .lane-live .match.live {
+    min-height: 32em;
+  }
+}
+
+.lane {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6em;
+  min-height: 0;
+}
+
+/* A field without a live match: its "next" sits in the middle of the lane, not far below a note. */
+.lane-idle {
+  justify-content: center;
+}
+
+.lane-idle .lane-live {
+  flex: 0 0 auto;
+}
+
+.lane-field {
+  font-size: 1.4em;
+  margin: 0;
+}
+
+.lane-label {
+  font-size: 1em;
+  font-weight: 600;
+  margin: 0 0 0.3em;
+  color: var(--ink-2);
+}
+
+.lane-live {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.lane .matches {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.lane .match {
+  font-size: 1em;
+  padding: 0.45em 0;
+}
+
+.lane .live-badge {
+  display: none;
+}
+
+.lane .match-meta {
+  font-size: 1em;
+  justify-content: center;
+}
+
+.lane .match-teams {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  text-align: center;
+  gap: 0.15em;
+  font-size: 2.1em;
+  line-height: 1.1;
+}
+
+.lane .match-teams .home {
+  text-align: center;
+}
+
+.lane .team {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.lane-next .score {
+  display: none;
+}
+
+.lane-live .match.live {
+  flex: 1;
+  max-height: 24em;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: space-evenly;
+  justify-items: center;
+  gap: 0.3em;
+  text-align: center;
+  padding: 0.7em 0.6em 0.8em;
+  background: var(--board);
+  border-color: var(--board);
+  border-radius: calc(var(--radius) * 1.5);
+  color: var(--board-text);
+}
+
+.lane-live .match.live .match-meta {
+  order: 2;
+  color: var(--board-muted);
+}
+
+.lane-live .match.live .match-teams {
+  order: 1;
+  width: 100%;
+  font-family: var(--font-display);
+  font-weight: var(--display-weight);
+}
+
+.lane-live .match.live .match-time {
+  color: var(--board-text);
+}
+
+.lane-live .match.live .match-teams .score {
+  font-size: 2.95em;
+  line-height: 1;
+  min-width: 0;
+  color: var(--live);
+  background: var(--board-cell);
+  border-radius: var(--radius);
+  padding: 0.06em 0.22em 0;
+}
+
+/* Group tables fill the panel: their rows share the height that is left. Names wrap instead of
+   ending in an ellipsis. */
+.tv-tables [data-slot="tables"] {
+  flex: 1;
+  min-height: 0;
+}
+
+.tv .tables {
+  height: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(22em, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 1.2vh 1.6vw;
+}
+
+.tv .group-table {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.tv .group-table .standings {
+  flex: 1;
+}
+
+.tv-split .tv-body[data-rotation="off"] .tables {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.tv .group-table h3 {
+  font-size: 1.05em;
+  margin: 0 0 0.2em;
+}
+
+.tv .row-hint {
+  display: none;
+}
+
+.tv .standings {
+  font-size: calc(var(--table-em) * 1em);
 }
 
 .tv .standings tbody td,
@@ -122,122 +363,28 @@ body.tv .page-footer {
   font-size: 1.15em;
 }
 
-.tv .schedule td {
-  white-space: nowrap;
-}
-
-.tv .row-hint {
-  display: none;
-}
-
-.tv .tables {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1.2vh 1.6vw;
-}
-
-.tv [data-count="1"] .tables,
-.tv .tables:has(> :only-child) {
-  grid-template-columns: 1fr;
-}
-
-.tv .group-table h3 {
-  font-size: 1.05em;
-  margin: 0 0 0.2em;
-}
-
-.tv .standings {
-  font-size: 1.4em;
-}
-
-.tv .standings .name {
-  max-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .tv .standings th,
 .tv .standings td {
   padding: 0.32em 0.4em;
 }
 
-.tv .match {
-  padding: 0.45em 0;
+.tv .standings .name {
+  overflow-wrap: anywhere;
 }
 
-.tv .match-meta {
-  font-size: 0.72em;
-}
-
-.tv .match-teams {
-  font-size: 1.05em;
-}
-
-.tv-side .match .live-badge {
-  display: none;
-}
-
-/* The live match on the TV is the hall scoreboard (the .board component): the score is the
-   largest thing on the screen, yellow digits in a dark cell. */
-.tv-side [data-slot="live"] .match.live {
-  display: grid;
-  justify-items: center;
-  gap: 0.3em;
-  text-align: center;
-  padding: 0.7em 0.6em 0.8em;
-  background: var(--board);
-  border-color: var(--board);
-  border-radius: calc(var(--radius) * 1.5);
-  color: var(--board-text);
-}
-
-.tv-side [data-slot="live"] .match.live .match-meta {
-  order: 2;
-  justify-content: center;
-  color: var(--board-muted);
-}
-
-.tv-side [data-slot="live"] .match.live .match-teams {
-  order: 1;
-  width: 100%;
-  font-size: 1.45em;
-  font-family: var(--font-display);
-  font-weight: var(--display-weight);
-  line-height: 1.1;
-}
-
-.tv-side [data-slot="live"] .match.live .match-time {
-  color: var(--board-text);
-}
-
-.tv-side [data-slot="live"] .match.live .score {
-  font-size: 2.1em;
-  line-height: 1;
-  min-width: 0;
-  color: var(--live);
-  background: var(--board-cell);
-  border-radius: var(--radius);
-  padding: 0.06em 0.22em 0;
-}
-
-.tv .schedule th,
-.tv .schedule td {
-  padding: 0.3em 0.5em;
-}
-
-.tv-full .schedule td,
-.tv-full .schedule th {
+/* The plan: rows share the card height (--tv-row, set by tv-plan.js), the columns have fixed
+   widths. Gruppe, Heim and Gast take what is left; a long name ends in an ellipsis after two
+   lines (its cell has a title), and the result column always fits. A phone scrolls instead. */
+.tv-plan .schedule td,
+.tv-plan .schedule th {
   vertical-align: middle;
 }
 
-/* One field for the whole plan: the field column says nothing. */
-.tv-full .schedule.no-field th:nth-child(3),
-.tv-full .schedule.no-field td:nth-child(3) {
-  display: none;
+.tv .schedule td {
+  white-space: nowrap;
 }
 
-/* Group and team names wrap to two lines and end in an ellipsis only after that. */
-.tv-full .schedule .clamp {
+.tv-plan .schedule .clamp {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -249,7 +396,7 @@ body.tv .page-footer {
 }
 
 /* A shoot-out result: the score on the first line, the penalties small on the second. */
-.tv-full .schedule .score-pen {
+.tv-plan .schedule .score-pen {
   display: block;
   font-size: 0.72em;
   font-weight: normal;
@@ -257,23 +404,31 @@ body.tv .page-footer {
   white-space: nowrap;
 }
 
-/* Landscape: the plan is height-bound. The rows share the card height (--tv-row, set by tv.js) and
-   the type grows a little when there are few rows. The width cap keeps the columns inside the card
-   on wide-and-short screens. The columns have fixed widths: Gruppe, Heim and Gast take what is
-   left, a long name ends in an ellipsis (its cell has a title), and the result column always fits. */
-@media (aspect-ratio >= 1) {
-  .tv-full .schedule {
+.tv-plan .schedule td:last-child {
+  font-family: var(--font-num);
+  font-weight: var(--num-weight);
+}
+
+@media (aspect-ratio >= 1), (min-width: 700px) {
+  .tv-plan .schedule {
     table-layout: fixed;
     width: 100%;
-    font-size: min(clamp(2.34vh, calc(22vh / (var(--tv-rows, 18) + 1)), 2.5vh), 1.3vw);
+    font-size: min(
+      clamp(
+        calc(2.6 * var(--vu)),
+        calc(22 * var(--vu) / (var(--tv-rows, 18) + 1)),
+        calc(2.8 * var(--vu))
+      ),
+      var(--plan-cap)
+    );
   }
 
-  .tv-full .schedule tr {
+  .tv-plan .schedule tr {
     height: var(--tv-row, auto);
   }
 
-  .tv-full .schedule td,
-  .tv-full .schedule th {
+  .tv-plan .schedule td,
+  .tv-plan .schedule th {
     box-sizing: border-box;
     padding: 0.2em 0.3em;
     overflow: hidden;
@@ -281,104 +436,243 @@ body.tv .page-footer {
     white-space: nowrap;
   }
 
-  /* Each digit of the highest match number takes 0.575em, the cell padding 0.6em. */
-  .tv-full .schedule th:nth-child(1) {
-    width: calc((var(--nr-digits, 2) * 0.575em + 0.6em) / var(--label-scale));
+  /* Each digit of the highest match number takes 0.575em, the cell padding 0.6em. Two digits at
+     least: the header "Nr." needs them. */
+  .tv-plan .schedule th:nth-child(1) {
+    width: calc((max(var(--nr-digits, 2), 2) * 0.575em + 0.6em) / var(--label-scale));
   }
 
-  .tv-full .schedule th:nth-child(2) {
+  .tv-plan .schedule th:nth-child(2) {
     width: calc(3.1em / var(--label-scale));
   }
 
-  .tv-full .schedule th:nth-child(3) {
-    width: calc(1.35em / var(--label-scale));
+  .tv-plan .schedule th:nth-child(3) {
+    width: calc(2.2em / var(--label-scale));
   }
 
-  .tv-full .schedule th:nth-child(4) {
+  .tv-plan .schedule th:nth-child(4) {
     width: calc(4.2em / var(--label-scale));
   }
 
   /* "Gruppe A" is 3.95em wide in the table type and the group column holds 3.6em beside the cell
      padding, so every label is set smaller. A long label ("Finalrunde", "Spiel um Platz 3") needs
      a smaller type still to stay whole; a wider column would take width from the team names. */
-  .tv-full .schedule td:nth-child(4) .clamp {
+  .tv-plan .schedule td:nth-child(4) .clamp {
     font-size: 0.85em;
   }
 
-  .tv-full .schedule td:nth-child(4) .long-label {
+  .tv-plan .schedule td:nth-child(4) .long-label {
     font-size: 0.75em;
   }
 
-  .tv-full .schedule th:nth-child(7) {
+  .tv-plan .schedule th:nth-child(7) {
     width: calc(5.9em / var(--label-scale));
   }
 
   /* The badge keeps its share of the result column on a small screen: its gap grows with the type,
      not in pixels. */
-  .tv-full .schedule .live-badge {
+  .tv-plan .schedule .live-badge {
     margin-left: 0.5em;
     padding: 0 0.5em;
   }
 }
 
-/* Portrait: the page scrolls and shows every match at the size of the plain view. */
-@media (aspect-ratio < 1) {
-  .tv-full .schedule {
-    font-size: 1.2em;
-  }
+.tv-plan {
+  /* The plan card is the one place that needs the full width of the screen. */
+  min-width: 0;
 }
 
 .tv-full .tv-body {
   align-items: stretch;
 }
 
-.tv-full .schedule td:last-child {
-  font-family: var(--font-num);
-  font-weight: var(--num-weight);
-}
-
 /* Open matches before the shown part of the plan: one calm line above the columns. */
 .tv-open-hint {
   margin: 0 0 0.5em;
   color: var(--ink-2);
-  font-size: min(2.2vh, 1.2vw);
+  font-size: 1.1em;
   line-height: 1.2;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-@media (aspect-ratio < 1) {
-  .tv-open-hint {
-    font-size: 1em;
-  }
-}
-
 .tv-columns {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: repeat(var(--tv-columns, 2), minmax(0, 1fr));
   gap: 2vw;
   align-items: start;
 }
 
-/* A narrow window (a phone opening the TV link): stack and scroll. */
-@media (aspect-ratio < 1) {
+/* The foot: the plan on a phone, the tournament name and, while panels rotate, the progress. */
+.tv-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8vh;
+}
+
+.tv-foot-row {
+  display: flex;
+  align-items: center;
+  gap: 1.4vw;
+}
+
+/* The live ticker: while panels rotate, the live matches whose lane is not on screen, one line.
+   Its row stays reserved while they rotate, so the panels keep their height. Names end in an
+   ellipsis; the score and the field never do. The score is as large as the table text, whatever
+   the names need: a name gives way to its short name (tv-hall.js), never the score to the name. */
+.tv-ticker {
+  --tick-em: 1.3;
+  display: none;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  gap: 2.4vw;
+  min-height: 1.5em;
+  font-size: calc(var(--tick-em) * 1em);
+  line-height: 1.15;
+  overflow: hidden;
+}
+
+.tv-body[data-rotation="on"] + .tv-foot .tv-ticker,
+.tv-ticker:not(:empty) {
+  display: flex;
+}
+
+/* If one line cannot show the names, the ticker takes two lines. Both lines are reserved from the
+   start, so the panels keep their height. The items share a line in equal parts (--tick-cols per
+   line). Field and score stay whole. A phone scrolls and keeps one line. */
+@media not ((aspect-ratio < 1) and (max-width: 699px)) {
+  .tv-ticker[data-wrap="on"] {
+    flex-wrap: wrap;
+    --tick-gap: 1.5vw;
+    gap: 0.2em var(--tick-gap);
+    min-height: 2.8em;
+  }
+
+  .tv-ticker[data-wrap="on"] .tick {
+    flex: 0 0 calc((100% - (var(--tick-cols) - 1) * var(--tick-gap)) / var(--tick-cols));
+  }
+}
+
+.tick {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 0.4em;
+  white-space: nowrap;
+}
+
+.tick-field {
+  flex: none;
+  color: var(--ink-2);
+}
+
+.tick .team {
+  flex: 0 1 auto;
+  min-width: 2.5em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tick .score {
+  flex: none;
+  font-size: calc(var(--table-em) / var(--tick-em) * 1em);
+  font-family: var(--font-display);
+  font-weight: var(--display-weight);
+  color: var(--ink);
+}
+
+/* The largest QR code that leaves every panel its height: at 10em, 4 fields at 1920x1080 need one
+   more panel page. For people who step close to the screen; it carries no promise for the stands. */
+.tv-qr svg {
+  display: block;
+  width: 8em;
+  height: 8em;
+}
+
+.tv-foot-text p {
+  margin: 0;
+}
+
+.tv-foot-title {
+  font-family: var(--font-display);
+  font-weight: var(--display-weight);
+  font-size: 1.4em;
+  line-height: 1.2;
+}
+
+.tv-foot-name,
+.tv-foot-url {
+  color: var(--ink-2);
+  font-size: 1em;
+  line-height: 1.3;
+}
+
+.tv-progress {
+  margin: 0 0 0 auto;
+  padding: 0;
+  display: flex;
+  gap: 0.6em;
+  list-style: none;
+}
+
+.tv-progress li {
+  position: relative;
+  width: 4em;
+  height: 0.45em;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.tv-progress li.on::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--primary);
+  transform-origin: left;
+  animation: tv-progress var(--panel-ms, 12s) linear forwards;
+  /* Negative: the mark starts part way, where the panel on screen already is. */
+  animation-delay: var(--panel-elapsed, 0ms);
+}
+
+@keyframes tv-progress {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-progress li.on::after {
+    animation: none;
+  }
+}
+
+/* A phone (portrait, narrow): the page scrolls and shows everything below each other. */
+@media (aspect-ratio < 1) and (max-width: 699px) {
   body.tv {
+    --u: 15px;
     height: auto;
     overflow: auto;
-    font-size: 15px;
   }
 
   .tv-screen {
     height: auto;
   }
 
-  .tv-split .tv-body,
-  .tv-columns {
+  .tv-split .tv-body[data-rotation],
+  .tv-columns,
+  .lanes {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .tv .tables {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tv-plan .schedule {
+    font-size: 1.2em;
   }
 }
