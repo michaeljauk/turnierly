@@ -1974,26 +1974,26 @@ const controlId = (control) => control.getAttribute("name") || control.textConte
 /** The controls of a row: its inputs, then its buttons. */
 const controlsOf = (row) => [...row.querySelectorAll("input"), ...row.querySelectorAll("button")];
 
-/** What the organiser did in a results row: the values typed and the control with the focus. */
+const inputsOf = (row) => [...row.querySelectorAll("input")];
+
+/** The value of each input by its control name. */
+const valuesOf = (fields) =>
+  Object.fromEntries(fields.map((field) => [controlId(field), field.value]));
+
+/** What the organiser did in a results row: what it showed, what was typed and the focus. */
 function readRowInput(row) {
   const focused = controlsOf(row).find((control) => control === document.activeElement);
-  const typed = [...row.querySelectorAll("input")]
-    .filter((field) => field.value !== field.defaultValue)
-    .map((field) => [controlId(field), field.value]);
+  const fields = inputsOf(row);
   return {
     key: row.dataset.key,
-    typed: Object.fromEntries(typed),
+    shown: valuesOf(fields),
+    typed: valuesOf(fields.filter((field) => field.value !== field.defaultValue)),
     focus: focused ? controlId(focused) : null,
   };
 }
 
 /** The key of a fresh row and what its inputs show. */
-const freshRowOf = (row) => ({
-  key: row.dataset.key,
-  values: Object.fromEntries(
-    [...row.querySelectorAll("input")].map((field) => [controlId(field), field.value]),
-  ),
-});
+const freshRowOf = (row) => ({ key: row.dataset.key, values: valuesOf(inputsOf(row)) });
 
 /** Gives a fresh row back what `keepRowInput` decided to keep: typed values and focus. */
 function writeRowInput(row, { typed, focus }) {

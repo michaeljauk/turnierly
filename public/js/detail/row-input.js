@@ -6,10 +6,11 @@
 /**
  * @typedef {{
  *   key: string,
+ *   shown: Record<string, string>,
  *   typed: Record<string, string>,
  *   focus: string | null,
- * }} RowInput What a row held before the redraw: the key of its match, the values the organiser
- *   typed (by control name) and the control with the focus.
+ * }} RowInput What a row held before the redraw: the key of its match, every value its inputs
+ *   showed (by control name), the values the organiser typed and the control with the focus.
  * @typedef {{ key: string, values: Record<string, string> }} FreshRow The key of the fresh row
  *   and the value of each of its inputs (by control name).
  * @typedef {{
@@ -28,11 +29,32 @@ export const resultKey = ({ status, score, penalties, home, away }) =>
   JSON.stringify([status, score, penalties, home, away]);
 
 /**
+ * A score input value as a number. An empty value stays empty, so that "03" and "3" are equal.
+ *
+ * @param {string} value
+ */
+const scoreOf = (value) => (value.trim() === "" ? "" : Number(value));
+
+/**
+ * The names of the inputs that form one score with this input: "s-home" and "s-away" belong
+ * together, "p-home" and "p-away" too.
+ *
+ * @param {string} name
+ * @param {string[]} names
+ */
+const pairOf = (name, names) => {
+  const prefix = name.split("-")[0];
+  return names.filter((other) => other.split("-")[0] === prefix);
+};
+
+/**
  * Decides what the fresh row takes over from the row before. The focus always returns to the
  * control with the same name. Typed values return only when the match is unchanged; after a
  * change they would be an entry for a state that no longer exists. A typed value is lost only
  * if the fresh row does not already show it: the organiser's own save comes back as a change
- * of the match, and the fresh row then holds exactly what was typed.
+ * of the match, and the fresh row then holds exactly what was typed. A typed value is one half
+ * of a score, so the whole score counts: if its partner input shows another number than the old
+ * row showed or the organiser typed, the entry is lost even when the typed half matches.
  *
  * @param {{ before: RowInput, fresh: FreshRow | null }} change `fresh` is null when the match has
  *   no row any more.
@@ -42,8 +64,13 @@ export function keepRowInput({ before, fresh }) {
   const typed = Object.entries(before.typed);
   if (fresh === null) return { typed: {}, focus: null, dropped: typed.length > 0 };
   const unchanged = fresh.key === before.key;
-  const lost = (/** @type {[string, string]} */ [name, value]) =>
-    unchanged ? !(name in fresh.values) : fresh.values[name] !== value;
+  const expected = (/** @type {string} */ name) => before.typed[name] ?? before.shown[name] ?? "";
+  const differs = (/** @type {string} */ name) =>
+    !(name in fresh.values) || scoreOf(fresh.values[name] ?? "") !== scoreOf(expected(name));
+  const lost = (/** @type {[string, string]} */ [name]) =>
+    unchanged
+      ? !(name in fresh.values)
+      : pairOf(name, Object.keys(before.shown)).some(differs) || differs(name);
   return {
     typed: unchanged ? before.typed : {},
     focus: before.focus,

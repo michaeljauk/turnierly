@@ -400,7 +400,7 @@ export const de: Messages = {
       setScore: "Ergebnis setzen",
       inputReset: {
         one: "Spiel {numbers} wurde geändert. Deine Eingabe dort wurde zurückgesetzt.",
-        many: "Spiele {numbers} wurden geändert. Deine Eingabe dort wurde zurückgesetzt.",
+        many: "Spiele {numbers} wurden geändert. Deine Eingaben dort wurden zurückgesetzt.",
       },
     },
     decisions: {

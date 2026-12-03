@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { keepRowInput, lostInputNotice, resultKey } from "../public/js/detail/row-input.js";
 
+type RowInput = Parameters<typeof keepRowInput>[0]["before"];
+
 const match = {
   status: "live",
   score: { home: 1, away: 0 },
@@ -9,8 +11,9 @@ const match = {
   away: { kind: "team", teamId: "t2" },
 };
 
-const typedHome = { key: "k", typed: { "s-home": "3" }, focus: "s-home" };
-const focusOnly = { key: "k", typed: {}, focus: "s-away" };
+const oneToZero = { "s-home": "1", "s-away": "0" };
+const typedHome = { key: "k", shown: oneToZero, typed: { "s-home": "3" }, focus: "s-home" };
+const focusOnly = { key: "k", shown: oneToZero, typed: {}, focus: "s-away" };
 const shows = (key: string, values: Record<string, string>) => ({ key, values });
 
 describe("resultKey", () => {
@@ -35,7 +38,8 @@ describe("keepRowInput", () => {
   });
 
   it("drops typed values of a changed match, keeps the focus and reports the drop", () => {
-    expect(keepRowInput({ before: typedHome, fresh: shows("other", { "s-home": "2" }) })).toEqual({
+    const fresh = shows("other", { "s-home": "2", "s-away": "0" });
+    expect(keepRowInput({ before: typedHome, fresh })).toEqual({
       typed: {},
       focus: "s-home",
       dropped: true,
@@ -43,7 +47,8 @@ describe("keepRowInput", () => {
   });
 
   it("reports no drop when the changed match already shows what was typed", () => {
-    expect(keepRowInput({ before: typedHome, fresh: shows("other", { "s-home": "3" }) })).toEqual({
+    const fresh = shows("other", { "s-home": "3", "s-away": "0" });
+    expect(keepRowInput({ before: typedHome, fresh })).toEqual({
       typed: {},
       focus: "s-home",
       dropped: false,
@@ -51,13 +56,60 @@ describe("keepRowInput", () => {
   });
 
   it("reports a drop when the field of a typed value is gone, also in an unchanged match", () => {
-    const penalty = { key: "k", typed: { "p-home": "4" }, focus: null };
+    const penalty = { key: "k", shown: { "p-home": "0" }, typed: { "p-home": "4" }, focus: null };
     expect(keepRowInput({ before: penalty, fresh: shows("k", { "s-home": "1" }) }).dropped).toBe(
       true,
     );
     expect(keepRowInput({ before: penalty, fresh: shows("k", { "p-home": "0" }) }).dropped).toBe(
       false,
     );
+  });
+
+  describe("a typed half of a score in a changed match", () => {
+    const typedTwo = { key: "k", shown: oneToZero, typed: { "s-home": "2" }, focus: null };
+    const dropped = (values: Record<string, string>, before: RowInput = typedTwo) =>
+      keepRowInput({ before, fresh: shows("other", values) }).dropped;
+
+    it("is lost when the partner input changed and the typed half happens to match", () => {
+      expect(dropped({ "s-home": "2", "s-away": "1" })).toBe(true);
+    });
+
+    it("is lost when the partner input is unchanged and the typed half differs", () => {
+      expect(dropped({ "s-home": "1", "s-away": "0" })).toBe(true);
+      expect(dropped({ "s-home": "5", "s-away": "0" })).toBe(true);
+    });
+
+    it("is lost when the partner input was typed too and the fresh row shows another number", () => {
+      const both = { ...typedTwo, typed: { "s-home": "2", "s-away": "1" } };
+      expect(dropped({ "s-home": "2", "s-away": "3" }, both)).toBe(true);
+      expect(dropped({ "s-home": "2", "s-away": "1" }, both)).toBe(false);
+    });
+
+    it("is lost when the fresh row has no input for the pair any more", () => {
+      expect(dropped({ "s-home": "2" })).toBe(true);
+    });
+
+    it("is kept as shown when the fresh row holds the typed half and the old partner (own save)", () => {
+      expect(dropped({ "s-home": "2", "s-away": "0" })).toBe(false);
+    });
+
+    it("compares numbers, so that a typed 03 and an echoed 3 are the same value", () => {
+      const zeroThree = { ...typedTwo, typed: { "s-home": "03" } };
+      expect(dropped({ "s-home": "3", "s-away": "0" }, zeroThree)).toBe(false);
+    });
+
+    it("judges a shoot-out pair on its own, not on the score pair", () => {
+      const shootout = {
+        key: "k",
+        shown: { "s-home": "1", "s-away": "1", "p-home": "0", "p-away": "0" },
+        typed: { "p-home": "4" },
+        focus: null,
+      };
+      const same = { "s-home": "1", "s-away": "1", "p-home": "4", "p-away": "0" };
+      expect(dropped(same, shootout)).toBe(false);
+      expect(dropped({ ...same, "p-away": "3" }, shootout)).toBe(true);
+      expect(dropped({ ...same, "s-away": "2" }, shootout)).toBe(false);
+    });
   });
 
   it("reports no drop for a changed match when nothing was typed", () => {

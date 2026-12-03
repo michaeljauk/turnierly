@@ -476,6 +476,31 @@ describe("overview on the tournament day", () => {
     expect(page.notice.text()).toBe("Gespeichert.");
   });
 
+  it("tells a typed score that another device replaced while its typed half happens to match", async () => {
+    const page = await openAdmin({ day: true, step: "results", match: "m2" });
+    scoreField(page, "m2", "s-home").value = "2";
+    page.liveChange((next) => {
+      next.matches[1] = { ...next.matches[1], score: { home: 2, away: 1 } } as never;
+    });
+    expect(page.notice.hidden).toBe(false);
+    expect(page.notice.text()).toBe(
+      "Spiel 2 wurde geändert. Deine Eingabe dort wurde zurückgesetzt.",
+    );
+  });
+
+  it("shows no notice for the own save of a score typed with a leading zero", async () => {
+    const page = await openAdmin({ day: true, step: "results", match: "m2" });
+    scoreField(page, "m2", "s-home").value = "03";
+    page.duringCommand(() => {
+      page.liveChange((next) => {
+        next.matches[1] = { ...next.matches[1], score: { home: 3, away: 0 } } as never;
+      });
+      expect(page.notice.hidden).toBe(true);
+    });
+    await buttonIn(page, "m2", "Ergebnis setzen")?.fire("click");
+    expect(page.notice.text()).toBe("Gespeichert.");
+  });
+
   it("names the matches of several dropped entries in the plural", async () => {
     const page = await openAdmin({ day: true, step: "results", change: startMatchFour });
     scoreField(page, "m2", "s-home").value = "5";
@@ -490,7 +515,7 @@ describe("overview on the tournament day", () => {
       }
     });
     expect(page.notice.text()).toBe(
-      "Spiele 2 und 4 wurden geändert. Deine Eingabe dort wurde zurückgesetzt.",
+      "Spiele 2 und 4 wurden geändert. Deine Eingaben dort wurden zurückgesetzt.",
     );
   });
 

@@ -117,6 +117,9 @@ export class FakeNode {
     return this.attrs.type === "number" ? null : this.caret;
   }
   set selectionStart(position: number | null) {
+    if (this.attrs.type === "number") {
+      throw new Error("InvalidStateError: a number field has no selection");
+    }
     this.caret = position;
   }
   private caret: number | null = null;
