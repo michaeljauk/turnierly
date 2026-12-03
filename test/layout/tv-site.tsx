@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:http";
 import { readFile } from "node:fs/promises";
-import { extname, join, normalize } from "node:path";
+import { extname, join, normalize, sep } from "node:path";
 import { format, messagesFor } from "../../src/i18n";
 import type { PageContext } from "../../src/pages/context";
 import { planUrl } from "../../src/pages/plan-url";
@@ -23,6 +23,16 @@ const context: PageContext = {
   primary: null,
   preview: "",
 };
+
+/**
+ * The file in `public/` that a request path names, or null for a path that leaves the folder. The
+ * page links its files under /v/<build>/ (assetPath); the files themselves sit in public/.
+ */
+export function publicFile(pathname: string): string | null {
+  const file = normalize(join(PUBLIC_DIR, pathname.replace(/^\/v\/[^/]+/, "")));
+  // With a trailing separator, a sibling folder such as public2 is outside.
+  return file.startsWith(PUBLIC_DIR + sep) ? file : null;
+}
 
 /** The TV page of `snapshot` with the real style sheets and scripts, on a local port. */
 export async function startTvSite(
@@ -56,9 +66,8 @@ export async function startTvSite(
       response.end(body);
       return;
     }
-    // The page links its files under /v/<build>/ (assetPath); the files themselves sit in public/.
-    const file = normalize(join(PUBLIC_DIR, url.pathname.replace(/^\/v\/[^/]+/, "")));
-    if (!file.startsWith(PUBLIC_DIR)) {
+    const file = publicFile(url.pathname);
+    if (file === null) {
       response.statusCode = 403;
       response.end();
       return;
