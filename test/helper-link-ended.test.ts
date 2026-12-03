@@ -550,14 +550,40 @@ describe("open helper page after the link ended", () => {
     expect(page.slot("not-sent").hidden).toBe(true);
   });
 
-  it("hides the tap hint and the undo hint once the link ended", async () => {
+  it("shows no goal toast and no undo link on a locked page", async () => {
+    vi.useFakeTimers();
+    // The send never answers: the goal stays queued, so its undo link shows.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise(() => {})),
+    );
+    const page = await openHelperPage();
+    const toastOnScreen = () => page.body.find((n) => n.classList.contains("toast")).length;
+    const goalButton = () =>
+      page
+        .slot("matches")
+        .querySelectorAll("button")
+        .find((b) => b.text() === "+1");
+    await goalButton()?.fire("click");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(toastOnScreen()).toBe(1);
+    expect(page.slot("matches").querySelector(".undo-last")).not.toBeNull();
+    live.onStatus("linkRevoked");
+    expect(toastOnScreen()).toBe(0);
+    expect(page.slot("matches").querySelector(".undo-last")).toBeNull();
+    // A tap that was already on its way when the page locked adds neither.
+    await goalButton()?.fire("click");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(toastOnScreen()).toBe(0);
+    expect(page.slot("matches").querySelector(".undo-last")).toBeNull();
+  });
+
+  it("hides the tap hint once the link ended", async () => {
     vi.stubGlobal("fetch", answer(500, "internal"));
     const page = await openHelperPage();
     expect(page.slot("intro").hidden).toBe(false);
-    expect(page.slot("matches").text()).toContain("Nur eigene Einträge");
     live.onStatus("linkRevoked");
     expect(page.slot("intro").hidden).toBe(true);
-    expect(page.slot("matches").text()).not.toContain("Nur eigene Einträge");
   });
 
   it("tells a volunteer what to tap for entries that did not arrive, without the word server", async () => {

@@ -26,9 +26,12 @@ helper.use("/:token/*", async (c, next) => {
   return next();
 });
 
-/** The tournament's public snapshot, also while the tournament is a draft. */
+/**
+ * The link's helper snapshot: the public snapshot plus the client ids of the link's newest stored
+ * entries (`storedClientIds`), also while the tournament is a draft.
+ */
 helper.get("/:token/state", async (c) =>
-  roomResponse(await room(c.env, c.get("tournamentId")).publicSnapshot()),
+  roomResponse(await room(c.env, c.get("tournamentId")).helperSnapshot(c.get("helperLinkId"))),
 );
 
 helper.post("/:token/commands", async (c) => {

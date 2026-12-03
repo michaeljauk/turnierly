@@ -3,6 +3,7 @@ import { getCookie } from "hono/cookie";
 import { sha256Hex } from "../auth/crypto";
 import { groupGoverned, inviteNeedsOidc, oidcConfig } from "../auth/oidc";
 import { readSession, recentSignIn, SESSION_COOKIE, type SessionUser } from "../auth/session";
+import { fieldOf } from "../../public/js/helper-view.js";
 import { type AppEnv, room } from "../http";
 import { BUDGETS, dayOf, type Metric, readPercentiles, readTargets, SHOWN_DAYS } from "../vitals";
 import {
@@ -861,14 +862,16 @@ pages.get("/h/:token", async (c) => {
   const token = c.req.param("token");
   if (!HELPER_TOKEN.test(token)) return helperLinkEnded(c, ctx);
   const link = await c.env.DB.prepare(
-    "SELECT tournament_id FROM helper_links WHERE token_hash = ? AND revoked_at IS NULL",
+    "SELECT id, tournament_id FROM helper_links WHERE token_hash = ? AND revoked_at IS NULL",
   )
     .bind(await sha256Hex(token))
-    .first<{ tournament_id: string }>();
+    .first<{ id: string; tournament_id: string }>();
   if (!link) return helperLinkEnded(c, ctx);
-  const snapshot = await room(c.env, link.tournament_id).publicSnapshot();
+  const snapshot = await room(c.env, link.tournament_id).helperSnapshot(link.id);
   if (snapshot.status !== 200) return notFound(c, ctx);
   const t = ctx.t.helper;
+  // A link for one field offers no choice of another field; the page shows it hidden from the start.
+  const fieldLink = fieldOf(new URL(c.req.url).search) !== null;
   return renderPage(
     c,
     <Document
@@ -881,21 +884,24 @@ pages.get("/h/:token", async (c) => {
       langSwitch
       path={pathOf(c)}
     >
-      <header class="helper-bar">
-        <div>
-          <h1>{t.title}</h1>
-          <p class="helper-name" data-slot="name" />
+      {/* The bar and the offline banner stay in view while the helper scrolls. */}
+      <div class="helper-top">
+        <header class="helper-bar">
+          <div>
+            <h1>{t.title}</h1>
+            <p class="helper-name" data-slot="name" />
+          </div>
+          <p class="connection" data-slot="connection" role="status" aria-live="polite" />
+        </header>
+        <div class="offline-banner" data-slot="offline" role="status" hidden>
+          {t.offlineBanner}
         </div>
-        <p class="connection" data-slot="connection" role="status" aria-live="polite" />
-      </header>
-      <div class="offline-banner" data-slot="offline" role="status" hidden>
-        {t.offlineBanner}
       </div>
       <main id="main" class="page helper-main">
         <p class="hint" data-slot="intro">
           {t.intro}
         </p>
-        <label class="field-filter">
+        <label class="field-filter" data-slot="field-choice" hidden={fieldLink}>
           {t.field}
           <select data-slot="field-filter">
             <option value="">{t.allFields}</option>

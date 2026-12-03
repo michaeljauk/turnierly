@@ -4,7 +4,7 @@ export function queueOutcome(
   status: number,
   code: string | undefined,
 ): "sent" | "retry" | "linkGone" | "refused";
-export function retryDelay(attempt: number, random?: number): number;
+export function retryDelay(attempt: number): number;
 export const MAX_SERVER_TRIES: number;
 export function countsAsServerError(status: number, code: string | undefined): boolean;
 export function nextSendable(queue: { command: { matchId?: string }; stuck?: boolean }[]): number;
@@ -54,6 +54,11 @@ export function recordAnswer(
     data?: { duplicate?: boolean; version?: number; undid?: number } | null;
   },
 ): Record<string, number[]>;
+export function storedVersion(body: {
+  changed?: boolean;
+  version?: number;
+  data?: { duplicate?: boolean; version?: number } | null;
+}): number | undefined;
 export function abandonUndo<
   E extends { clientId: string; command: { type: string; matchId?: string } },
 >(
@@ -103,6 +108,10 @@ export interface QueueEntry {
   target?: string;
   tries?: number;
   stuck?: boolean;
+  /** A request for the entry started at least once: the room may hold it. */
+  attempted?: boolean;
+  /** For an undo: the command of the entry it takes back, when the page knows it. */
+  undoes?: { type: string; matchId?: string };
 }
 export interface QueueState<E extends QueueEntry = QueueEntry> {
   queue: E[];

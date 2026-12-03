@@ -5,6 +5,7 @@
 // `after`, the client ids of the entries of its match that wait before it: the room does not
 // count those as a conflict for an absolute correction or an undo.
 
+import { takeNewerSnapshot } from "./adopt-answer.js";
 import {
   api,
   errorText,
@@ -14,6 +15,7 @@ import {
   index,
   matchContext,
   participantName,
+  penaltyText,
   readData,
   showConnection,
   slot,
@@ -21,13 +23,12 @@ import {
   timeOf,
 } from "./core.js";
 import { planPending } from "./empty-states.js";
+import { createHelperActions } from "./helper-actions.js";
+import { fieldOf, helperView, planFields, shownField } from "./helper-view.js";
 import { connectLive } from "./live.js";
 import { COMMAND_TIMEOUT_MS } from "./net.js";
-import { laterSnapshot, rollsBack, shownPenalties, snapshotGate } from "./optimistic.js";
+import { rollsBack, snapshotGate } from "./optimistic.js";
 import {
-  addEntry,
-  applyAnswer,
-  canUndo,
   closeNotSent,
   connectionState,
   discardEntry,
@@ -37,13 +38,15 @@ import {
   notSentMarks,
   pendingEntries,
   queuedKey,
-  requestBody,
   resendEntry,
   retryDelay,
   saveChanged,
-  sentCommand,
   sortedEntriesStore,
 } from "./policy.js";
+import { resultLine } from "./score.js";
+import { prepareSend, takeAnswer } from "./send-step.js";
+import { notYetStored, shownResult } from "./shown-result.js";
+import { dismiss as dismissToast, toast } from "./toast.js";
 
 const token = location.pathname.split("/")[2];
 const commandPath = `/api/v1/helper/${token}/commands`;
@@ -54,15 +57,16 @@ let snapshot = readData("turnierwand-snapshot");
  * already hold the entry that the queue still counts (`snapshotGate` in optimistic.js).
  */
 const gate = snapshotGate();
-/** Shows `next` if it is at least as new as the snapshot on the page (`laterSnapshot`). */
-function showSnapshot(next) {
-  snapshot = laterSnapshot(snapshot, next);
+
+/** The page holds the newer of its snapshot and `next`: a late frame or poll changes nothing. */
+function takeSnapshot(next) {
+  if (!next) return;
+  snapshot = snapshot ? takeNewerSnapshot(snapshot, next).snap : next;
 }
 let sending = false;
 let retryTimer = 0;
 /** Failed tries in a row, for the backoff. */
 let attempts = 0;
-const openPenalties = new Set();
 let live = null;
 /** The last state `connectLive` reported. */
 let liveStatus = "connecting";
@@ -153,6 +157,10 @@ const discardedEntries = stored(`turnierwand-discarded-${token.slice(0, 8)}`);
  * tab of the phone shows it.
  */
 const notSentEntries = stored(`turnierwand-not-sent-${token.slice(0, 8)}`, () => []);
+/** Client id and command of own stored entries by version, to name them (`rememberCommand`). */
+const knownCommands = stored(`turnierwand-commands-${token.slice(0, 8)}`);
+/** Shoot-out counts on this phone per match, until Abpfiff sends them (`penalty-entry.js`). */
+const penaltyDrafts = stored(`turnierwand-penalties-${token.slice(0, 8)}`);
 
 /**
  * The queue state of policy.js (`QueueState`), as stored now. Every action loads it right before
@@ -186,17 +194,69 @@ try {
   // No storage: nothing to remove.
 }
 
-/**
- * Queues a command (`addEntry`). An undo that the page does not allow right now is not queued:
- * the button may be stale after another tab changed the state.
- */
-function enqueue(command) {
-  const before = loadState();
-  const after = addEntry(before, newClientId(), command);
-  if (after) saveState(before, after);
-  render();
-  if (after) void flush();
+/** The team of one side of a match, by name. */
+function sideName(matchId, side) {
+  const match = snapshot ? index(snapshot).matches.get(matchId) : undefined;
+  return match ? participantName(snapshot, match[side]) : "";
 }
+
+/** The entry an undo takes back, in a few words: "Tor für SC Bergland", "Abpfiff". */
+function entryName(command) {
+  switch (command?.type) {
+    case "goal":
+      return fmt(command.delta > 0 ? t.helper.entryGoalFor : t.helper.entryGoalOff, {
+        team: sideName(command.matchId, command.side),
+      });
+    case "startMatch":
+      return t.helper.start;
+    case "finishMatch":
+      return t.helper.finish;
+    case "setScore":
+      return fmt(t.helper.entryScoreShort, command.score);
+    case "setPenalties":
+      return command.penalties
+        ? fmt(t.helper.entryPenaltiesShort, command.penalties)
+        : t.helper.entryPenaltiesClearedShort;
+    default:
+      return null;
+  }
+}
+
+/**
+ * The actions of the buttons (`helper-actions.js`). Every action stores the queue right away and
+ * renders; `flush` sends what waits.
+ */
+const actions = createHelperActions({
+  load: loadState,
+  save: saveState,
+  known: () => knownCommands.load(),
+  drafts: penaltyDrafts,
+  newClientId,
+  changed: () => {
+    render();
+    void flush();
+  },
+  toast: showToast,
+  ask: (question) => confirm(question),
+  texts: {
+    entered: (command) =>
+      fmt(command.delta > 0 ? t.helper.toastGoalFor : t.helper.toastGoalOff, {
+        team: sideName(command.matchId, command.side),
+      }),
+    undone: (command) => {
+      const name = entryName(command);
+      return name ? fmt(t.helper.undone, { entry: name }) : t.helper.undoneUnnamed;
+    },
+    undo: t.helper.undo,
+    notNewest: t.helper.notNewest,
+    penaltiesLevel: t.helper.penaltiesLevel,
+    finishQuestion: (match, shown, penalties) =>
+      fmt(t.helper.finishConfirm, {
+        n: match.number,
+        score: resultLine(shown.score, penalties, penaltyText),
+      }),
+  },
+});
 
 /** "Erneut senden" on an entry the queue gave up on: it goes back into the queue. */
 function resend(clientId) {
@@ -297,8 +357,14 @@ function reportDropped(entries) {
 /** Slots with buttons that send something to the room. */
 const ACTION_SLOTS = ["matches", "stuck"];
 
+/** A locked page shows no toast: its undo would queue an entry that nothing sends. */
+function showToast(spec) {
+  if (!linkEnded) toast(spec);
+}
+
 /** Every button that sends something is off, so no tap fails. */
 function lockPage() {
+  dismissToast();
   for (const name of ACTION_SLOTS) {
     for (const button of slot(name).querySelectorAll("button")) button.disabled = true;
   }
@@ -343,21 +409,21 @@ async function flush() {
     for (;;) {
       if (linkEnded) break;
       inRequest = true;
-      const queue = loadQueue();
-      const at = nextSendable(queue);
-      if (at < 0) {
+      const queued = loadState();
+      const request = prepareSend(queued);
+      if (!request) {
         // Nothing waits (another tab may have sent it): a failed try no longer says anything.
-        lastTry = lastTryAfterChange(queue, lastTry);
+        lastTry = lastTryAfterChange(queued.queue, lastTry);
         break;
       }
-      const entry = queue[at];
-      const command = sentCommand(entry, ownEntries.load());
+      const { entry, command } = request;
+      saveState(queued, { ...queued, queue: request.queue });
       gate.begin();
       let res;
       held = null;
       try {
         // A request that hangs (network without uplink) counts as no network after the deadline.
-        res = await api(commandPath, requestBody(entry, command), undefined, {
+        res = await api(commandPath, request.body, undefined, {
           timeoutMs: COMMAND_TIMEOUT_MS,
         });
       } finally {
@@ -366,13 +432,22 @@ async function flush() {
       const code = res.body?.code;
       // The state as stored now: another tab may have changed it during the request.
       const before = loadState();
-      const result = applyAnswer(before, entry, command, res.status, res.body);
+      const answer = takeAnswer({
+        state: before,
+        known: knownCommands.load(),
+        entry,
+        command,
+        status: res.status,
+        body: res.body,
+      });
+      const { result } = answer;
       saveState(before, result.state);
+      knownCommands.save(answer.known);
       // The try's outcome is recorded below before anything renders: an error from here on is
       // not a try without network.
       inRequest = false;
       // After the answer is stored: the entry left the queue if the room stored or refused it.
-      showSnapshot(held);
+      takeSnapshot(held);
       held = null;
       if (result.outcome === "retry") {
         lastTry = { status: res.status, code };
@@ -399,11 +474,15 @@ async function flush() {
         break;
       }
       if (result.outcome === "sent") {
-        showSnapshot(res.body?.snapshot);
+        takeSnapshot(res.body?.snapshot);
         notice("");
       } else if (linkEnded) {
         // The notice no longer shows single answers: the entry joins the ones the link ended on.
         reportDropped([entry]);
+      } else if (answer.finishDropped) {
+        // The Abpfiff confirmed with the refused shoot-out did not go: said near the thumb.
+        notice("");
+        toast({ text: fmt(t.helper.finishNotSent, { message: errorText(res.body) }) });
       } else {
         // A refused goal or penalty entry left the shown score: say that it is back.
         const refused = fmt(t.helper.dropped, {
@@ -417,7 +496,7 @@ async function flush() {
   } catch {
     // A live snapshot kept for this request is shown anyway: at worst the entry counts twice
     // until the resend's answer, as after a lost answer.
-    showSnapshot(held);
+    takeSnapshot(held);
     // An unexpected error must not stop the queue: the queue tries again later. Only an error on
     // the request path (a browser API the request relies on is missing, storage fails) counts as
     // a try without network. An error while the page shows a stored answer (render, notice)
@@ -436,23 +515,15 @@ async function flush() {
   }
 }
 
-/**
- * Score with the goals that the queue still sends on its own (`pendingEntries`): a goal the
- * queue gave up on, or one behind it, is not counted.
- */
-function shownScore(match) {
-  const score = { ...(match.score ?? { home: 0, away: 0 }) };
-  for (const { command } of pendingEntries(shownQueue())) {
-    if (command.type === "goal" && command.matchId === match.id) {
-      score[command.side] = Math.max(0, score[command.side] + command.delta);
-    }
-  }
-  return score;
-}
+/** Entries that wait to be stored by the room, as the header count and the card tags show them. */
+const waitingEntries = () => notYetStored(pendingEntries(shownQueue()), storedIds());
 
-/** Queued entries of a match, by the same rule as the header count (`pendingEntries`). */
+/** Waiting entries of a match, by the same rule as the header count. */
 const pendingFor = (matchId) =>
-  pendingEntries(shownQueue()).filter((e) => e.command.matchId === matchId).length;
+  waitingEntries().filter((e) => e.command.matchId === matchId).length;
+
+/** The client ids of the link's newest entries that the room stored. */
+const storedIds = () => snapshot?.storedClientIds ?? [];
 
 function bigButton(label, onClick, options = {}) {
   return h("button", {
@@ -465,81 +536,88 @@ function bigButton(label, onClick, options = {}) {
   });
 }
 
-/** Undo takes back only an entry of this phone: without one the button is off. */
-const undoable = (match) => canUndo(ownEntries.load(), loadQueue(), match.id);
-
-function undoButton(match) {
-  return bigButton(
-    t.helper.undo,
-    () => {
-      if (confirm(fmt(t.helper.undoConfirm, { n: match.number }))) {
-        enqueue({ type: "undo", matchId: match.id });
-      }
-    },
-    { class: "secondary", disabled: !undoable(match) },
+/**
+ * "Letzten Eintrag zurücknehmen", named by the entry (`newestOwnEntry`): the way back after the
+ * toast is gone. Without an own entry of the match there is no link.
+ */
+function lastEntryLink(match) {
+  const entry = linkEnded ? null : actions.lastEntry(match.id);
+  if (!entry) return null;
+  const name = entryName(entry.command);
+  const allowed = actions.canTakeBack(match.id, entry);
+  return h(
+    "div",
+    { class: "undo-row" },
+    h("button", {
+      type: "button",
+      class: "undo-last",
+      text: name ? fmt(t.helper.undoLast, { entry: name }) : t.helper.undoLastUnnamed,
+      disabled: !allowed,
+      onClick: () => actions.undoEntry(match.id, entry),
+    }),
+    allowed ? null : h("p", { class: "muted undo-wait", text: t.helper.undoLastWaits }),
   );
 }
 
-function undoHint(match) {
-  return undoable(match) || linkEnded
-    ? null
-    : h("p", { class: "muted", text: t.helper.undoOwnOnly });
-}
-
-function goalRow(match, side) {
-  const label = side === "home" ? t.helper.goalHome : t.helper.goalAway;
-  const team = participantName(snapshot, match[side]);
+/** -1 and +1 for one side: goals, or the shoot-out counts in `counter`. */
+function counterRow({ label, team, onMinus, onPlus, disabled = false }) {
   return h(
     "div",
     { class: "goal-row" },
     h("span", { class: "goal-label" }, h("strong", { text: label }), h("span", { text: team })),
-    bigButton(t.helper.minus, () => enqueue({ type: "goal", matchId: match.id, side, delta: -1 }), {
+    bigButton(t.helper.minus, onMinus, {
       class: "minus",
       label: `${label} ${t.helper.minus}`,
+      disabled,
     }),
-    bigButton(t.helper.plus, () => enqueue({ type: "goal", matchId: match.id, side, delta: 1 }), {
+    bigButton(t.helper.plus, onPlus, {
       class: "plus",
       label: `${label} ${t.helper.plus}`,
+      disabled,
     }),
   );
 }
 
-function penaltiesForm(match) {
-  const current = match.penalties ?? { home: 0, away: 0 };
-  const input = (name, label, value) =>
-    h(
-      "label",
-      {},
-      label,
-      h("input", {
-        name,
-        type: "number",
-        min: 0,
-        max: 99,
-        inputmode: "numeric",
-        value,
-        required: true,
-      }),
-    );
-  const form = h(
-    "form",
-    { class: "penalties-form" },
-    input("home", t.helper.penaltiesHome, current.home),
-    input("away", t.helper.penaltiesAway, current.away),
-    h("button", { type: "submit", class: "big", text: t.helper.savePenalties }),
-  );
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const data = new FormData(form);
-    openPenalties.delete(match.id);
-    enqueue({
-      type: "setPenalties",
-      matchId: match.id,
-      penalties: { home: Number(data.get("home")), away: Number(data.get("away")) },
-      expectedVersion: snapshot.version,
-    });
+function goalRow(match, side) {
+  const goal = (delta) => () => actions.goal({ matchId: match.id, side, delta });
+  return counterRow({
+    label: side === "home" ? t.helper.goalHome : t.helper.goalAway,
+    team: participantName(snapshot, match[side]),
+    onMinus: goal(-1),
+    onPlus: goal(1),
+    disabled: actions.finishing(match.id),
   });
-  return form;
+}
+
+/**
+ * The shoot-out entry (`penaltyEntry`): +1 per side like goals. The counts stay on the phone
+ * until Abpfiff sends them.
+ */
+function penaltyBlock(match, shown) {
+  const counts = actions.penaltyCounts(match, shown);
+  if (!counts) return null;
+  const row = (side) => {
+    const count = (delta) => () => actions.countPenalty({ matchId: match.id, counts, side, delta });
+    return counterRow({
+      label: side === "home" ? t.helper.penaltiesHome : t.helper.penaltiesAway,
+      team: participantName(snapshot, match[side]),
+      onMinus: count(-1),
+      onPlus: count(1),
+    });
+  };
+  return h(
+    "section",
+    { class: "penalty-entry", "aria-label": t.helper.penalties },
+    h("h3", { text: t.helper.penalties }),
+    h("p", {
+      class: "penalty-count",
+      "aria-live": "polite",
+      text: `${counts.home}:${counts.away}`,
+    }),
+    h("p", { class: "muted", text: t.helper.penaltiesHint }),
+    row("home"),
+    row("away"),
+  );
 }
 
 /** The queued count, worded by why the queue waits (`queuedKey`). */
@@ -580,12 +658,16 @@ function matchHead(match) {
   );
 }
 
+/**
+ * A live match: the score, the link to take back the newest own entry, +1 and -1 per side, the
+ * shoot-out when it needs one, and Abpfiff in its own row at the bottom.
+ */
 function liveCard(match) {
-  const score = shownScore(match);
-  // Penalties waiting in the queue show at once, as goals do.
-  const penalties = shownPenalties(match, pendingEntries(loadQueue()));
-  const level = score.home === score.away;
-  const blocked = match.needsPenalties && pendingFor(match.id) === 0;
+  const shown = shownResult({
+    match,
+    queue: shownQueue(),
+    storedClientIds: storedIds(),
+  });
   return h(
     "article",
     { class: "helper-card live", "data-match": match.id },
@@ -594,58 +676,36 @@ function liveCard(match) {
       "p",
       { class: "big-score", "aria-live": "polite" },
       h("span", { text: participantName(snapshot, match.home) }),
-      h("strong", { text: `${score.home}:${score.away}` }),
+      h("strong", { text: `${shown.score.home}:${shown.score.away}` }),
       h("span", { text: participantName(snapshot, match.away) }),
     ),
-    penalties ? h("p", { class: "muted", text: fmt(t.plan.afterPenalties, penalties) }) : null,
+    shown.penalties ? h("p", { class: "muted", text: penaltyText(shown.penalties) }) : null,
+    lastEntryLink(match),
     goalRow(match, "home"),
     goalRow(match, "away"),
-    level
-      ? bigButton(
-          t.helper.penalties,
-          () => {
-            if (openPenalties.has(match.id)) openPenalties.delete(match.id);
-            else openPenalties.add(match.id);
-            render();
-          },
-          { class: "secondary" },
-        )
-      : null,
-    level && openPenalties.has(match.id) ? penaltiesForm(match) : null,
-    blocked ? h("p", { class: "warn", text: t.helper.finishBlocked }) : null,
+    penaltyBlock(match, shown),
     h(
       "div",
-      { class: "card-actions" },
-      bigButton(
-        t.helper.finish,
-        () => {
-          if (
-            confirm(
-              fmt(t.helper.finishConfirm, {
-                n: match.number,
-                score: `${score.home}:${score.away}`,
-              }),
-            )
-          ) {
-            enqueue({ type: "finishMatch", matchId: match.id });
-          }
-        },
-        { class: "primary", disabled: blocked },
-      ),
-      undoButton(match),
+      { class: "finish-row" },
+      actions.finishing(match.id)
+        ? h("p", { class: "muted", text: t.helper.finishQueued })
+        : bigButton(
+            t.helper.finish,
+            () => actions.finish({ match, shown, version: snapshot.version }),
+            { class: "primary" },
+          ),
     ),
-    undoHint(match),
   );
 }
 
-function scheduledCard(match) {
+function scheduledCard(match, { canStart, lead }) {
   const ready = match.home.kind === "team" && match.away.kind === "team";
   const pendingStart = loadQueue().some(
     (e) => e.command.type === "startMatch" && e.command.matchId === match.id,
   );
   return h(
     "article",
-    { class: "helper-card", "data-match": match.id },
+    { class: `helper-card${lead ? " lead" : ""}`, "data-match": match.id },
     matchHead(match),
     h(
       "p",
@@ -654,10 +714,13 @@ function scheduledCard(match) {
       h("span", { class: "vs", text: "-" }),
       h("span", { text: participantName(snapshot, match.away) }),
     ),
-    bigButton(t.helper.start, () => enqueue({ type: "startMatch", matchId: match.id }), {
-      class: "primary",
-      disabled: !ready || pendingStart,
-    }),
+    canStart
+      ? bigButton(
+          t.helper.start,
+          () => actions.enqueue({ type: "startMatch", matchId: match.id }),
+          { class: "primary", disabled: !ready || pendingStart },
+        )
+      : null,
   );
 }
 
@@ -670,11 +733,12 @@ function doneCard(match) {
       "p",
       { class: "teams" },
       h("span", { text: participantName(snapshot, match.home) }),
-      h("strong", { text: match.score ? `${match.score.home}:${match.score.away}` : "" }),
+      h("strong", {
+        text: match.score ? resultLine(match.score, match.penalties, penaltyText) : "",
+      }),
       h("span", { text: participantName(snapshot, match.away) }),
     ),
-    undoButton(match),
-    undoHint(match),
+    lastEntryLink(match),
   );
 }
 
@@ -767,8 +831,50 @@ function renderNotSent() {
   );
 }
 
-function fieldFilter() {
-  return new URLSearchParams(location.search).get("field") ?? "";
+/** No match to show: before the plan exists it says so, after it there is no open match. */
+const noMatches = () =>
+  h("p", { class: "muted", text: planPending(snapshot) ? t.plan.planPending : t.helper.noMatches });
+
+/** True while "Weitere Spiele" is unfolded, so a new render keeps it so. */
+let moreOpen = false;
+
+/** A card of the view (`helper-view.js`). */
+function viewCard({ match, kind, canStart, lead }) {
+  if (kind === "live") return liveCard(match);
+  if (kind === "done") return doneCard(match);
+  return scheduledCard(match, { canStart, lead });
+}
+
+/**
+ * The matches of one field under its name: the current match, the next one below it, the rest
+ * folded under "Weitere Spiele".
+ */
+function fieldSections(view) {
+  if (!view.current && view.more.length === 0) return [noMatches()];
+  const more = h(
+    "details",
+    { class: "more-matches", open: moreOpen },
+    h("summary", { text: fmt(t.helper.moreMatches, { n: view.more.length }) }),
+    view.more.map(viewCard),
+  );
+  more.addEventListener("toggle", () => {
+    moreOpen = more.open;
+  });
+  return [
+    h("h2", { text: fmt(t.common.field, { n: view.field }) }),
+    view.current ? viewCard(view.current) : null,
+    view.next ? [h("h2", { text: t.helper.afterThis }), viewCard(view.next)] : null,
+    view.more.length > 0 ? more : null,
+  ];
+}
+
+/** Every field, one section per field. */
+function allSections(view) {
+  if (view.fields.length === 0) return [noMatches()];
+  return view.fields.map(({ field, cards }) => [
+    h("h2", { text: fmt(t.common.field, { n: field }) }),
+    cards.map(viewCard),
+  ]);
 }
 
 /**
@@ -779,8 +885,9 @@ function showLink() {
   const open = live?.connected ? "online" : liveStatus === "online" ? "connecting" : liveStatus;
   const base = linkEnded ? "linkRevoked" : open;
   const state = connectionState(base, navigator.onLine, lastTry?.status);
-  // The banner says that entries wait for the network: not when only the live socket is down.
-  const noNetwork = !navigator.onLine || lastTry?.status === 0;
+  // The banner says that entries wait for the network: after a try that got no answer, not on
+  // the browser's guess alone and not when only the live socket is down.
+  const noNetwork = lastTry?.status === 0;
   slot("offline").hidden = !noNetwork || state !== "offline";
   if (snapshot) showConnection(state, snapshot);
 }
@@ -791,46 +898,29 @@ function render() {
   if (name) name.textContent = snapshot.tournament.name;
   showLink();
   const select = slot("field-filter");
-  const fields = [...new Set(snapshot.matches.map((m) => m.field))].sort((a, b) => a - b);
-  const current = fieldFilter();
+  const fields = planFields(snapshot);
+  const field = shownField(snapshot, fieldOf(location.search));
+  // A link for one field shows that field only: no choice of another field.
+  slot("field-choice").hidden = field !== null;
   if (select.options.length !== fields.length + 1) {
     select.replaceChildren(
       select.options[0],
       ...fields.map((f) => h("option", { value: String(f), text: fmt(t.common.field, { n: f }) })),
     );
   }
-  select.value = current;
-  const inField = (m) => !current || String(m.field) === current;
-  const matches = index(snapshot).matches;
-  const running = snapshot.live
-    .map((id) => matches.get(id))
-    .filter(Boolean)
-    .filter(inField);
-  const next = snapshot.matches
-    .filter((m) => m.status === "scheduled")
-    .filter(inField)
-    .slice(0, 4);
-  const done = snapshot.recent
-    .map((id) => matches.get(id))
-    .filter(Boolean)
-    .filter(inField)
-    .slice(0, 2);
+  select.value = field === null ? "" : String(field);
+  actions.forgetEnded(snapshot.live);
+  const view = helperView(snapshot, field);
   const queue = shownQueue();
   const waiting = pendingEntries(queue);
+  const counted = notYetStored(waiting, storedIds());
   cardMarks = notSentMarks(queue, notSentEntries.load());
   const queued = slot("queue");
-  queued.hidden = waiting.length === 0;
-  queued.textContent = queuedText(waiting.length);
+  queued.hidden = counted.length === 0;
+  queued.textContent = queuedText(counted.length);
   renderStuck(queue.filter((e) => !waiting.includes(e)));
   renderNotSent();
-  const sections = [];
-  if (running.length) sections.push(h("h2", { text: t.helper.running }), running.map(liveCard));
-  if (next.length) sections.push(h("h2", { text: t.helper.upcoming }), next.map(scheduledCard));
-  if (done.length) sections.push(h("h2", { text: t.helper.done }), done.map(doneCard));
-  if (sections.length === 0) {
-    const none = planPending(snapshot) ? t.plan.planPending : t.helper.noMatches;
-    sections.push(h("p", { class: "muted", text: none }));
-  }
+  const sections = view.kind === "field" ? fieldSections(view) : allSections(view);
   // Keep the focus on the button that was pressed across the re-render.
   const active = document.activeElement;
   const focusKey =
@@ -859,6 +949,7 @@ slot("field-filter").addEventListener("change", (event) => {
   else params.delete("field");
   const query = params.toString();
   history.replaceState(null, "", `${location.pathname}${query ? `?${query}` : ""}`);
+  moreOpen = false;
   render();
 });
 window.addEventListener("online", () => {
@@ -883,8 +974,7 @@ live = connectLive({
   onSnapshot: (next) => {
     const shown = gate.offer(next);
     if (!shown) return;
-    // Only a snapshot at least as new as the one shown: the command answer may have come first.
-    showSnapshot(shown);
+    takeSnapshot(shown);
     render();
   },
   onStatus: (state) => {

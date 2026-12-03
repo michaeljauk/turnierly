@@ -13,6 +13,7 @@ import {
   applyAdminCommand,
   applyResultCommand,
   applyUndo,
+  assertHelperMayChangePenalties,
   clientIdSchema,
   type Command,
   CommandError,
@@ -24,7 +25,13 @@ import {
   UNDOABLE,
 } from "./room/commands";
 import { publishBlockers } from "./room/publish";
-import { buildAdminSnapshot, buildPublicSnapshot, withoutSeed } from "./room/snapshot";
+import {
+  buildAdminSnapshot,
+  buildPublicSnapshot,
+  type HelperSnapshot,
+  type PublicSnapshot,
+  withoutSeed,
+} from "./room/snapshot";
 import type { Actor, RoomMeta } from "./room/types";
 
 /** Answer of the room: a status and a ready JSON body, so the Worker only passes it on. */
@@ -81,6 +88,13 @@ const EXTERNAL = new Set([
 
 /** How many client ids the room keeps for deduplication, counted in versions. */
 const CLIENT_ID_WINDOW = 5000;
+
+/**
+ * How many client ids of a link's newest stored entries its helper snapshot names
+ * (`storedClientIds`). A phone sends one entry at a time, so a few would do; the margin covers
+ * several phones on one link and a resend after a lost answer.
+ */
+const HELPER_STORED_IDS = 50;
 
 /** The client id of a raw command, if it carries a valid one. */
 function clientIdOf(raw: unknown): string | undefined {
@@ -237,6 +251,9 @@ export class TournamentRoom extends DurableObject<Env> {
       client_id TEXT PRIMARY KEY,
       version INTEGER NOT NULL
     )`);
+    this.sql.exec(
+      "CREATE INDEX IF NOT EXISTS client_commands_version ON client_commands (version)",
+    );
     // The public snapshot of the last version that loaded and validated.
     this.sql.exec(`CREATE TABLE IF NOT EXISTS last_good (
       id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -394,10 +411,9 @@ export class TournamentRoom extends DurableObject<Env> {
     const stored = clientId === undefined ? undefined : this.clientCommandVersion(clientId);
     if (stored !== undefined) {
       const undid = cmd.type === "undo" ? this.undoneBy(stored) : undefined;
-      return this.answer(false, [], {
-        duplicate: true,
-        version: stored,
-        ...(undid === undefined ? {} : { undid }),
+      return this.answer(actor, {
+        changed: false,
+        data: { duplicate: true, version: stored, ...(undid === undefined ? {} : { undid }) },
       });
     }
     // With a broken stored state only organiser commands that rebuild the state may run.
@@ -634,6 +650,9 @@ export class TournamentRoom extends DurableObject<Env> {
         case "setScore":
         case "setPenalties":
         case "finishMatch":
+          if (cmd.type === "setPenalties" && actor.kind === "helper") {
+            assertHelperMayChangePenalties(state, cmd.matchId);
+          }
           applied = applyResultCommand(state, cmd);
           break;
         case "setVisibility":
@@ -644,7 +663,7 @@ export class TournamentRoom extends DurableObject<Env> {
         default:
           applied = applyAdminCommand(state, cmd);
       }
-      if (!applied.changed) return this.answer(false, [], applied.data);
+      if (!applied.changed) return this.answer(actor, { changed: false, data: applied.data });
       // Shape first: the cross checks evaluate the state and must only see a well-formed one.
       const shape = tournamentStateShape.safeParse(applied.state);
       if (!shape.success) {
@@ -684,7 +703,7 @@ export class TournamentRoom extends DurableObject<Env> {
     const by = actor.kind === "admin" ? actor.userId : actor.linkId;
     switch (cmd.type) {
       case "setVisibility": {
-        if (meta.visibility === cmd.visibility) return this.answer(false, []);
+        if (meta.visibility === cmd.visibility) return this.answer(actor, { changed: false });
         const missing = cmd.visibility === "public" ? publishBlockers(doc.state) : [];
         if (missing.length > 0) {
           return failure(422, "notReady", "the tournament is not ready to be published", {
@@ -795,7 +814,7 @@ export class TournamentRoom extends DurableObject<Env> {
       case "revokeHelperLink": {
         const old = meta.helperLinks.find((l) => l.id === cmd.linkId);
         if (!old) return failure(404, "unknownLink", `no helper link ${cmd.linkId}`);
-        if (old.revokedAt !== null) return this.answer(false, []);
+        if (old.revokedAt !== null) return this.answer(actor, { changed: false });
         await this.env.DB.prepare(
           "UPDATE helper_links SET revoked_at = ? WHERE id = ? AND tournament_id = ?",
         )
@@ -925,26 +944,64 @@ export class TournamentRoom extends DurableObject<Env> {
     this.publicBody = publicBody;
     this.broken = null;
     this.broadcast();
-    return this.answer(
-      true,
-      issues.filter((i) => i.severity === "warning"),
-      applied.data,
-    );
+    return this.answer(actor, {
+      changed: true,
+      warnings: issues.filter((i) => i.severity === "warning"),
+      data: applied.data,
+    });
   }
 
+  /** The answer to a command, with the snapshot the sender's page shows (`snapshotBodyFor`). */
   private answer(
-    changed: boolean,
-    warnings: Issue[],
-    data?: Record<string, unknown>,
+    actor: Actor,
+    {
+      changed,
+      warnings = [],
+      data,
+    }: { changed: boolean; warnings?: Issue[]; data?: Record<string, unknown> | undefined },
   ): RoomResponse {
     const doc = this.doc as Doc;
     return {
       status: 200,
       body: `{"ok":true,"changed":${changed},"version":${doc.version},"warnings":${JSON.stringify(
         warnings,
-      )},"data":${JSON.stringify(data ?? null)},"snapshot":${this.publicSnapshotBody()}}`,
+      )},"data":${JSON.stringify(data ?? null)},"snapshot":${this.snapshotBodyFor(actor)}}`,
       version: doc.version,
     };
+  }
+
+  /** Organisers get the public snapshot in a command answer, helpers their helper snapshot. */
+  private snapshotBodyFor(actor: Actor): string {
+    return actor.kind === "helper"
+      ? this.helperSnapshotBody(actor.linkId)
+      : this.publicSnapshotBody();
+  }
+
+  /**
+   * The public snapshot plus `storedClientIds`: the client ids of the link's newest stored
+   * entries (`HELPER_STORED_IDS`). A helper page shows its queued entries on top of the
+   * snapshot; with these ids it skips an entry that the snapshot already holds, also when the
+   * live update arrives before the answer to the entry. Only helper pages get them, so the
+   * public snapshot stays the same for every viewer.
+   */
+  private helperSnapshotBody(linkId: string): string {
+    const body = this.publicSnapshotBody();
+    if (body === "null") return body;
+    const ids = this.sql
+      .exec<{ client_id: string }>(
+        `SELECT c.client_id FROM events e JOIN client_commands c ON c.version = e.version
+         WHERE e.actor_kind = 'helper' AND e.actor_id = ?
+         ORDER BY e.seq DESC LIMIT ?`,
+        linkId,
+        HELPER_STORED_IDS,
+      )
+      .toArray()
+      .map((row) => row.client_id);
+    const snapshot: HelperSnapshot = {
+      ...(JSON.parse(body) as PublicSnapshot),
+      storedClientIds: ids,
+    };
+    return JSON.stringify(snapshot);
   }
 
   /** The cached public snapshot as JSON. Recomputed after a write or a restart. */
@@ -976,6 +1033,15 @@ export class TournamentRoom extends DurableObject<Env> {
    * the Worker can answer 304 without moving the snapshot.
    */
   publicSnapshot(knownVersion?: number): RoomResponse {
+    return this.snapshotResponse(() => this.publicSnapshotBody(), knownVersion);
+  }
+
+  /** The helper snapshot of a link (`helperSnapshotBody`), for its page and its polls. */
+  helperSnapshot(linkId: string, knownVersion?: number): RoomResponse {
+    return this.snapshotResponse(() => this.helperSnapshotBody(linkId), knownVersion);
+  }
+
+  private snapshotResponse(body: () => string, knownVersion?: number): RoomResponse {
     if (!this.doc) return failure(404, "notFound", "no such tournament");
     if (this.broken && this.publicBody === null) {
       return failure(503, "stateInvalid", "the tournament cannot be shown right now");
@@ -985,7 +1051,7 @@ export class TournamentRoom extends DurableObject<Env> {
     }
     return {
       status: 200,
-      body: this.publicSnapshotBody(),
+      body: body(),
       version: this.doc.version,
       hideRanking: this.doc.meta.hideRanking ?? false,
     };
@@ -1063,8 +1129,8 @@ export class TournamentRoom extends DurableObject<Env> {
     if (role === "public" && this.doc.meta.visibility !== "public") {
       return new Response("not found", { status: 404 });
     }
+    const linkId = header("x-turnierwand-link");
     if (role === "helper") {
-      const linkId = header("x-turnierwand-link");
       const link = this.doc.meta.helperLinks.find((l) => l.id === linkId);
       if (!link || link.revokedAt !== null) return new Response("not found", { status: 404 });
       tags.push(`link:${linkId}`);
@@ -1094,14 +1160,17 @@ export class TournamentRoom extends DurableObject<Env> {
     if (count > limit) {
       server.close(CLOSE.full, "room full, try again later");
     } else if (since !== this.doc.version) {
-      server.send(this.message(role === "admin" ? "admin" : "public"));
+      server.send(
+        role === "helper"
+          ? this.message(this.helperSnapshotBody(linkId))
+          : this.message(role === "admin" ? this.adminSnapshotBody() : this.publicSnapshotBody()),
+      );
     }
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  private message(kind: "admin" | "public"): string {
+  private message(snapshot: string): string {
     const doc = this.doc as Doc;
-    const snapshot = kind === "admin" ? this.adminSnapshotBody() : this.publicSnapshotBody();
     return `{"type":"snapshot","version":${doc.version},"snapshot":${snapshot}}`;
   }
 
@@ -1112,10 +1181,16 @@ export class TournamentRoom extends DurableObject<Env> {
   private broadcast(): void {
     const doc = this.doc as Doc;
     const publicSockets = doc.meta.visibility === "public" ? this.ctx.getWebSockets("public") : [];
-    const viewers = [...publicSockets, ...this.ctx.getWebSockets("helper")];
-    if (viewers.length > 0) {
-      const message = this.message("public");
-      for (const ws of viewers) this.send(ws, message);
+    if (publicSockets.length > 0) {
+      const message = this.message(this.publicSnapshotBody());
+      for (const ws of publicSockets) this.send(ws, message);
+    }
+    // Each link gets its own helper snapshot (`helperSnapshotBody`).
+    for (const link of doc.meta.helperLinks) {
+      const sockets = link.revokedAt === null ? this.ctx.getWebSockets(`link:${link.id}`) : [];
+      if (sockets.length === 0) continue;
+      const message = this.message(this.helperSnapshotBody(link.id));
+      for (const ws of sockets) this.send(ws, message);
     }
     const adminSockets = this.ctx.getWebSockets("admin");
     if (adminSockets.length > 0) {
@@ -1127,7 +1202,7 @@ export class TournamentRoom extends DurableObject<Env> {
           this.close(ws, CLOSE.sessionEnded, "session ended");
           continue;
         }
-        message ??= this.message("admin");
+        message ??= this.message(this.adminSnapshotBody());
         this.send(ws, message);
       }
     }

@@ -1,6 +1,6 @@
 // Optimistic result entry on the helper page, without DOM access so tests can import it. The page
 // shows an entry at once: the score counts the goals and the penalties that wait in the queue
-// (`pendingEntries` in policy.js). Two rules keep that picture right:
+// (`shownResult` in shown-result.js). Two rules keep that picture right:
 //
 // - While a command of this page is on its way, a live snapshot may already hold its entry while
 //   the queue still holds it too: the goal would count twice for a moment. `snapshotGate` keeps
@@ -47,16 +47,6 @@ export function snapshotGate() {
   };
 }
 
-/**
- * The snapshot to show: `next` if it is at least as new as `current`, else `current`. Live
- * socket and command answers travel on separate connections, so an older one can come last.
- * @template {{ version: number }} T
- * @param {T | null | undefined} current
- * @param {T | null | undefined} next
- */
-export const laterSnapshot = (current, next) =>
-  next && next.version >= (current?.version ?? -1) ? next : current;
-
 /** Commands whose queued entry the page counts into the shown score or penalties. */
 const SHOWN = new Set(["goal", "setPenalties"]);
 
@@ -66,19 +56,3 @@ const SHOWN = new Set(["goal", "setPenalties"]);
  * @param {{ type: string }} command
  */
 export const rollsBack = (command) => SHOWN.has(command.type);
-
-/**
- * The penalties the page shows for a match: those of the newest queued `setPenalties` entry of
- * the match, else the stored ones.
- * @param {{ id: string, penalties: { home: number, away: number } | null }} match
- * @param {{ command: { type: string, matchId: string, penalties?: { home: number, away: number } | null } }[]} pending
- */
-export function shownPenalties(match, pending) {
-  let shown = match.penalties ?? null;
-  for (const { command } of pending) {
-    if (command.type === "setPenalties" && command.matchId === match.id) {
-      shown = command.penalties ?? null;
-    }
-  }
-  return shown;
-}

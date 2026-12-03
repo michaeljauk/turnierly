@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { connectShared } from "../public/js/live-pool.js";
 import { moduleUrl, navEnabled, navTarget, PrefetchCache } from "../public/js/nav-core.js";
-import { laterSnapshot, rollsBack, shownPenalties, snapshotGate } from "../public/js/optimistic.js";
+import { rollsBack, snapshotGate } from "../public/js/optimistic.js";
 import { leave, pageLife, whileAlive } from "../public/js/page.js";
 import { filterItems, isTyping, matchScore, shortcuts } from "../public/js/palette-core.js";
 import {
@@ -785,14 +785,7 @@ describe("optimistic result entry (optimistic.js)", () => {
     expect(gate.end()).toBeNull();
   });
 
-  it("shows queued penalties at once and names the entries that roll back the score", () => {
-    const match = { id: "m1", penalties: null };
-    expect(shownPenalties(match, [])).toBeNull();
-    const pending = [
-      { command: { type: "setPenalties", matchId: "m1", penalties: { home: 4, away: 3 } } },
-      { command: { type: "setPenalties", matchId: "m2", penalties: { home: 1, away: 0 } } },
-    ];
-    expect(shownPenalties(match, pending)).toEqual({ home: 4, away: 3 });
+  it("names the entries that roll back the score", () => {
     expect(rollsBack({ type: "goal" })).toBe(true);
     expect(rollsBack({ type: "setPenalties" })).toBe(true);
     expect(rollsBack({ type: "startMatch" })).toBe(false);
@@ -991,13 +984,6 @@ describe("page changes and stale pages", () => {
     cache.set("b", "B", 0);
     cache.clear();
     expect([cache.get("a", 1), cache.get("b", 1)]).toEqual([undefined, undefined]);
-  });
-
-  it("never shows an older snapshot over a newer one", () => {
-    expect(laterSnapshot({ version: 7 }, { version: 6 })).toEqual({ version: 7 });
-    expect(laterSnapshot({ version: 7 }, { version: 8 })).toEqual({ version: 8 });
-    expect(laterSnapshot({ version: 7 }, null)).toEqual({ version: 7 });
-    expect(laterSnapshot(null, { version: 1 })).toEqual({ version: 1 });
   });
 
   it("samples the public views and keeps every organiser and helper view", () => {

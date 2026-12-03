@@ -24,7 +24,8 @@ export function actionClick({ action, dismiss }) {
  * @param {(fn: () => void) => number} io.startTimer Calls `fn` when the toast has been read.
  * @param {(timer: number) => void} io.stopTimer
  * @param {(fn: () => void) => void} io.onLeave Runs `fn` when the page is left without a reload.
- * @returns {(toast: any) => void}
+ * @returns {((toast: any) => void) & { dismiss: () => void }} Shows a toast; `dismiss` takes the
+ *   toast on screen away, as when the page locks.
  */
 export function createToaster({ show, clear, startTimer, stopTimer, onLeave }) {
   let timer = 0;
@@ -33,7 +34,8 @@ export function createToaster({ show, clear, startTimer, stopTimer, onLeave }) {
     stopTimer(timer);
     clear();
   };
-  return (toast) => {
+  /** @param {any} toast */
+  const showToast = (toast) => {
     dismiss();
     show(toast, dismiss);
     timer = startTimer(dismiss);
@@ -45,4 +47,5 @@ export function createToaster({ show, clear, startTimer, stopTimer, onLeave }) {
       dismiss();
     });
   };
+  return Object.assign(showToast, { dismiss });
 }
