@@ -408,6 +408,23 @@ describe("hall view that does not fit", () => {
     expect(hall.progress().map((li) => li.attrs.class)).toEqual([undefined, "on", undefined]);
   });
 
+  it("draws the progress marks again when the page count changes under the panel on screen", async () => {
+    const setup: Setup = { sideBySideFits: false };
+    const hall = await openHall(setup);
+    hall.hall.render(snapshot({ groups: 2 }));
+    expect(hall.progress()).toHaveLength(3);
+    setup.tablesFit = 2;
+    hall.hall.render(snapshot({ groups: 5 }));
+    expect(hall.visible()).toEqual(["now"]);
+    expect(hall.progress().map((li) => li.attrs.class)).toEqual([
+      "on",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
   it("splits the tables into the fewest pages that each fit", async () => {
     const hall = await openHall({ sideBySideFits: false, tablesFit: 2 });
     hall.hall.render(snapshot({ groups: 5 }));

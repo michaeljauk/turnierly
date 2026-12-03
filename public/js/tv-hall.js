@@ -83,6 +83,8 @@ export function createHall({ plan, scrolls }) {
   let runs = [];
   /** Whether lanes name their field: more than one field plays. */
   let namesFields = false;
+  /** Which mark is on and how many there are, as drawn. */
+  let progressDrawn = "";
 
   const qr = slot("qr");
   if (qr) fill(qr, qrCode(qr.dataset.url, QR_PX));
@@ -104,6 +106,7 @@ export function createHall({ plan, scrolls }) {
   }
 
   function drawProgress({ index, count }) {
+    progressDrawn = `${index}/${count}`;
     const bar = slot("progress");
     bar.style.setProperty("--panel-ms", `${PANEL_MS}ms`);
     fill(
@@ -119,7 +122,8 @@ export function createHall({ plan, scrolls }) {
     drawTicker(lanes);
     if (panel.kind === "tables") drawTables(runs[panel.page] ?? []);
     if (panel.kind === "plan") plan.render(snapshot, true);
-    if (state.fresh) drawProgress(state);
+    // The panel on screen shown again keeps its running mark, unless the marks changed under it.
+    if (state.fresh || progressDrawn !== `${state.index}/${state.count}`) drawProgress(state);
   }
 
   /** The live matches that no lane of `shown` has on screen, in the footer. */
@@ -192,6 +196,7 @@ export function createHall({ plan, scrolls }) {
       const fits = hasTables && !overflows(panelNode("now")) && !overflows(panelNode("tables"));
       if (fits || scrolls()) {
         rotation.stop();
+        progressDrawn = "";
         fill(slot("progress"));
         return;
       }
