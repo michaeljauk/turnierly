@@ -226,6 +226,15 @@
   text-decoration: underline;
 }
 
+/* The link itself is the tap target, at least 44 px high (WCAG 2.5.5, stricter than the 24 px of
+   2.5.8), not the row around it. */
+.overview-line a,
+.next-all {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
 .overview-line .hint {
   margin-left: auto;
   text-align: right;

@@ -128,6 +128,14 @@ describe("settings look", () => {
   });
 });
 
+describe("overview tap targets", () => {
+  it("makes the step links and the link to all results at least 44 px high on the link itself", () => {
+    const declarations = rule("detail", ".overview-line a,\n.next-all");
+    expect(declarations).toMatch(/display: inline-flex;/);
+    expect(declarations).toMatch(/min-height: 44px;/);
+  });
+});
+
 describe("tab title and icon", () => {
   it("names the tournament and the product in the organiser tab", async () => {
     expect(tabTitle("Hallencup")).toBe("Hallencup · turnierwand");
