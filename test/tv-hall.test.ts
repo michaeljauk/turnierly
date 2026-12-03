@@ -339,6 +339,19 @@ describe("repeated snapshot", () => {
     expect(hall.reads.count).toBeGreaterThan(reads);
   });
 
+  it("lays out again for a snapshot with a renamed team", async () => {
+    const hall = await openHall({ sideBySideFits: false });
+    const base = snapshot();
+    hall.hall.render(base);
+    const reads = hall.reads.count;
+    const renamed = {
+      ...base,
+      teams: base.teams.map((t) => (t.id === "a0" ? { ...t, name: "Renamed FC" } : t)),
+    };
+    hall.hall.render(renamed, { skipIfUnchanged: true });
+    expect(hall.reads.count).toBeGreaterThan(reads);
+  });
+
   it("lays out again after a resize, which repeats the snapshot", async () => {
     const hall = await openHall({ sideBySideFits: false });
     hall.hall.render(snapshot());
