@@ -408,6 +408,8 @@ export const en = {
     results: {
       intro: "Enter or correct results. Helpers do the same on the helper link.",
       setScore: "Set score",
+      changedElsewhere:
+        "Match {numbers} was changed on another device. Your entry there was reset.",
     },
     decisions: {
       lotsTitle: "Lots",

@@ -119,7 +119,7 @@ function waitingRow(snap, match) {
 function stepRow(nav, step) {
   return stepLink(nav, {
     step,
-    className: "next-decision",
+    className: "next-match next-step",
     content: [
       h("span", { class: "next-problem", text: t.detail.nextText[step] }),
       h("span", { class: "next-go", text: t.detail.nextAction[step] }),

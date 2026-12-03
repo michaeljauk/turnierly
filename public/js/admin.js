@@ -43,6 +43,7 @@ import { finalsFields, finalsPreview } from "./finals-form.js";
 import { logoValidity, revealInvalid, zoneOptions } from "./settings-form.js";
 import { fieldChip, qrCode } from "./views.js";
 import { overviewBack, renderOverview } from "./detail/overview.js";
+import { keepRowInput, resultKey } from "./detail/row-input.js";
 import {
   arrangeSettings,
   connectionLabels,
@@ -1415,6 +1416,7 @@ function renderResults() {
     const row = h("tr", {
       class: m.id === focusMatch ? `${m.status} focus` : m.status,
       "data-match": m.id,
+      "data-key": resultKey(m),
     });
     const ready = m.home.kind === "team" && m.away.kind === "team";
     const read = (key) => ({
@@ -1965,27 +1967,64 @@ function showLiveChange() {
   }
 }
 
-/** True when a results row holds what the organiser is doing: the focus or a typed score. */
-const holdsInput = (row) =>
-  row.contains(document.activeElement) ||
-  [...row.querySelectorAll("input")].some((field) => field.value !== field.defaultValue);
+/** Names a control across a redraw: an input by its name, a button by its label. */
+const controlId = (control) => control.getAttribute("name") || control.textContent;
+
+/** The controls of a row: its inputs, then its buttons. */
+const controlsOf = (row) => [...row.querySelectorAll("input"), ...row.querySelectorAll("button")];
+
+/** What the organiser did in a results row: the values typed and the control with the focus. */
+function readRowInput(row) {
+  const focused = controlsOf(row).find((control) => control === document.activeElement);
+  const typed = [...row.querySelectorAll("input")]
+    .filter((field) => field.value !== field.defaultValue)
+    .map((field) => [controlId(field), field.value]);
+  return {
+    key: row.dataset.key,
+    typed: Object.fromEntries(typed),
+    focus: focused ? controlId(focused) : null,
+    caret: focused?.selectionStart ?? null,
+  };
+}
+
+/** Gives a fresh row back what `keepRowInput` decided to keep: typed values, focus and caret. */
+function writeRowInput(row, { typed, focus, caret }) {
+  for (const field of row.querySelectorAll("input")) {
+    const value = typed[controlId(field)];
+    if (value !== undefined) field.value = value;
+  }
+  const control = controlsOf(row).find((candidate) => controlId(candidate) === focus);
+  control?.focus();
+  if (control && caret !== null) control.setSelectionRange?.(caret, caret);
+}
+
+/** A link of the overview, named across a redraw by its step and its match. */
+const linkId = (link) => `${link.dataset.step}/${link.dataset.match ?? ""}`;
 
 /**
- * Draws the step again for a change from outside. A results row with a typed score or the focus
- * stays as it is, and the link to a match that had the focus in the overview gets it back.
+ * Draws the step again for a change from outside. Every results row is drawn fresh, so no row
+ * shows a score or a button from before the change. What the organiser typed or focused in a row
+ * comes back as `keepRowInput` decides, and a dropped entry is named in the notice. On the
+ * overview, the link that had the focus gets it back.
  */
 function redrawKeepingInput() {
+  const held = [...slot("step").querySelectorAll("tr")]
+    .filter((row) => row.dataset.match)
+    .map((row) => ({ id: row.dataset.match, before: readRowInput(row) }))
+    .filter(({ before }) => before.focus !== null || Object.keys(before.typed).length > 0);
   const active = document.activeElement;
-  const held = [...slot("step").querySelectorAll("tr")].filter(
-    (row) => row.dataset.match && holdsInput(row),
-  );
-  const linked = step === HOME ? active?.dataset?.match : null;
+  const linked = step === HOME && slot("step").contains(active) ? linkId(active) : null;
   render();
-  for (const row of held) matchRow(row.dataset.match)?.replaceWith(row);
-  if (held.some((row) => row.contains(active))) active.focus();
+  const reset = [];
+  for (const { id, before } of held) {
+    const row = matchRow(id);
+    const kept = keepRowInput({ before, freshKey: row?.dataset.key ?? null });
+    if (row) writeRowInput(row, kept);
+    if (kept.dropped) reset.push(snap.matches.find((m) => m.id === id)?.number ?? id);
+  }
+  if (reset.length > 0) notice(fmt(t.results.changedElsewhere, { numbers: reset.join(", ") }));
   if (linked) {
-    const links = [...slot("step").querySelectorAll("a")];
-    links.find((link) => link.dataset.match === linked)?.focus();
+    [...slot("step").querySelectorAll("a")].find((link) => linkId(link) === linked)?.focus();
   }
 }
 

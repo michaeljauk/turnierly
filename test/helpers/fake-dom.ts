@@ -109,6 +109,14 @@ export class FakeNode {
     this.children = [];
     this.append(...nodes);
   }
+  getAttribute(name: string): string | null {
+    return this.attrs[name] ?? null;
+  }
+  /** The caret of a text control; null as in a number field, which has none. */
+  selectionStart: number | null = null;
+  setSelectionRange(start: number, _end: number): void {
+    this.selectionStart = start;
+  }
   setAttribute(name: string, value: string): void {
     this.attrs[name] = value;
     const data = /^data-(.+)$/.exec(name)?.[1];

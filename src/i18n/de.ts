@@ -398,6 +398,8 @@ export const de: Messages = {
     results: {
       intro: "Ergebnisse eintragen oder korrigieren. Helfer tun dasselbe über den Helferlink.",
       setScore: "Ergebnis setzen",
+      changedElsewhere:
+        "Spiel {numbers} wurde auf einem anderen Gerät geändert. Deine Eingabe dort wurde zurückgesetzt.",
     },
     decisions: {
       lotsTitle: "Los",

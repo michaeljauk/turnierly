@@ -321,6 +321,15 @@
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
+.next-match.next-step {
+  grid-template-areas: "teams go";
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.next-step .next-problem {
+  color: var(--ink);
+}
+
 .next-problem {
   grid-area: teams;
   color: var(--warn);
