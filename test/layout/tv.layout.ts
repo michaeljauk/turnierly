@@ -21,6 +21,11 @@ const VIEWPORTS = [
 const AT_1080P = { text: 20, matchName: 40, liveScore: 120, rowName: 28, row: 44 };
 /** Largest share of the window height that may hold no text. */
 const MAX_EMPTY_BAND = 0.25;
+/** From this many items the ticker of a portrait TV may use a second line. */
+const TICKER_WRAP_FROM = 3;
+const MAX_TICKER_ROWS = 2;
+/** A team name in the ticker shows this many characters before its ellipsis (portrait TV). */
+const MIN_TICKER_NAME_CHARS = 10;
 
 const scaleOf = ({ width, height }: { width: number; height: number }): number =>
   width < height ? width / 1080 : Math.min(width / 1920, height / 1080);
@@ -76,7 +81,8 @@ async function inspectCycle(
   return reports;
 }
 
-function expectReadable(reports: Inspection[], size: string): void {
+function expectReadable(reports: Inspection[], viewport: { width: number; height: number }): void {
+  const size = `${viewport.width}x${viewport.height}`;
   for (const report of reports) {
     const where = `${size}: ${report.panels.join("+")}`;
     if (report.violations.length > 0) expect.fail(`${where}\n${report.violations.join("\n")}`);
@@ -85,6 +91,14 @@ function expectReadable(reports: Inspection[], size: string): void {
       report.emptyBand,
       `${where}, empty from y ${report.emptyBandAt.join(" to ")}`,
     ).toBeLessThanOrEqual(MAX_EMPTY_BAND);
+    const { ticker } = report;
+    if (viewport.width < viewport.height && ticker.items >= TICKER_WRAP_FROM) {
+      expect(ticker.rows, `ticker lines on ${where}`).toBeLessThanOrEqual(MAX_TICKER_ROWS);
+      expect(
+        ticker.shortestCutName,
+        `shortest cut name in the ticker on ${where}`,
+      ).toBeGreaterThanOrEqual(MIN_TICKER_NAME_CHARS);
+    }
   }
 }
 
@@ -105,7 +119,7 @@ describe.each(Object.entries(FIXTURES))("TV page: %s", (_name, spec) => {
     const reports = await inspectCycle(page, viewport, live);
     await page.context().close();
     expect(live).toHaveLength(spec.live);
-    expectReadable(reports, `${viewport.width}x${viewport.height}`);
+    expectReadable(reports, viewport);
   });
 });
 
@@ -145,10 +159,7 @@ describe.each([
         });
         expect(phone.liveMissing, `phone ${viewport.width}`).toEqual([]);
       } else {
-        expectReadable(
-          await inspectCycle(page, viewport, live),
-          `${viewport.width}x${viewport.height}`,
-        );
+        expectReadable(await inspectCycle(page, viewport, live), viewport);
       }
     }
     await page.context().close();

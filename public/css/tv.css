@@ -521,6 +521,24 @@ body.tv .page-footer {
   display: flex;
 }
 
+/* A portrait TV is narrow: with 3 or more live matches the ticker takes two lines and a smaller
+   type, so that each name shows at least 10 characters. Both lines are reserved from the start,
+   so the panels keep their height. The items share a line in equal parts (--tick-cols per line).
+   Field and score stay whole. */
+@media (aspect-ratio < 1) and (min-width: 700px) {
+  .tv-ticker[data-wrap="on"] {
+    flex-wrap: wrap;
+    --tick-gap: 1.5vw;
+    gap: 0.2em var(--tick-gap);
+    min-height: 2.4em;
+    font-size: 1em;
+  }
+
+  .tv-ticker[data-wrap="on"] .tick {
+    flex: 0 0 calc((100% - (var(--tick-cols) - 1) * var(--tick-gap)) / var(--tick-cols));
+  }
+}
+
 .tick {
   flex: 0 1 auto;
   min-width: 0;

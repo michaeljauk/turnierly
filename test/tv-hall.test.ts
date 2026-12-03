@@ -232,6 +232,15 @@ describe("live ticker", () => {
     expect(hall.ticker()).toHaveLength(2);
   });
 
+  it("lets the ticker use two lines from three live matches, whatever the panel", async () => {
+    const few = await openHall({ sideBySideFits: false });
+    few.hall.render(snapshot({ fields: 2 }));
+    expect(few.page.slot("ticker").dataset.wrap).toBe("off");
+    const many = await openHall({ sideBySideFits: false });
+    many.hall.render(snapshot({ fields: 3 }));
+    expect(many.page.slot("ticker").dataset.wrap).toBe("on");
+  });
+
   it("has no line while every lane is on screen", async () => {
     const hall = await openHall({ sideBySideFits: false });
     hall.hall.render(snapshot({ fields: 2 }));

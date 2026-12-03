@@ -20,6 +20,14 @@ export interface Inspection {
   emptyBand: number;
   /** Where it lies: top and bottom in pixels. */
   emptyBandAt: [number, number];
+  /** The footer ticker on screen. */
+  ticker: {
+    items: number;
+    /** Lines the items sit on. */
+    rows: number;
+    /** Fewest characters that show of a team name that ends in an ellipsis (Infinity if none does). */
+    shortestCutName: number;
+  };
   /** Number of panels in the rotation (0 when the page does not rotate). */
   rotation: number;
   /** The panels on screen: "now", "tables" or "plan". */

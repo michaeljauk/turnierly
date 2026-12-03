@@ -10,6 +10,7 @@ import {
   panelSequence,
   splitPages,
   tickerMatches,
+  tickerColumns,
 } from "../public/js/tv-panels.js";
 
 const match = (
@@ -278,5 +279,15 @@ describe("createRotation", () => {
     vi.advanceTimersByTime(PANEL_MS * 3);
     expect(shown).toEqual(["now"]);
     rotation.stop();
+  });
+});
+
+describe("tickerColumns", () => {
+  it("keeps one line below three live matches", () => {
+    expect([0, 1, 2].map(tickerColumns)).toEqual([0, 0, 0]);
+  });
+
+  it("spreads three or more live matches over two lines", () => {
+    expect([3, 4, 5, 6].map(tickerColumns)).toEqual([2, 2, 3, 3]);
   });
 });

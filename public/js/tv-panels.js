@@ -82,6 +82,19 @@ export function tickerMatches(matches, shown) {
     .sort((a, b) => a.field - b.field || a.number - b.number);
 }
 
+/** With this many live matches, the ticker of a portrait TV may use two lines. */
+export const TICKER_WRAP_FROM = 3;
+
+/**
+ * How many ticker items sit on one line when the ticker wraps, or 0 when it stays on one line.
+ * The ticker can hold every live match, and a portrait TV is too narrow for that many on one
+ * line, so they share two lines. The style sheet wraps only on a portrait TV.
+ *
+ * @param {number} liveCount Live matches in the tournament.
+ */
+export const tickerColumns = (liveCount) =>
+  liveCount >= TICKER_WRAP_FROM ? Math.ceil(liveCount / 2) : 0;
+
 /**
  * The page of `runs` that holds the lane of `field`, or 0.
  *

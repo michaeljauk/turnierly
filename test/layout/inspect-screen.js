@@ -144,6 +144,34 @@ export function inspectScreen({ limits, live, scrolls }) {
   };
   const liveMissing = live.filter((match) => !matchShown(match)).map((match) => match.id);
 
+  /** The footer ticker: how many lines hold the live matches, and how much of each name shows. */
+  const ticks = all(".tv-ticker .tick");
+  const measure = document.createElement("canvas").getContext("2d");
+  /** Characters of `el` that show before its ellipsis. */
+  const visibleChars = (el) => {
+    const text = el.textContent ?? "";
+    const style = getComputedStyle(el);
+    measure.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    let chars = 0;
+    while (
+      chars < text.length &&
+      measure.measureText(`${text.slice(0, chars + 1)}\u2026`).width <= el.clientWidth
+    ) {
+      chars++;
+    }
+    return chars;
+  };
+  const ticker = {
+    items: ticks.length,
+    rows: new Set(ticks.map((el) => Math.round(el.getBoundingClientRect().top))).size,
+    shortestCutName: Math.min(
+      ...ticks
+        .flatMap((tick) => [...tick.querySelectorAll(".team")])
+        .filter((el) => el.scrollWidth > el.clientWidth + 1)
+        .map(visibleChars),
+    ),
+  };
+
   spans.sort((a, b) => a.top - b.top);
   let reached = spans[0]?.bottom ?? 0;
   let widest = { from: 0, to: 0 };
@@ -161,6 +189,7 @@ export function inspectScreen({ limits, live, scrolls }) {
     liveMissing,
     emptyBand: (widest.to - widest.from) / window.innerHeight,
     emptyBandAt: [Math.round(widest.from), Math.round(widest.to)],
+    ticker,
     rotation: screen.querySelectorAll(".tv-progress li").length,
     panels: all(".tv-panel").map((panel) => panel.dataset.slot.replace("panel-", "")),
   };

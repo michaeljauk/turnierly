@@ -8,6 +8,8 @@ export function panelSequence(input: { nowPages: number; tablePages: number }): 
 export function tickerMatches<
   M extends { id: string; field: number; number: number; status: string },
 >(matches: M[], shown: M[]): M[];
+export const TICKER_WRAP_FROM: number;
+export function tickerColumns(liveCount: number): number;
 export function pageOfField(runs: { field: number }[][], field: number): number;
 export function layoutKey(snapshot: {
   matches: object[];

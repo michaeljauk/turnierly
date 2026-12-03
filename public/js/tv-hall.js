@@ -14,6 +14,7 @@ import {
   panelSequence,
   splitPages,
   tickerMatches,
+  tickerColumns,
 } from "./tv-panels.js";
 import { groupTables, matchList, qrCode } from "./views.js";
 
@@ -131,6 +132,10 @@ export function createHall({ plan, scrolls }) {
     const node = slot("ticker");
     if (!node) return;
     const onScreen = shown.flatMap((lane) => (lane.live ? [lane.live] : []));
+    const liveCount = snapshot.matches.filter((m) => m.status === "live").length;
+    const columns = tickerColumns(liveCount);
+    node.dataset.wrap = columns > 0 ? "on" : "off";
+    node.style.setProperty("--tick-cols", String(Math.max(1, columns)));
     fill(
       node,
       tickerMatches(snapshot.matches, onScreen).map((match) => tickNode(snapshot, match)),
