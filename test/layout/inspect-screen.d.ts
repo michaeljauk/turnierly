@@ -32,6 +32,14 @@ export interface Inspection {
     /** The team names as drawn, with the whole name from their title. */
     names: { text: string; title: string }[];
   };
+  /** Visible labels that name a field: ticker prefix, lane heading, match line, column head. */
+  fieldLabels: number;
+  /** Visible field labels inside a lane's match lines (its heading names the field). */
+  laneLineFields: number;
+  /** The most lines that one team name in a lane uses. */
+  liveNameLines: number;
+  /** Two panels are on screen next to each other. */
+  sideBySide: boolean;
   /** Number of panels in the rotation (0 when the page does not rotate). */
   rotation: number;
   /** The panels on screen: "now", "tables" or "plan". */

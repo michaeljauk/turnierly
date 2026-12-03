@@ -163,6 +163,15 @@ export function inspectScreen({ limits, live, scrolls }) {
     }
     return chars;
   };
+  /** Labels that name a field. With one field there must be none. */
+  const fieldLabels = all(".tick-field, .lane-field, .match-field, .schedule th:nth-child(3)");
+  /** The most lines that a team name of a live or next match in a lane uses. */
+  const nameLines = (el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+  };
+  const panelBoxes = all(".tv-panel").map((panel) => panel.getBoundingClientRect());
   const ticker = {
     items: ticks.length,
     rows: new Set(ticks.map((el) => Math.round(el.getBoundingClientRect().top))).size,
@@ -195,6 +204,10 @@ export function inspectScreen({ limits, live, scrolls }) {
     emptyBand: (widest.to - widest.from) / window.innerHeight,
     emptyBandAt: [Math.round(widest.from), Math.round(widest.to)],
     ticker,
+    fieldLabels: fieldLabels.length,
+    laneLineFields: all(".lane .match-field").length,
+    liveNameLines: Math.max(0, ...all(".lane .team").map(nameLines)),
+    sideBySide: panelBoxes.length === 2 && Math.abs(panelBoxes[0].top - panelBoxes[1].top) < 2,
     rotation: screen.querySelectorAll(".tv-progress li").length,
     panels: all(".tv-panel").map((panel) => panel.dataset.slot.replace("panel-", "")),
   };

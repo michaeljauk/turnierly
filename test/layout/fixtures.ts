@@ -161,6 +161,7 @@ export const FIXTURES: Record<string, PlanSpec> = {
     fields: 2,
     longNames: true,
   },
+  "1 field, 1 live": { groups: [4], matches: 6, live: 1, fields: 1, longNames: false },
   "1 field, 2 live matches": { groups: [4], matches: 6, live: 2, fields: 1, longNames: false },
   "2 fields, 3 live matches, long names": {
     groups: [4, 4],

@@ -100,6 +100,25 @@ body.tv .page-footer {
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* One field on a portrait TV: the live match and the tables stack. Side by side, the tables get
+   a column too narrow for the team names, and the live match floats in a tall, narrow panel. */
+@media (aspect-ratio < 1) and (min-width: 700px) {
+  .tv-split .tv-body[data-rotation="off"][data-fields="one"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+  }
+
+  /* The lane fills its panel, so the scoreboard grows instead of floating in the middle. */
+  .tv-split .tv-body[data-rotation="off"][data-fields="one"] .lanes {
+    grid-auto-rows: minmax(0, 1fr);
+    align-content: stretch;
+  }
+
+  .tv-split .tv-body[data-rotation="off"][data-fields="one"] .lanes-solo .lane-live .match.live {
+    min-height: 0;
+  }
+}
+
 .tv-panel {
   display: flex;
   flex-direction: column;

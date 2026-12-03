@@ -92,6 +92,8 @@ function expectReadable(
       report.emptyBand,
       `${where}, empty from y ${report.emptyBandAt.join(" to ")}`,
     ).toBeLessThanOrEqual(MAX_EMPTY_BAND);
+    expect(report.laneLineFields, `field names inside lane lines on ${where}`).toBe(0);
+    if (spec.fields === 1) expect(report.fieldLabels, `field labels on ${where}`).toBe(0);
     const { ticker } = report;
     if (ticker.items >= TICKER_WRAP_FROM) {
       expect(ticker.rows, `ticker lines on ${where}`).toBeLessThanOrEqual(MAX_TICKER_ROWS);
@@ -144,6 +146,38 @@ describe.each(Object.entries(FIXTURES))("TV page: %s", (_name, spec) => {
       ).toBeGreaterThan(0);
     }
   });
+});
+
+describe("TV page: one field", () => {
+  const spec = FIXTURES["1 field, 1 live"]!;
+  let site: Awaited<ReturnType<typeof startTvSite>>;
+  let live: ReturnType<typeof liveMatches>;
+  beforeAll(async () => {
+    const snapshot = tvSnapshot(spec);
+    live = liveMatches(snapshot);
+    site = await startTvSite(snapshot);
+  });
+  afterAll(async () => {
+    await site.stop();
+  });
+
+  it.each(VIEWPORTS)(
+    "shows the live match and the tables together, without rotation, at $width x $height",
+    async (viewport) => {
+      const page = await openTv(site.origin, viewport);
+      const [report] = await inspectCycle(page, viewport, live);
+      await page.context().close();
+      const where = `${viewport.width}x${viewport.height}`;
+      expect(report?.rotation, `rotation on ${where}`).toBe(0);
+      expect(report?.panels, `panels on ${where}`).toEqual(["now", "tables"]);
+      expect(report?.liveMissing, `live score on ${where}`).toEqual([]);
+      expect(report?.liveNameLines, `lines of a name in the live box on ${where}`).toBe(1);
+      // A portrait TV stacks the two panels, a landscape TV puts them side by side.
+      expect(report?.sideBySide, `panels side by side on ${where}`).toBe(
+        viewport.width > viewport.height,
+      );
+    },
+  );
 });
 
 /** The windows one TV browser goes through when someone resizes it, last the phone. */

@@ -270,6 +270,7 @@ export function createHall({ plan, scrolls }) {
       slot("foot-name").textContent = next.tournament.name;
       const lanes = fieldLanes(next.matches);
       namesFields = hasSeveralFields(next.matches);
+      body.dataset.fields = namesFields ? "several" : "one";
       drawLanes(lanes);
       planTicker();
       drawTicker(lanes);

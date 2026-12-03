@@ -98,13 +98,15 @@ type Setup = {
   lanesFit?: number;
   /** The ticker is narrow: a team name shows this many characters, then an ellipsis. */
   tickerNameChars?: number;
+  /** Every item of the ticker is wider than the room it has, whatever its names show. */
+  tickerItemsOverflow?: boolean;
 };
 
 /** Width of one character in the fake measurement of the ticker. */
 const CHAR_PX = 10;
 
 /** Gives the nodes of the ticker a width, as a browser would measure it. */
-function narrowTicker(page: FakeDocument, nameChars: number) {
+function narrowTicker(page: FakeDocument, nameChars: number, itemsOverflow: boolean) {
   const create = page.createElement;
   page.createElement = (tag) => {
     const node = create(tag);
@@ -114,6 +116,12 @@ function narrowTicker(page: FakeDocument, nameChars: number) {
           font: "",
           measureText: (text: string) => ({ width: text.length * CHAR_PX }),
         }),
+      });
+    }
+    if (tag === "li" && itemsOverflow) {
+      Object.defineProperties(node, {
+        scrollWidth: { value: 20 * CHAR_PX },
+        clientWidth: { value: 10 * CHAR_PX },
       });
     }
     if (tag === "span") {
@@ -166,7 +174,9 @@ async function openHall(setup: Setup = {}) {
     setup.noTables && selector === '[data-slot="panel-tables"]' ? null : query(selector);
   page.slot("qr").dataset.url = "https://hall.example/t/example-cup";
   page.slot("foot-name");
-  if (setup.tickerNameChars !== undefined) narrowTicker(page, setup.tickerNameChars);
+  if (setup.tickerNameChars !== undefined) {
+    narrowTicker(page, setup.tickerNameChars, setup.tickerItemsOverflow ?? false);
+  }
   const drawn: object[] = [];
   vi.stubGlobal("Node", FakeNode);
   vi.stubGlobal("document", page);
@@ -305,6 +315,23 @@ describe("field labels", () => {
   });
 });
 
+describe("hall body marked by its fields", () => {
+  const body = (hall: Awaited<ReturnType<typeof openHall>>) =>
+    hall.page.slot("hall").dataset.fields;
+
+  it("says one for a tournament with one field", async () => {
+    const hall = await openHall();
+    hall.hall.render(snapshot({ fields: 1 }));
+    expect(body(hall)).toBe("one");
+  });
+
+  it("says several for a tournament with several fields, also when one lane is left", async () => {
+    const hall = await openHall();
+    hall.hall.render(snapshot({ fields: 2 }));
+    expect(body(hall)).toBe("several");
+  });
+});
+
 describe("idle lane", () => {
   it("says only that the field rests, without the heading for a running match", async () => {
     const hall = await openHall();
@@ -345,6 +372,16 @@ describe("live ticker", () => {
       vi.advanceTimersByTime(PANEL_MS);
     }
     expect([...wraps]).toEqual(["on"]);
+  });
+
+  it("uses two lines when every name shows whole but an item is wider than its room", async () => {
+    const hall = await openHall({
+      sideBySideFits: false,
+      tickerNameChars: 20,
+      tickerItemsOverflow: true,
+    });
+    hall.hall.render(snapshot({ fields: 3 }));
+    expect(hall.page.slot("ticker").dataset.wrap).toBe("on");
   });
 
   it("keeps one line below three live matches, however short the names show", async () => {

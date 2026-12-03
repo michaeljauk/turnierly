@@ -165,6 +165,15 @@ describe("tv full view: tall rows and result cell", () => {
     expect(scoreParts({ score: null, penalties: null }, format).main).toBe("");
   });
 
+  it("stacks the panels of a one-field tournament on a portrait TV only", () => {
+    const rule =
+      /@media \(aspect-ratio < 1\) and \(min-width: 700px\) \{\s*\.tv-split \.tv-body\[data-rotation="off"\]\[data-fields="one"\] \{([^}]*)\}/.exec(
+        tvCss,
+      );
+    expect(rule?.[1]).toMatch(/grid-template-columns: minmax\(0, 1fr\);/);
+    expect(rule?.[1]).toMatch(/grid-template-rows: minmax\(0, 3fr\) minmax\(0, 2fr\);/);
+  });
+
   it("wraps names to two lines and puts the penalty text on its own line", () => {
     expect(tvCss).toMatch(/\.clamp \{[^}]*-webkit-line-clamp: 2;/);
     expect(tvCss).toMatch(/\.score-pen \{[^}]*display: block;/);
