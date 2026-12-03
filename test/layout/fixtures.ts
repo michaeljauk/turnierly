@@ -7,7 +7,7 @@ export interface PlanSpec {
   groups: number[];
   /** Matches in the plan, taken round by round across the groups. */
   matches: number;
-  /** Live matches, on different fields. */
+  /** Live matches, one after another across the fields: more than `fields` puts two on one. */
   live: number;
   fields: number;
   longNames: boolean;
@@ -149,6 +149,21 @@ export const FIXTURES: Record<string, PlanSpec> = {
     matches: 8,
     live: 2,
     fields: 2,
+    longNames: true,
+  },
+  "1 field, 2 live matches": { groups: [4], matches: 6, live: 2, fields: 1, longNames: false },
+  "2 fields, 3 live matches, long names": {
+    groups: [4, 4],
+    matches: 12,
+    live: 3,
+    fields: 2,
+    longNames: true,
+  },
+  "4 fields, 5 live matches, long names": {
+    groups: [4, 4, 4, 4],
+    matches: 24,
+    live: 5,
+    fields: 4,
     longNames: true,
   },
   "3 fields": { groups: [4, 4, 4], matches: 18, live: 3, fields: 3, longNames: false },

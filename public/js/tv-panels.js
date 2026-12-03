@@ -11,8 +11,12 @@ export const PANEL_MS = 12_000;
 
 /**
  * What runs and what comes next on each field, in field order. A field with neither is left out.
+ * If a helper started a match before ending the one before it, the lane shows the match that
+ * comes last in the plan (the newest one) and the ticker names the others (`tickerMatches`).
  *
- * @param {{ field: number, status: string }[]} matches In plan order.
+ * @template {{ field: number, status: string }} M
+ * @param {M[]} matches In plan order.
+ * @returns {{ field: number, live: M | null, next: M | null }[]}
  */
 export function fieldLanes(matches) {
   const fields = [...new Set(matches.map((m) => m.field))].sort((a, b) => a - b);
@@ -21,11 +25,11 @@ export function fieldLanes(matches) {
       const own = matches.filter((m) => m.field === field);
       return {
         field,
-        live: own.filter((m) => m.status === "live"),
+        live: own.findLast((m) => m.status === "live") ?? null,
         next: own.find((m) => m.status === "scheduled") ?? null,
       };
     })
-    .filter((lane) => lane.live.length > 0 || lane.next !== null);
+    .filter((lane) => lane.live !== null || lane.next !== null);
 }
 
 /**
@@ -62,17 +66,19 @@ export function panelSequence({ nowPages, tablePages }) {
 }
 
 /**
- * The matches that run on a field no lane on screen shows, in field order. The ticker names them,
- * so that a panel without their lane still tells the hall the score.
+ * The live matches that no lane on screen shows, in field order: the lane of another page, or
+ * an older live match on a field that has a newer one. The ticker names them, so that every
+ * running score stays on screen.
  *
- * @template {{ field: number, number: number, status: string }} M
+ * @template {{ id: string, field: number, number: number, status: string }} M
  * @param {M[]} matches
- * @param {number[]} shownFields The fields of the lanes on screen.
+ * @param {M[]} shown The live matches in the lanes on screen.
  * @returns {M[]}
  */
-export function tickerMatches(matches, shownFields) {
+export function tickerMatches(matches, shown) {
+  const shownIds = new Set(shown.map((m) => m.id));
   return matches
-    .filter((m) => m.status === "live" && !shownFields.includes(m.field))
+    .filter((m) => m.status === "live" && !shownIds.has(m.id))
     .sort((a, b) => a.field - b.field || a.number - b.number);
 }
 

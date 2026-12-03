@@ -114,45 +114,46 @@ const RESIZES = [...VIEWPORTS, { width: 500, height: 900 }];
 const RESIZE_EVENT_MS = 200;
 const RESIZE_SETTLE_MS = 400;
 
-describe.each(["4 fields, long names", "2 live matches, long names"])(
-  "TV page: resized, %s",
-  (name) => {
-    let site: Awaited<ReturnType<typeof startTvSite>>;
-    let live: ReturnType<typeof liveMatches>;
-    beforeAll(async () => {
-      const snapshot = tvSnapshot(FIXTURES[name]!);
-      live = liveMatches(snapshot);
-      site = await startTvSite(snapshot);
-    });
-    afterAll(async () => {
-      await site.stop();
-    });
+describe.each([
+  "4 fields, long names",
+  "2 live matches, long names",
+  "4 fields, 5 live matches, long names",
+])("TV page: resized, %s", (name) => {
+  let site: Awaited<ReturnType<typeof startTvSite>>;
+  let live: ReturnType<typeof liveMatches>;
+  beforeAll(async () => {
+    const snapshot = tvSnapshot(FIXTURES[name]!);
+    live = liveMatches(snapshot);
+    site = await startTvSite(snapshot);
+  });
+  afterAll(async () => {
+    await site.stop();
+  });
 
-    it("keeps every live match on screen through five window sizes in a row", async () => {
-      const page = await openTv(site.origin, RESIZES[0]!);
-      for (const viewport of RESIZES) {
-        await page.setViewportSize(viewport);
-        // The browser delivers the resize event after the call returns; then the debounce runs.
-        await page.waitForTimeout(RESIZE_EVENT_MS);
-        await page.clock.runFor(RESIZE_SETTLE_MS);
-        if (viewport.width < 700) {
-          const phone = await page.evaluate(inspectScreen, {
-            limits: limitsAt(viewport),
-            live,
-            scrolls: true,
-          });
-          expect(phone.liveMissing, `phone ${viewport.width}`).toEqual([]);
-        } else {
-          expectReadable(
-            await inspectCycle(page, viewport, live),
-            `${viewport.width}x${viewport.height}`,
-          );
-        }
+  it("keeps every live match on screen through five window sizes in a row", async () => {
+    const page = await openTv(site.origin, RESIZES[0]!);
+    for (const viewport of RESIZES) {
+      await page.setViewportSize(viewport);
+      // The browser delivers the resize event after the call returns; then the debounce runs.
+      await page.waitForTimeout(RESIZE_EVENT_MS);
+      await page.clock.runFor(RESIZE_SETTLE_MS);
+      if (viewport.width < 700) {
+        const phone = await page.evaluate(inspectScreen, {
+          limits: limitsAt(viewport),
+          live,
+          scrolls: true,
+        });
+        expect(phone.liveMissing, `phone ${viewport.width}`).toEqual([]);
+      } else {
+        expectReadable(
+          await inspectCycle(page, viewport, live),
+          `${viewport.width}x${viewport.height}`,
+        );
       }
-      await page.context().close();
-    });
-  },
-);
+    }
+    await page.context().close();
+  });
+});
 
 describe("TV page: motion", () => {
   let site: Awaited<ReturnType<typeof startTvSite>>;

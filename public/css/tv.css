@@ -516,7 +516,8 @@ body.tv .page-footer {
   overflow: hidden;
 }
 
-.tv-body[data-rotation="on"] + .tv-foot .tv-ticker {
+.tv-body[data-rotation="on"] + .tv-foot .tv-ticker,
+.tv-ticker:not(:empty) {
   display: flex;
 }
 

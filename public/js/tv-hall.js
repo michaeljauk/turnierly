@@ -28,7 +28,7 @@ const overflows = (node) => node.scrollHeight > node.clientHeight + 1;
 function laneNode(snapshot, lane, withField) {
   const matches = (list, empty) =>
     matchList(snapshot, list, emptyText(snapshot, empty, t.plan), { short: true });
-  const running = lane.live.length > 0;
+  const running = lane.live !== null;
   return h(
     "section",
     { class: running ? "lane" : "lane lane-idle" },
@@ -39,7 +39,7 @@ function laneNode(snapshot, lane, withField) {
       "div",
       { class: "lane-live" },
       running ? h("h4", { class: "lane-label", text: t.plan.liveNow }) : null,
-      matches(lane.live, "noLive"),
+      matches(lane.live ? [lane.live] : [], "noLive"),
     ),
     h(
       "div",
@@ -122,14 +122,14 @@ export function createHall({ plan, scrolls }) {
     if (state.fresh) drawProgress(state);
   }
 
-  /** The live matches whose lane is not among `shown`, in the footer. */
+  /** The live matches that no lane of `shown` has on screen, in the footer. */
   function drawTicker(shown) {
     const node = slot("ticker");
     if (!node) return;
-    const fields = shown.map((lane) => lane.field);
+    const onScreen = shown.flatMap((lane) => (lane.live ? [lane.live] : []));
     fill(
       node,
-      tickerMatches(snapshot.matches, fields).map((match) => tickNode(snapshot, match)),
+      tickerMatches(snapshot.matches, onScreen).map((match) => tickNode(snapshot, match)),
     );
   }
 

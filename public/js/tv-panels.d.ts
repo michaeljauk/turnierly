@@ -1,14 +1,13 @@
 // Types of tv-panels.js for the tests. Not used by the pages.
 export const PANEL_MS: number;
 export type Panel = { kind: "now" | "tables" | "plan"; page: number };
-type Lane<M> = { field: number; live: M[]; next: M | null };
+type Lane<M> = { field: number; live: M | null; next: M | null };
 export function fieldLanes<M extends { field: number; status: string }>(matches: M[]): Lane<M>[];
 export function splitPages<T>(items: T[], pages: number): T[][];
 export function panelSequence(input: { nowPages: number; tablePages: number }): Panel[];
-export function tickerMatches<M extends { field: number; number: number; status: string }>(
-  matches: M[],
-  shownFields: number[],
-): M[];
+export function tickerMatches<
+  M extends { id: string; field: number; number: number; status: string },
+>(matches: M[], shown: M[]): M[];
 export function pageOfField(runs: { field: number }[][], field: number): number;
 export function layoutKey(snapshot: {
   matches: object[];

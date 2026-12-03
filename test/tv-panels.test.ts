@@ -29,10 +29,19 @@ describe("fieldLanes", () => {
       match("e", 2, "live"),
       match("f", 2, "scheduled"),
     ]);
-    expect(lanes.map((lane) => [lane.field, lane.live.map((m) => m.id), lane.next?.id])).toEqual([
-      [1, ["b"], "c"],
-      [2, ["e"], "f"],
+    expect(lanes.map((lane) => [lane.field, lane.live?.id, lane.next?.id])).toEqual([
+      [1, "b", "c"],
+      [2, "e", "f"],
     ]);
+  });
+
+  it("shows the live match that comes last in the plan when a field has two", () => {
+    const lanes = fieldLanes([
+      match("a", 1, "live"),
+      match("b", 1, "live"),
+      match("c", 1, "scheduled"),
+    ]);
+    expect(lanes.map((lane) => lane.live?.id)).toEqual(["b"]);
   });
 
   it("keeps a field that only has a next match and drops a field that is done", () => {
@@ -103,13 +112,19 @@ describe("tickerMatches", () => {
     expect(tickerMatches(matches, []).map((m) => m.id)).toEqual(["a", "b"]);
   });
 
-  it("leaves out the matches whose lane is on screen", () => {
-    const matches = [live("a", 1, 1), live("b", 2, 2), live("c", 3, 3)];
-    expect(tickerMatches(matches, [1, 2]).map((m) => m.id)).toEqual(["c"]);
+  it("leaves out the matches that a lane on screen shows", () => {
+    const [a, b, c] = [live("a", 1, 1), live("b", 2, 2), live("c", 3, 3)];
+    expect(tickerMatches([a, b, c], [a, b]).map((m) => m.id)).toEqual(["c"]);
   });
 
-  it("is empty while every lane is on screen", () => {
-    expect(tickerMatches([live("a", 1, 1)], [1])).toEqual([]);
+  it("is empty while every live match is on screen", () => {
+    const a = live("a", 1, 1);
+    expect(tickerMatches([a], [a])).toEqual([]);
+  });
+
+  it("names the older live match of a field whose lane shows the newer one", () => {
+    const [older, newer] = [live("a", 1, 1), live("b", 1, 2)];
+    expect(tickerMatches([older, newer], [newer]).map((m) => m.id)).toEqual(["a"]);
   });
 });
 

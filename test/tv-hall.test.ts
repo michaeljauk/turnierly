@@ -263,6 +263,30 @@ describe("live ticker", () => {
   });
 });
 
+describe("two live matches on one field", () => {
+  /** Field 1 runs match 1 and, started later, match 3 (a helper forgot the end of match 1). */
+  const doubleLive = () => {
+    const base = snapshot({ fields: 2, goals: 1 });
+    return {
+      ...base,
+      matches: base.matches.map((m) =>
+        m.id === "m2" ? { ...m, status: "live", score: { home: 2, away: 0 } } : m,
+      ),
+    };
+  };
+
+  it("shows the newest live match in the lane and the older one in the ticker", async () => {
+    const hall = await openHall();
+    hall.hall.render(doubleLive());
+    const [fieldOne] = hall.lanes();
+    expect(
+      fieldOne?.find((n) => n.attrs.class === "lane-live")[0]?.find((n) => n.tag === "li"),
+    ).toHaveLength(1);
+    expect(fieldOne?.text()).toContain("2:0");
+    expect(hall.ticker()).toEqual(["F1 Team A0 1:0 Team B0"]);
+  });
+});
+
 describe("live panel that does not fit alone", () => {
   it("splits the lanes into the fewest pages that each fit, ahead of tables and plan", async () => {
     const hall = await openHall({ sideBySideFits: false, lanesFit: 2 });
