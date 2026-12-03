@@ -397,6 +397,7 @@ export const en = {
       intro:
         "A helper link enters results for this tournament, without an account. Anyone with the link can enter results.",
       label: "Label (e.g. Field 1)",
+      labelOneField: "Label (e.g. Anna)",
       forField: "Shows only this field",
       create: "Create link",
       once: "The link shows only now. Copy it or let the helper scan the QR code.",
@@ -406,6 +407,7 @@ export const en = {
       active: "active",
       createdAt: "created {time}",
       none: "No helper links yet. Create one link for each field above.",
+      noneOneField: "No helper links yet. Create a link above and give it to your helper.",
     },
     results: {
       intro: "Enter or correct results. Helpers do the same on the helper link.",

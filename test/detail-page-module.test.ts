@@ -877,6 +877,30 @@ describe("schedule step", () => {
   });
 });
 
+describe("helper links step", () => {
+  const fieldSelect = (page: Page) => page.step.find((n) => n.tag === "select");
+
+  it("offers the choice of a field and names a field in its example with several fields", async () => {
+    const page = await openAdmin({ day: true, step: "helpers" });
+    expect(fieldSelect(page)).toHaveLength(1);
+    expect(page.step.text()).toContain("Zeigt nur dieses Feld");
+    expect(page.step.text()).toContain("Bezeichnung (z. B. Feld 1)");
+    expect(page.step.text()).toContain("Erstelle oben einen Link für jedes Feld");
+  });
+
+  it("asks for a name only, with one field", async () => {
+    const page = await openAdmin({
+      day: true,
+      step: "helpers",
+      change: onFields([1, 1, 1, 1]),
+    });
+    expect(fieldSelect(page)).toHaveLength(0);
+    expect(page.step.text()).toContain("Bezeichnung (z. B. Anna)");
+    expect(page.step.text()).toContain("gib ihn deinem Helfer");
+    expect(page.step.text()).not.toContain("Feld");
+  });
+});
+
 describe("speed measurement of a step change", () => {
   it("times a step from the click to the drawn step", async () => {
     const page = await openAdmin({});

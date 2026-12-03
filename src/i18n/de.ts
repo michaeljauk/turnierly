@@ -387,6 +387,7 @@ export const de: Messages = {
       intro:
         "Ein Helferlink trägt Ergebnisse für dieses Turnier ein, ohne Konto. Wer den Link hat, kann Ergebnisse eintragen.",
       label: "Bezeichnung (z. B. Feld 1)",
+      labelOneField: "Bezeichnung (z. B. Anna)",
       forField: "Zeigt nur dieses Feld",
       create: "Link erstellen",
       once: "Der Link ist nur jetzt zu sehen. Kopiere ihn oder lass den Helfer den QR-Code scannen.",
@@ -396,6 +397,7 @@ export const de: Messages = {
       active: "aktiv",
       createdAt: "erstellt {time}",
       none: "Noch keine Helferlinks. Erstelle oben einen Link für jedes Feld.",
+      noneOneField: "Noch keine Helferlinks. Erstelle oben einen Link und gib ihn deinem Helfer.",
     },
     results: {
       intro: "Ergebnisse eintragen oder korrigieren. Helfer tun dasselbe über den Helferlink.",

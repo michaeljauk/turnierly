@@ -1273,12 +1273,16 @@ function renderFinals() {
 // ---------------------------------------------------------------------------------------------
 // Step: helper links
 
+/** The text that names a helper link: its example names a field only when there are several. */
+const helperLabelText = () =>
+  hasSeveralFields(snap.matches) ? t.helpers.label : t.helpers.labelOneField;
+
 function linkBox(url) {
   const field = h("input", {
     readonly: true,
     value: url,
     class: "mono",
-    "aria-label": t.helpers.label,
+    "aria-label": helperLabelText(),
   });
   const copy = button(
     t.common.copy,
@@ -1305,18 +1309,21 @@ function renderHelpers() {
   const form = h(
     "form",
     { class: "form inline-form" },
-    field(t.helpers.label, input({ name: "label", required: true, maxlength: 60 })),
-    field(
-      t.helpers.forField,
-      h(
-        "select",
-        { name: "field" },
-        h("option", { value: "", text: t.helper.allFields }),
-        planFields(snap).map((n) =>
-          h("option", { value: String(n), text: fmt(t.common.field, { n }) }),
-        ),
-      ),
-    ),
+    field(helperLabelText(), input({ name: "label", required: true, maxlength: 60 })),
+    // With one field a link shows that field anyway: there is nothing to choose.
+    hasSeveralFields(snap.matches)
+      ? field(
+          t.helpers.forField,
+          h(
+            "select",
+            { name: "field" },
+            h("option", { value: "", text: t.helper.allFields }),
+            planFields(snap).map((n) =>
+              h("option", { value: String(n), text: fmt(t.common.field, { n }) }),
+            ),
+          ),
+        )
+      : null,
     h("button", { type: "submit", class: "button", text: t.helpers.create }),
   );
   form.addEventListener("submit", async (event) => {
@@ -1344,7 +1351,10 @@ function renderHelpers() {
     form,
     freshLink ? linkBox(freshLink.url) : null,
     links.length === 0
-      ? h("p", { class: "muted", text: t.helpers.none })
+      ? h("p", {
+          class: "muted",
+          text: hasSeveralFields(snap.matches) ? t.helpers.none : t.helpers.noneOneField,
+        })
       : h(
           "ul",
           { class: "link-list" },
