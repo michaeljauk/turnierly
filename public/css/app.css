@@ -1882,6 +1882,46 @@ body:has(> .topbar) > main.page.narrow {
   line-height: 1.2;
 }
 
+/* A late match: the planned time stays, smaller; the expected time leads (kick-off.js). */
+.planned {
+  font-size: 0.8em;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.expected {
+  color: var(--warn);
+  font-family: var(--font-display);
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.schedule td.time .expected {
+  display: block;
+  font-size: 0.85em;
+}
+
+.plan-behind {
+  margin: 8px 0 0;
+  color: var(--warn);
+  font-weight: 700;
+}
+
+/* A live match past its time, above its Abpfiff (helper page). */
+.overdue {
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--live-soft);
+  color: var(--live-ink);
+  font-weight: 700;
+}
+
+.overdue.clear {
+  background: var(--warn-soft);
+  color: var(--danger);
+}
+
 .match-teams {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);

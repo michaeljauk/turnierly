@@ -1,3 +1,4 @@
+import { wallClock, withExpectedTimes } from "../../public/js/expected-times.js";
 import { DEFAULT_FIELD_NOUN, type FieldNoun } from "../../public/js/fields.js";
 import { type FinalRanking, finalRanking } from "../core/final-ranking";
 import type { Issue } from "../core/issues";
@@ -50,6 +51,11 @@ export interface PublicSnapshot {
     hideRanking: boolean;
     /** What the pages call a playing area. A snapshot of an older server has no such key. */
     fieldNoun: FieldNoun;
+    /**
+     * The organiser shows expected times (default). Off, every `expectedAt` is null. A snapshot
+     * of an older server has no such key.
+     */
+    showExpectedTimes: boolean;
   };
   teams: { id: string; name: string; shortName: string | null }[];
   stages: {
@@ -128,6 +134,17 @@ export interface SnapshotMatch {
   field: number;
   scheduledAt: string;
   status: MatchStatus;
+  /** The times at which the room received Anpfiff and Abpfiff, like `scheduledAt`, or null. */
+  startedAt: string | null;
+  finishedAt: string | null;
+  /**
+   * Expected kick-off of a match that has not started, as of `updatedAt`
+   * (`withExpectedTimes`): `scheduledAt` while on time, else later. Null for a live or final
+   * match and when the organiser switched expected times off.
+   */
+  expectedAt: string | null;
+  /** `expectedAt` is a lower bound: an open slot waits for a match that has not started. */
+  expectedNotBefore: boolean;
   home: SnapshotParticipant;
   away: SnapshotParticipant;
   score: Score | null;
@@ -253,81 +270,88 @@ function buildFullSnapshot(
     (a, b) => a.scheduledAt.localeCompare(b.scheduledAt) || a.number - b.number,
   );
   const s = state.settings;
-  return {
-    apiVersion: "v1",
-    version,
-    updatedAt,
-    tournament: {
-      slug: meta.slug,
-      name: meta.name,
-      date: meta.date,
-      venue: meta.venue,
-      timezone: s.timezone,
-      startAt: s.startAt,
-      points: s.points,
-      tiebreakOrder: s.tiebreakOrder,
-      lotsDrawn: s.lotSeed !== undefined,
-      sponsor: meta.sponsor ?? null,
-      hideRanking: meta.hideRanking ?? false,
-      fieldNoun: meta.fieldNoun ?? DEFAULT_FIELD_NOUN,
+  // Expected times as of the snapshot's own time, so the same state always gives the same body.
+  return withExpectedTimes(
+    {
+      apiVersion: "v1" as const,
+      version,
+      updatedAt,
+      tournament: {
+        slug: meta.slug,
+        name: meta.name,
+        date: meta.date,
+        venue: meta.venue,
+        timezone: s.timezone,
+        startAt: s.startAt,
+        points: s.points,
+        tiebreakOrder: s.tiebreakOrder,
+        lotsDrawn: s.lotSeed !== undefined,
+        sponsor: meta.sponsor ?? null,
+        hideRanking: meta.hideRanking ?? false,
+        fieldNoun: meta.fieldNoun ?? DEFAULT_FIELD_NOUN,
+        showExpectedTimes: meta.showExpectedTimes ?? true,
+      },
+      teams: state.teams.map((t) => ({ id: t.id, name: t.name, shortName: t.shortName ?? null })),
+      stages: [...state.stages]
+        .sort((a, b) => a.order - b.order)
+        .map((st) => ({
+          id: st.id,
+          kind: st.kind,
+          order: st.order,
+          matchMinutes: st.matchMinutes,
+          pauseMinutes: st.pauseMinutes,
+          fields: st.fields,
+          legs: st.legs ?? 1,
+        })),
+      groups: state.groups.map((g) => {
+        const table = evaluation.tables[g.id];
+        const liveTable = liveGroups.has(g.id) ? live?.tables[g.id] : undefined;
+        return {
+          id: g.id,
+          stageId: g.stageId,
+          name: g.name,
+          placesFrom: g.placesFrom ?? null,
+          entrants: (evaluation.entrants[g.id] ?? []).map(participant),
+          table: { complete: table?.complete ?? false, rows: (table?.rows ?? []).map(row) },
+          liveTable: liveTable ? { rows: liveTable.rows.map(row) } : null,
+          shootout: state.shootouts?.find((x) => x.groupId === g.id)?.teamIds ?? null,
+        };
+      }),
+      matches: sorted.map((m): Omit<SnapshotMatch, "expectedAt" | "expectedNotBefore"> => {
+        const p = evaluation.participants[m.id];
+        return {
+          id: m.id,
+          number: m.number,
+          stageId: m.stageId,
+          groupId: m.groupId ?? null,
+          round: m.round,
+          field: m.field,
+          scheduledAt: m.scheduledAt,
+          status: m.status,
+          startedAt: m.startedAt ?? null,
+          finishedAt: m.finishedAt ?? null,
+          home: p ? participant(p.home) : { kind: "placeholder", label: { key: "unknownTeam" } },
+          away: p ? participant(p.away) : { kind: "placeholder", label: { key: "unknownTeam" } },
+          score: m.score,
+          penalties: m.penalties,
+          needsPenalties: p?.needsPenalties ?? false,
+          decides: m.decides ?? null,
+        };
+      }),
+      live: sorted.filter((m) => m.status === "live").map((m) => m.id),
+      next: sorted
+        .filter((m) => m.status === "scheduled")
+        .slice(0, LIST_LIMIT)
+        .map((m) => m.id),
+      recent: sorted
+        .filter((m) => m.status === "final")
+        .reverse()
+        .slice(0, LIST_LIMIT)
+        .map((m) => m.id),
+      finalRanking: finalRanking(state, evaluation),
     },
-    teams: state.teams.map((t) => ({ id: t.id, name: t.name, shortName: t.shortName ?? null })),
-    stages: [...state.stages]
-      .sort((a, b) => a.order - b.order)
-      .map((st) => ({
-        id: st.id,
-        kind: st.kind,
-        order: st.order,
-        matchMinutes: st.matchMinutes,
-        pauseMinutes: st.pauseMinutes,
-        fields: st.fields,
-        legs: st.legs ?? 1,
-      })),
-    groups: state.groups.map((g) => {
-      const table = evaluation.tables[g.id];
-      const liveTable = liveGroups.has(g.id) ? live?.tables[g.id] : undefined;
-      return {
-        id: g.id,
-        stageId: g.stageId,
-        name: g.name,
-        placesFrom: g.placesFrom ?? null,
-        entrants: (evaluation.entrants[g.id] ?? []).map(participant),
-        table: { complete: table?.complete ?? false, rows: (table?.rows ?? []).map(row) },
-        liveTable: liveTable ? { rows: liveTable.rows.map(row) } : null,
-        shootout: state.shootouts?.find((x) => x.groupId === g.id)?.teamIds ?? null,
-      };
-    }),
-    matches: sorted.map((m) => {
-      const p = evaluation.participants[m.id];
-      return {
-        id: m.id,
-        number: m.number,
-        stageId: m.stageId,
-        groupId: m.groupId ?? null,
-        round: m.round,
-        field: m.field,
-        scheduledAt: m.scheduledAt,
-        status: m.status,
-        home: p ? participant(p.home) : { kind: "placeholder", label: { key: "unknownTeam" } },
-        away: p ? participant(p.away) : { kind: "placeholder", label: { key: "unknownTeam" } },
-        score: m.score,
-        penalties: m.penalties,
-        needsPenalties: p?.needsPenalties ?? false,
-        decides: m.decides ?? null,
-      };
-    }),
-    live: sorted.filter((m) => m.status === "live").map((m) => m.id),
-    next: sorted
-      .filter((m) => m.status === "scheduled")
-      .slice(0, LIST_LIMIT)
-      .map((m) => m.id),
-    recent: sorted
-      .filter((m) => m.status === "final")
-      .reverse()
-      .slice(0, LIST_LIMIT)
-      .map((m) => m.id),
-    finalRanking: finalRanking(state, evaluation),
-  };
+    wallClock(updatedAt, s.timezone),
+  );
 }
 
 export function buildAdminSnapshot(

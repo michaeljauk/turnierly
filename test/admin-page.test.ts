@@ -370,6 +370,90 @@ describe("final round step", () => {
   });
 });
 
+describe("organiser overview as the clock moves", () => {
+  afterEach(() => vi.useRealTimers());
+
+  const stage = {
+    id: "groups",
+    kind: "group",
+    order: 1,
+    matchMinutes: 10,
+    pauseMinutes: 2,
+    fields: 1,
+    legs: 1,
+  };
+  const match = (number: number, time: string, progress: object) => ({
+    id: `m${number}`,
+    number,
+    stageId: "groups",
+    groupId: null,
+    round: 1,
+    field: 1,
+    scheduledAt: `2027-01-09T${time}`,
+    status: "scheduled",
+    startedAt: null,
+    finishedAt: null,
+    expectedAt: null,
+    expectedNotBefore: false,
+    home: { kind: "team", teamId: `t${2 * number - 1}` },
+    away: { kind: "team", teamId: `t${2 * number}` },
+    score: null,
+    penalties: null,
+    needsPenalties: false,
+    decides: null,
+    ...progress,
+  });
+
+  it("shows the hint for a live match past its time without a new event", async () => {
+    // 09:29 in Vienna: match 1 runs 14 minutes, within its 10 minutes plus 5.
+    vi.useFakeTimers({ now: new Date("2027-01-09T09:29:00+01:00") });
+    const page = await openAdmin({
+      step: "overview",
+      teams: 4,
+      stages: [stage],
+      matches: [
+        match(1, "09:00", {
+          status: "live",
+          startedAt: "2027-01-09T09:15",
+          score: { home: 0, away: 0 },
+        }),
+        match(2, "09:12", {}),
+      ],
+    });
+    const hints = () =>
+      page.step.find((n) => n.classList.contains("next-overdue")).map((n) => n.text());
+    expect(hints()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(hints()).toEqual(["Spiel 1 läuft seit 15 Min.Zum Abpfiff"]);
+  });
+});
+
+describe("expected times setting", () => {
+  const checkbox = (page: Awaited<ReturnType<typeof openAdmin>>) => {
+    const [box] = page.control("showExpectedTimes");
+    if (!box) throw new Error("no expected times checkbox");
+    return box;
+  };
+  const submit = (page: Awaited<ReturnType<typeof openAdmin>>) =>
+    page.step.find((n) => n.tag === "form")[0]?.fire("submit");
+
+  it("sits in the Mehr Einstellungen fold, on for a tournament that never chose", async () => {
+    const page = await openAdmin({ step: "settings", teams: 0 });
+    const [advanced] = page.step.find((n) => n.tag === "details" && n.attrs.class === "advanced");
+    expect(advanced?.find((n) => n.attrs.name === "showExpectedTimes")).toHaveLength(1);
+    expect(advanced?.text()).toContain("Voraussichtliche Zeiten zeigen");
+    expect(checkbox(page).checked).toBe(true);
+  });
+
+  it("saves the switch with the details", async () => {
+    const page = await openAdmin({ step: "settings", teams: 0 });
+    checkbox(page).checked = false;
+    await submit(page);
+    expect(page.sent).toHaveLength(1);
+    expect(page.sent[0]).toMatchObject({ type: "updateDetails", showExpectedTimes: false });
+  });
+});
+
 describe("settings step", () => {
   it("folds the rare settings into the Mehr Einstellungen fold, closed, and offers the time zone as a select", async () => {
     const page = await openAdmin({ step: "settings", teams: 0 });
@@ -634,7 +718,7 @@ describe("word for a playing area", () => {
     const headings = advanced?.find((n) => n.tag === "h3").map((n) => n.text());
     expect(headings).toEqual(["Spielfläche", "Sponsor"]);
     expect(advanced?.find((n) => n.attrs.class === "hint")[0]?.text()).toBe(
-      "Zeitzone, Spielfläche, Sponsor und Rangliste.",
+      "Zeitzone, Spielfläche, Sponsor, Rangliste und voraussichtliche Zeiten.",
     );
     const inOrder = advanced?.find((n) => n.tag === "h3" || n.attrs.name === "fieldNoun");
     expect(inOrder?.map((n) => n.attrs.name ?? n.text())).toEqual([

@@ -125,6 +125,12 @@ export interface Match {
   /** Shoot-out result. A knockout match that ends level is decided by it. */
   penalties: Score | null;
   status: MatchStatus;
+  /**
+   * The times at which the room received Anpfiff and Abpfiff, wall-clock times like `scheduledAt`.
+   * Absent before the match started or ended, and in rooms from before they were recorded.
+   */
+  startedAt?: LocalDateTime;
+  finishedAt?: LocalDateTime;
   /** Final places this match decides, e.g. final = { winner: 1, loser: 2 }. */
   decides?: { winner: number; loser: number };
 }

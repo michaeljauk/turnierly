@@ -4,12 +4,16 @@ import { scheduleGroupStage, scheduleSpecs } from "../src/core/schedule";
 import type { Stage, TournamentState } from "../src/core/types";
 import {
   applyResultCommand,
+  applyUndo,
   CommandError,
   commandSchema,
   dependentMatches,
   replaceStageMatches,
 } from "../src/room/commands";
 import { group, groupStage, settings, state, team } from "./core/fixtures";
+
+/** The room's clock as a wall-clock time of the tournament. */
+const NOW = "2027-01-09T09:03";
 
 const finals: Stage = {
   id: "finals",
@@ -103,13 +107,17 @@ describe("result commands", () => {
     const s = cup();
     const id = (s.matches[0] as { id: string }).id;
     expect(() =>
-      applyResultCommand(s, { type: "goal", matchId: id, side: "home", delta: 1 }),
+      applyResultCommand(s, { type: "goal", matchId: id, side: "home", delta: 1 }, NOW),
     ).toThrow(CommandError);
-    const live = applyResultCommand(s, { type: "startMatch", matchId: id }).state;
+    const live = applyResultCommand(s, { type: "startMatch", matchId: id }, NOW).state;
     expect(() =>
-      applyResultCommand(live, { type: "goal", matchId: id, side: "home", delta: -1 }),
+      applyResultCommand(live, { type: "goal", matchId: id, side: "home", delta: -1 }, NOW),
     ).toThrow(/between 0 and 99/);
-    const one = applyResultCommand(live, { type: "goal", matchId: id, side: "away", delta: 1 });
+    const one = applyResultCommand(
+      live,
+      { type: "goal", matchId: id, side: "away", delta: 1 },
+      NOW,
+    );
     expect(one.state.matches[0]?.score).toEqual({ home: 0, away: 1 });
     expect(one.before).toEqual({ status: "live", score: { home: 0, away: 0 }, penalties: null });
   });
@@ -127,12 +135,93 @@ describe("result commands", () => {
       ),
     };
     expect(m).toBeDefined();
-    const next = applyResultCommand(level, {
-      type: "setScore",
-      matchId: id,
-      score: { home: 2, away: 1 },
-      expectedVersion: 0,
-    });
+    const next = applyResultCommand(
+      level,
+      {
+        type: "setScore",
+        matchId: id,
+        score: { home: 2, away: 1 },
+        expectedVersion: 0,
+      },
+      NOW,
+    );
     expect(next.state.matches.find((x) => x.id === id)?.penalties).toBeNull();
+  });
+});
+
+describe("recorded kick-off and final whistle", () => {
+  const LATER = "2027-01-09T09:14";
+  const start = (s: TournamentState, id: string) =>
+    applyResultCommand(s, { type: "startMatch", matchId: id }, NOW);
+  const matchOf = (s: TournamentState, id: string) => s.matches.find((m) => m.id === id);
+
+  it("stores the room's clock at Anpfiff and at Abpfiff", () => {
+    const s = cup();
+    const id = (s.matches[0] as { id: string }).id;
+    const live = start(s, id);
+    expect(matchOf(live.state, id)).toMatchObject({ status: "live", startedAt: NOW });
+    expect(matchOf(live.state, id)?.finishedAt).toBeUndefined();
+    const final = applyResultCommand(live.state, { type: "finishMatch", matchId: id }, LATER);
+    expect(matchOf(final.state, id)).toMatchObject({
+      status: "final",
+      startedAt: NOW,
+      finishedAt: LATER,
+    });
+  });
+
+  it("records nothing without a clock, and keeps the first kick-off on a second Anpfiff", () => {
+    const s = cup();
+    const id = (s.matches[0] as { id: string }).id;
+    const live = applyResultCommand(s, { type: "startMatch", matchId: id }, null);
+    expect(matchOf(live.state, id)?.status).toBe("live");
+    expect(matchOf(live.state, id)?.startedAt).toBeUndefined();
+    const again = applyResultCommand(
+      start(s, id).state,
+      { type: "startMatch", matchId: id },
+      LATER,
+    );
+    expect(again.changed).toBe(false);
+    expect(matchOf(again.state, id)?.startedAt).toBe(NOW);
+  });
+
+  it("takes the kick-off back with an undone Anpfiff, the whistle with an undone Abpfiff", () => {
+    const s = cup();
+    const id = (s.matches[0] as { id: string }).id;
+    const live = start(s, id);
+    const final = applyResultCommand(live.state, { type: "finishMatch", matchId: id }, LATER);
+    const reopened = applyUndo(final.state, id, {
+      before: live.after as never,
+      after: final.after as never,
+    });
+    expect(matchOf(reopened.state, id)).toMatchObject({ status: "live", startedAt: NOW });
+    expect(matchOf(reopened.state, id)?.finishedAt).toBeUndefined();
+    const back = applyUndo(reopened.state, id, {
+      before: live.before as never,
+      after: live.after as never,
+    });
+    expect(matchOf(back.state, id)?.status).toBe("scheduled");
+    expect(matchOf(back.state, id)?.startedAt).toBeUndefined();
+    expect(matchOf(back.state, id)?.finishedAt).toBeUndefined();
+  });
+
+  it("keeps both times when an undo only takes back a corrected score", () => {
+    const s = cup();
+    const id = (s.matches[0] as { id: string }).id;
+    const live = start(s, id);
+    const final = applyResultCommand(live.state, { type: "finishMatch", matchId: id }, LATER);
+    const corrected = applyResultCommand(
+      final.state,
+      { type: "setScore", matchId: id, score: { home: 3, away: 0 }, expectedVersion: 0 },
+      LATER,
+    );
+    const undone = applyUndo(corrected.state, id, {
+      before: corrected.before as never,
+      after: corrected.after as never,
+    });
+    expect(matchOf(undone.state, id)).toMatchObject({
+      status: "final",
+      startedAt: NOW,
+      finishedAt: LATER,
+    });
   });
 });

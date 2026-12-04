@@ -110,6 +110,10 @@ export const MODULE_GRAPH: Readonly<Record<string, readonly string[]>> = {
     "detail/row-input.js",
     "detail/structure.js",
     "match-rules.js",
+    "expected-times.js",
+    "forecast.js",
+    "kick-off.js",
+    "overdue.js",
   ],
   "auth.js": [
     "core.js",
@@ -139,6 +143,11 @@ export const MODULE_GRAPH: Readonly<Record<string, readonly string[]>> = {
     "views.js",
     "fields.js",
     "qr.js",
+    "expected-times.js",
+    "forecast.js",
+    "kick-off.js",
+    "overdue.js",
+    "page.js",
   ],
   "helper.js": [
     "core.js",
@@ -165,6 +174,10 @@ export const MODULE_GRAPH: Readonly<Record<string, readonly string[]>> = {
     "shown-result.js",
     "toast-action.js",
     "toast.js",
+    "expected-times.js",
+    "forecast.js",
+    "kick-off.js",
+    "overdue.js",
   ],
   "print.js": [
     "core.js",
@@ -179,6 +192,8 @@ export const MODULE_GRAPH: Readonly<Record<string, readonly string[]>> = {
     "views.js",
     "fields.js",
     "qr.js",
+    "expected-times.js",
+    "kick-off.js",
   ],
   "public.js": [
     "core.js",
@@ -197,6 +212,10 @@ export const MODULE_GRAPH: Readonly<Record<string, readonly string[]>> = {
     "views.js",
     "fields.js",
     "qr.js",
+    "expected-times.js",
+    "forecast.js",
+    "kick-off.js",
+    "overdue.js",
   ],
   "site.js": [
     "core.js",
@@ -228,6 +247,11 @@ export const MODULE_GRAPH: Readonly<Record<string, readonly string[]>> = {
     "views.js",
     "fields.js",
     "qr.js",
+    "expected-times.js",
+    "forecast.js",
+    "kick-off.js",
+    "overdue.js",
+    "page.js",
   ],
 };
 

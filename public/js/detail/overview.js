@@ -1,7 +1,8 @@
 // The tournament overview, the page the organiser opens first: "Als Nächstes" with the next
 // step (on the tournament day: the running and next matches, each one tap from its result
 // entry), and every step as a line with its state. A step opens as a page of its own with a way
-// back to the overview; there is no tab row.
+// back to the overview; there is no tab row. A late match shows its expected time, and a live
+// match past its time a hint that leads to its Abpfiff.
 
 import {
   countText,
@@ -12,9 +13,10 @@ import {
   participantName,
   scoreText,
   t,
-  timeOf,
 } from "../core.js";
 import { fieldLabel, fieldNounOf, hasSeveralFields } from "../fields.js";
+import { kickOff, overdueText } from "../kick-off.js";
+import { overdue } from "../overdue.js";
 import { nextActions } from "./next-actions.js";
 import { overviewCounts, setupChecklist } from "./overview-model.js";
 import { stepLabel, stepLink } from "./parts.js";
@@ -93,7 +95,7 @@ function matchParts(snap, match, { live, closing }) {
       { class: "next-when" },
       live
         ? h("span", { class: "live-badge", text: t.plan.statusLive })
-        : h("span", { class: "next-time", text: timeOf(match.scheduledAt) }),
+        : h("span", { class: "next-time" }, kickOff(match)),
       field ? h("span", { text: field }) : null,
     ),
     h(
@@ -162,6 +164,33 @@ function stepRow(nav, step) {
   });
 }
 
+/**
+ * "Spiel 7 läuft seit 25 Min. Abpfiff vergessen?" under a live match past its time (`overdue`).
+ * It opens the match's result entry, where Abpfiff is, with the checks Abpfiff needs.
+ */
+function overdueRow(nav, snap, match, late) {
+  return stepLink(nav, {
+    step: "results",
+    match: match.id,
+    place: "overdue",
+    className: `next-overdue ${late.level}`,
+    content: [
+      h("span", { class: "next-problem", text: overdueText(snap, match, late) }),
+      h("span", { class: "next-go", text: t.detail.goToFinish }),
+    ],
+  });
+}
+
+/** The rows of an action: a live match past its time gets its hint below it. */
+function dayRows(nav, snap, action, now) {
+  const row = h("li", {}, dayRow(nav, snap, action));
+  const late =
+    action.kind === "match" && action.live
+      ? overdue({ match: action.match, stages: snap.stages, now })
+      : null;
+  return late ? [row, h("li", {}, overdueRow(nav, snap, action.match, late))] : row;
+}
+
 /** One row of the tournament day list for an action of `nextActions`. */
 function dayRow(nav, snap, action) {
   switch (action.kind) {
@@ -193,7 +222,7 @@ function dayRow(nav, snap, action) {
 }
 
 /** "Als Nächstes": the parts of the section for the actions of `nextActions`. */
-function nextParts(snap, nav) {
+function nextParts(snap, nav, now) {
   const actions = nextActions(snap);
   const [first] = actions;
   if (first.kind === "step") {
@@ -223,7 +252,7 @@ function nextParts(snap, nav) {
     h(
       "ul",
       { class: "next-list" },
-      actions.map((action) => h("li", {}, dayRow(nav, snap, action))),
+      actions.map((action) => dayRows(nav, snap, action, now)),
     ),
     stepLink(nav, {
       step: "results",
@@ -235,12 +264,14 @@ function nextParts(snap, nav) {
 }
 
 /**
- * The overview of a snapshot.
+ * The overview of a snapshot. `snap` carries the expected times for `now`, the wall-clock time of
+ * the tournament (forecast.js).
  *
  * @param {any} snap
  * @param {Navigation} nav
+ * @param {string | null} now
  */
-export function renderOverview(snap, nav) {
+export function renderOverview(snap, nav, now) {
   const counts = overviewCounts(snap);
   return h(
     "div",
@@ -249,7 +280,7 @@ export function renderOverview(snap, nav) {
       "section",
       { class: "overview-next", "aria-labelledby": "overview-next" },
       h("h2", { id: "overview-next", text: t.detail.nextTitle }),
-      nextParts(snap, nav),
+      nextParts(snap, nav, now),
     ),
     h(
       "section",

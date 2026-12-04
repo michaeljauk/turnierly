@@ -16,7 +16,15 @@ import { decidingPenalties, needsWinner, penaltiesAllowed } from "../../public/j
 import { cleanTeamName } from "../../public/js/team-name.js";
 import { renameTeam } from "../core/teams";
 import { addMinutes, isLocalDateTime } from "../core/time";
-import type { Group, Match, ParticipantRef, Score, Stage, TournamentState } from "../core/types";
+import type {
+  Group,
+  LocalDateTime,
+  Match,
+  ParticipantRef,
+  Score,
+  Stage,
+  TournamentState,
+} from "../core/types";
 
 /**
  * Commands of a tournament room. Every write to a tournament is one of these. They are pure:
@@ -202,6 +210,8 @@ export const adminCommandSchema = z.discriminatedUnion("type", [
     hideRanking: z.boolean(),
     /** Optional: a client that does not know it sends none, and the stored word stays. */
     fieldNoun: z.enum(FIELD_NOUNS).optional(),
+    /** Optional like `fieldNoun`: a client that does not know it sends none. */
+    showExpectedTimes: z.boolean().optional(),
   }),
   z.object({ type: z.literal("setVisibility"), expectedVersion, visibility: visibilitySchema }),
   z.object({
@@ -858,10 +868,16 @@ function replaceFinalRound(
   };
 }
 
-/** Applies a result command, except undo (the room needs its event log for that). */
+/**
+ * Applies a result command, except undo (the room needs its event log for that). `now` is the
+ * room's clock as a wall-clock time of the tournament (`wallClock`): Anpfiff and Abpfiff record
+ * it, so expected times follow the real progress. Null (a timezone the runtime does not know)
+ * records nothing, and the forecast uses the plan for that match.
+ */
 export function applyResultCommand(
   state: TournamentState,
   cmd: Exclude<ResultCommand, { type: "undo" }>,
+  now: LocalDateTime | null,
 ): Applied {
   const match = findMatch(state, cmd.matchId);
   const before = resultOf(match);
@@ -887,7 +903,12 @@ export function applyResultCommand(
           409,
         );
       }
-      return done({ ...match, status: "live", score: match.score ?? { home: 0, away: 0 } });
+      return done({
+        ...match,
+        status: "live",
+        score: match.score ?? { home: 0, away: 0 },
+        ...(now === null ? {} : { startedAt: now }),
+      });
     }
     case "goal": {
       if (match.status !== "live") {
@@ -931,7 +952,7 @@ export function applyResultCommand(
           409,
         );
       }
-      return done({ ...match, status: "final" });
+      return done({ ...match, status: "final", ...(now === null ? {} : { finishedAt: now }) });
     }
   }
 }
@@ -967,6 +988,16 @@ function assertPenaltiesFit(state: TournamentState, match: Match, penalties: Sco
   }
 }
 
+/**
+ * The match without the recorded times its status no longer has: a match back to scheduled has
+ * no kick-off, a match back to live no final whistle. Undo takes them back with the status.
+ */
+function withTimesOfStatus(match: Match): Match {
+  if (match.status === "final") return match;
+  const { startedAt, finishedAt: _finished, ...rest } = match;
+  return match.status === "live" && startedAt !== undefined ? { ...rest, startedAt } : rest;
+}
+
 /** Reverts a match to the result before `target`, if nothing changed it since. */
 export function applyUndo(
   state: TournamentState,
@@ -981,7 +1012,7 @@ export function applyUndo(
   }
   // Reopening a final result is a change of that result.
   if (match.status === "final") assertNoStartedDependents(state, match.id);
-  const next: Match = { ...match, ...target.before };
+  const next = withTimesOfStatus({ ...match, ...target.before });
   return {
     state: withMatch(state, next),
     changed: true,

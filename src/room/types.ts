@@ -32,6 +32,8 @@ export interface RoomMeta {
   hideRanking?: boolean;
   /** What every page calls a playing area: field, table or court. Absent means "field". */
   fieldNoun?: FieldNoun;
+  /** Show expected kick-off times in every public view and the public API. Absent means true. */
+  showExpectedTimes?: boolean;
 }
 
 export interface Sponsor {
