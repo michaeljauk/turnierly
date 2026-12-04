@@ -15,7 +15,7 @@ import {
   timeOf,
 } from "./core.js";
 import { emptyText, planPending } from "./empty-states.js";
-import { hasSeveralFields } from "./field-chip.js";
+import { fieldLabel, fieldNounOf, fieldShort, fieldWord, hasSeveralFields } from "./fields.js";
 import { qrPath } from "./qr.js";
 import { scoreParts } from "./score.js";
 
@@ -53,7 +53,10 @@ export function matchItem(snapshot, match, options = {}) {
       { class: "match-meta" },
       h("span", { class: "match-time", text: timeOf(match.scheduledAt) }),
       withField
-        ? h("span", { class: "match-field", text: fmt(t.common.field, { n: match.field }) })
+        ? h("span", {
+            class: "match-field",
+            text: fieldLabel(t, fieldNounOf(snapshot), match.field),
+          })
         : null,
       h("span", { class: "match-context", text: matchContext(snapshot, match) }),
       options.number === false
@@ -249,13 +252,13 @@ function contextCell(snapshot, match, withFieldChip) {
     "td",
     { title: label },
     clamped(label, label.length > SHORT_LABEL_LENGTH ? "long-label" : ""),
-    withFieldChip ? fieldChip(match) : null,
+    withFieldChip ? fieldChip(match, fieldNounOf(snapshot)) : null,
   );
 }
 
 /** "Feld 1" as a small chip. The style sheet shows it where the field column is hidden. */
-export const fieldChip = (match) =>
-  h("span", { class: "field-chip", text: fmt(t.common.field, { n: match.field }) });
+export const fieldChip = (match, noun) =>
+  h("span", { class: "field-chip", text: fieldLabel(t, noun, match.field) });
 
 /**
  * The heading of the final stage in the print view. It names the field when the tournament has
@@ -263,11 +266,12 @@ export const fieldChip = (match) =>
  *
  * @param {{ field: number }[]} all Every match of the tournament.
  * @param {{ field: number }[]} stage The matches of the final stage.
+ * @param {string} noun What the tournament calls a field (`fieldNounOf`).
  */
-export function bracketHeading(all, stage) {
+export function bracketHeading(all, stage, noun) {
   const fields = [...new Set(stage.map((m) => m.field))];
   return hasSeveralFields(all) && fields.length === 1
-    ? `${t.common.bracketStage} · ${fmt(t.common.field, { n: fields[0] })}`
+    ? `${t.common.bracketStage} · ${fieldLabel(t, noun, fields[0])}`
     : t.common.bracketStage;
 }
 
@@ -304,6 +308,7 @@ export function scheduleTable(snapshot, filter = {}, options = {}) {
   }
   const withFieldChip = hasSeveralFields(snapshot.matches);
   const hideField = options.hideField ?? !withFieldChip;
+  const noun = fieldNounOf(snapshot);
   const wrap = h(
     "div",
     { class: "table-wrap" },
@@ -318,7 +323,7 @@ export function scheduleTable(snapshot, filter = {}, options = {}) {
           {},
           h("th", { scope: "col", class: "num", text: t.schedule.match }),
           h("th", { scope: "col", text: t.schedule.time }),
-          h("th", { scope: "col", text: t.schedule.field }),
+          h("th", { scope: "col", text: fieldWord(t, noun) }),
           h("th", { scope: "col", text: t.schedule.group }),
           h("th", { scope: "col", text: t.schedule.home }),
           h("th", { scope: "col", text: t.schedule.away }),
@@ -337,7 +342,7 @@ export function scheduleTable(snapshot, filter = {}, options = {}) {
             h("td", { class: "num", text: m.number }),
             h("td", { text: timeOf(m.scheduledAt) }),
             h("td", {
-              text: options.fieldShort ? fmt(t.plan.fieldShort, { n: m.field }) : m.field,
+              text: options.fieldShort ? fieldShort(t, noun, m.field) : m.field,
             }),
             contextCell(snapshot, m, withFieldChip),
             nameCell(snapshot, m.home, options),

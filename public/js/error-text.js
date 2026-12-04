@@ -2,20 +2,45 @@
 // without a page.
 
 /**
+ * What a page passes in besides the catalog: how to name an issue subject (a team, a group) and
+ * the tournament's words for a playing area (`nounSlots` in fields.js). A page without a
+ * tournament passes neither.
+ *
+ * @typedef {object} ErrorOptions
+ * @property {(subject: string) => string | null} [label]
+ * @property {{ noun: string, nouns: string }} [slots]
+ */
+
+const NO_LABEL = () => null;
+
+/**
+ * The text with the tournament's word for a field in its `{noun}` and `{nouns}` slots. A text
+ * with a slot and no words to fill it is a bug of the page, so it throws.
+ *
+ * @param {string} text
+ * @param {{ noun: string, nouns: string } | undefined} slots
+ */
+function withNoun(text, slots) {
+  if (!/\{nouns?\}/.test(text)) return text;
+  if (!slots) throw new Error(`The text "${text}" needs the words of a playing area`);
+  return text.replace(/\{(nouns?)\}/g, (_, slot) => slots[slot]);
+}
+
+/**
  * The sentence for a refused request: the catalog text of its code and, for a refused change,
  * the texts of its issues. The server's `message` and the issues' messages are developer text
  * with internal ids and never reach the page. An unknown code gets the generic sentence.
  *
  * @param {{ code?: string, issues?: { code: string, subject?: string }[] } | null | undefined} body
  * @param {{ errors: Record<string, string>, issueTexts: Record<string, string>, common: { errorGeneric: string } }} ui
- * @param {(subject: string) => string | null} [label] Readable name of an issue subject, e.g. a team name.
+ * @param {ErrorOptions} [options]
  * @returns {string}
  */
-export function errorMessage(body, ui, label = () => null) {
+export function errorMessage(body, ui, options = {}) {
   const code = body?.code;
   const head =
     (code && Object.hasOwn(ui.errors, code) && ui.errors[code]) || ui.common.errorGeneric;
-  return [head, ...issueLines(body?.issues ?? [], ui, label)].join(" ");
+  return [withNoun(head, options.slots), ...issueLines(body?.issues ?? [], ui, options)].join(" ");
 }
 
 /**
@@ -25,12 +50,12 @@ export function errorMessage(body, ui, label = () => null) {
  *
  * @param {{ code: string, severity: string, subject?: string }[]} issues
  * @param {{ issueTexts: Record<string, string>, issues: { unknown: string } }} ui
- * @param {(subject: string) => string | null} [label]
+ * @param {ErrorOptions} [options]
  * @returns {{ severity: string, line: string }[]}
  */
-export function issueItems(issues, ui, label = () => null) {
+export function issueItems(issues, ui, options = {}) {
   const known = issues.flatMap((issue) =>
-    issueLines([issue], ui, label).map((line) => ({
+    issueLines([issue], ui, options).map((line) => ({
       severity: issue.severity,
       line,
     })),
@@ -45,15 +70,16 @@ export function issueItems(issues, ui, label = () => null) {
  *
  * @param {{ code: string, subject?: string }[]} issues
  * @param {{ issueTexts: Record<string, string> }} ui
- * @param {(subject: string) => string | null} [label]
+ * @param {ErrorOptions} [options]
  * @returns {string[]}
  */
-export function issueLines(issues, ui, label = () => null) {
+function issueLines(issues, ui, { label = NO_LABEL, slots } = {}) {
   const lines = new Set();
   for (const issue of issues) {
     if (!Object.hasOwn(ui.issueTexts, issue.code)) continue;
     const name = issue.subject === undefined ? null : label(issue.subject);
-    lines.add(name ? `${ui.issueTexts[issue.code]} (${name})` : ui.issueTexts[issue.code]);
+    const text = withNoun(ui.issueTexts[issue.code], slots);
+    lines.add(name ? `${text} (${name})` : text);
   }
   return [...lines];
 }

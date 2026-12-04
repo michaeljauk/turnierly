@@ -1,6 +1,6 @@
 // Row maths of the full TV view. Pure, so that a test can run it without a page.
 
-import { hasSeveralFields } from "./field-chip.js";
+import { hasSeveralFields } from "./fields.js";
 
 /** Smallest row height of the full view, the header row included, as a share of the screen height. */
 export const MIN_ROW = 0.049;

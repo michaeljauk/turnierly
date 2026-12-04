@@ -181,11 +181,11 @@ export function matchContext(snapshot, match) {
 }
 
 /**
- * Text of a refused request in the page language (`errorMessage` in error-text.js). `label`
- * names an issue subject, e.g. a team, for the organiser pages.
+ * Text of a refused request in the page language (`errorMessage` in error-text.js). `options`
+ * names an issue subject, e.g. a team, and carries the tournament's words for a playing area.
  */
-export function errorText(body, label) {
-  return errorMessage(body, t, label);
+export function errorText(body, options) {
+  return errorMessage(body, t, options);
 }
 
 /**

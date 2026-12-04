@@ -1,4 +1,11 @@
 // Types of error-text.js for the tests. Not used by the pages.
+
+/** What a page passes in besides the catalog (`nounSlots` in fields.js gives `slots`). */
+export interface ErrorOptions {
+  label?: (subject: string) => string | null;
+  slots?: { noun: string; nouns: string };
+}
+
 export interface ErrorUi {
   errors: Record<string, string>;
   issueTexts: Record<string, string>;
@@ -7,15 +14,10 @@ export interface ErrorUi {
 export function errorMessage(
   body: { code?: string; issues?: { code: string; subject?: string }[] } | null | undefined,
   ui: ErrorUi,
-  label?: (subject: string) => string | null,
+  options?: ErrorOptions,
 ): string;
-export function issueLines(
-  issues: { code: string; subject?: string }[],
-  ui: Pick<ErrorUi, "issueTexts">,
-  label?: (subject: string) => string | null,
-): string[];
 export function issueItems(
   issues: { code: string; severity: string; subject?: string }[],
   ui: Pick<ErrorUi, "issueTexts"> & { issues: { unknown: string } },
-  label?: (subject: string) => string | null,
+  options?: ErrorOptions,
 ): { severity: string; line: string }[];

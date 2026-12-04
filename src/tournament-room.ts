@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
-import { hasSeveralFields } from "../public/js/field-chip.js";
+import { DEFAULT_FIELD_NOUN, type FieldNoun, hasSeveralFields } from "../public/js/fields.js";
 import { randomId, randomToken, sha256Hex } from "./auth/crypto";
 import type { Issue } from "./core/issues";
 import type { ErrorCode } from "./errors";
@@ -44,6 +44,8 @@ export interface RoomResponse {
   hideRanking?: boolean;
   /** Helper snapshots: the matches use more than one field (`hasSeveralFields`). */
   severalFields?: boolean;
+  /** Public and helper snapshots: what the pages call a playing area. */
+  fieldNoun?: FieldNoun;
 }
 
 export const slugSchema = z
@@ -796,6 +798,7 @@ export class TournamentRoom extends DurableObject<Env> {
           venue: m.venue,
           sponsor: m.sponsor ?? null,
           hideRanking: m.hideRanking ?? false,
+          fieldNoun: m.fieldNoun ?? DEFAULT_FIELD_NOUN,
         });
         const next: RoomMeta = {
           ...meta,
@@ -804,6 +807,7 @@ export class TournamentRoom extends DurableObject<Env> {
           venue: cmd.venue,
           sponsor: cmd.sponsor,
           hideRanking: cmd.hideRanking,
+          fieldNoun: cmd.fieldNoun ?? meta.fieldNoun,
         };
         return this.commit(
           actor,
@@ -1071,6 +1075,7 @@ export class TournamentRoom extends DurableObject<Env> {
       ...view(),
       version: this.doc.version,
       hideRanking: this.doc.meta.hideRanking ?? false,
+      fieldNoun: this.doc.meta.fieldNoun ?? DEFAULT_FIELD_NOUN,
     };
   }
 

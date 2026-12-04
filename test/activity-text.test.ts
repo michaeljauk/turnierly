@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { activityLine } from "../public/js/activity.js";
+import { fieldNounOf, nounSlots } from "../public/js/fields.js";
 import { format, messagesFor } from "../src/i18n";
 import { adminCommandSchema, resultCommandSchema } from "../src/room/commands";
 import type { AdminSnapshot } from "../src/room/snapshot";
@@ -47,6 +48,7 @@ function viewOf(snap: AdminSnapshot): Line["view"] {
       return match ? name(match[side]) : null;
     },
     linkLabel: (id) => snap.helperLinks.find((l) => l.id === id)?.label ?? null,
+    nouns: () => nounSlots(de, fieldNounOf(snap)).nouns,
   };
 }
 
@@ -195,9 +197,29 @@ describe("activity list in plain German", () => {
       matchNumber: () => null,
       sideName: () => null,
       linkLabel: () => null,
+      nouns: () => "Felder",
     };
     expect(activityLine({ entry, view, audit: de.audit, fmt })).toBe(
       "Turnierleitung: Eine Änderung wurde gespeichert.",
+    );
+  });
+
+  it("names the playing areas by the word of the tournament", () => {
+    const entry = {
+      actor: { kind: "admin" },
+      type: "setStages",
+      subject: null,
+      command: null,
+      after: null,
+    } as unknown as Line["entry"];
+    const view: Line["view"] = {
+      matchNumber: () => null,
+      sideName: () => null,
+      linkLabel: () => null,
+      nouns: () => nounSlots(de, "table").nouns,
+    };
+    expect(activityLine({ entry, view, audit: de.audit, fmt })).toBe(
+      "Turnierleitung: Spielzeit, Pausen und Tische gespeichert",
     );
   });
 });

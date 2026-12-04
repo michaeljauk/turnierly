@@ -1,3 +1,4 @@
+import { DEFAULT_FIELD_NOUN, fieldLabel } from "../../public/js/fields.js";
 import type { PageContext } from "./context";
 
 /** Sample standings on the start page board. Placeholder names only. */
@@ -24,7 +25,7 @@ export function HomeBoard(props: { ctx: PageContext; sample?: boolean }) {
         ) : (
           <span class="live-badge">{p.statusLive}</span>
         )}
-        <span>{ctx.f(ctx.t.common.field, { n: 1 })}</span>
+        <span>{fieldLabel(ctx.t, DEFAULT_FIELD_NOUN, 1)}</span>
         <span>{ctx.f(ctx.t.groups.groupName, { letter: "A" })}</span>
         {sample ? null : <span class="board-clock">08:12</span>}
       </div>
@@ -63,7 +64,7 @@ export function HomeBoard(props: { ctx: PageContext; sample?: boolean }) {
           <p class="board-next-teams">Union Demo - SC Muster</p>
           <p class="board-next-meta">
             <span>10:24</span>
-            <span>{ctx.f(ctx.t.common.field, { n: 2 })}</span>
+            <span>{fieldLabel(ctx.t, DEFAULT_FIELD_NOUN, 2)}</span>
           </p>
         </div>
       </div>

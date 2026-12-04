@@ -3,6 +3,7 @@ import { getCookie } from "hono/cookie";
 import { sha256Hex } from "../auth/crypto";
 import { groupGoverned, inviteNeedsOidc, oidcConfig } from "../auth/oidc";
 import { readSession, recentSignIn, SESSION_COOKIE, type SessionUser } from "../auth/session";
+import { DEFAULT_FIELD_NOUN, fieldWord, nounSlots } from "../../public/js/fields.js";
 import { fieldOf } from "../../public/js/helper-view.js";
 import { type AppEnv, publicOrigin, room } from "../http";
 import { BUDGETS, dayOf, type Metric, readPercentiles, readTargets, SHOWN_DAYS } from "../vitals";
@@ -833,6 +834,7 @@ pages.get("/h/:token", async (c) => {
   // page shows it hidden from the start.
   const fieldLink = fieldOf(new URL(c.req.url).search) !== null;
   const hideFieldChoice = fieldLink || !snapshot.severalFields;
+  const noun = snapshot.fieldNoun ?? DEFAULT_FIELD_NOUN;
   return renderPage(
     c,
     <Document
@@ -863,9 +865,9 @@ pages.get("/h/:token", async (c) => {
           {t.intro}
         </p>
         <label class="field-filter" data-slot="field-choice" hidden={hideFieldChoice}>
-          {t.field}
+          <span data-slot="field-word">{fieldWord(ctx.t, noun)}</span>
           <select data-slot="field-filter">
-            <option value="">{t.allFields}</option>
+            <option value="">{ctx.f(t.allFields, nounSlots(ctx.t, noun))}</option>
           </select>
         </label>
         <div class="notice" id="notice" data-slot="notice" role="alert" hidden />

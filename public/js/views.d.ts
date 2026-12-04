@@ -16,6 +16,7 @@ type ScheduleMatch = {
   decides?: { winner: number } | null;
 };
 type ScheduleSnapshot = {
+  tournament?: { fieldNoun?: string };
   teams: { id: string; name: string; shortName?: string | null }[];
   groups: { id: string; name: string }[];
   stages: { id: string; name: string }[];
@@ -41,6 +42,7 @@ export function matchItem(
 export function bracketHeading(
   all: { field: number | string }[],
   stage: { field: number | string }[],
+  noun: string,
 ): string;
 
 /** The schedule as a DOM element; the type of the element comes from the DOM the caller has. */

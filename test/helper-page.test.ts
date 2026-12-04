@@ -507,7 +507,7 @@ describe("the organiser's helper links", () => {
     const [label] = step.find((n) => n.attrs.name === "label");
     const [field] = step.find((n) => n.attrs.name === "field");
     if (!form || !label || !field) throw new Error("no helper link form");
-    expect(step.text()).toContain("Zeigt nur dieses Feld");
+    expect(step.text()).toContain("Gilt für");
     label.value = "Feld 2";
     field.value = "2";
     await form.fire("submit");

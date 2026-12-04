@@ -5,6 +5,8 @@ export interface ActivityView {
   matchNumber: (matchId: string) => number | null;
   sideName: (matchId: string, side: "home" | "away") => string | null;
   linkLabel: (linkId: string) => string | null;
+  /** What the tournament calls its fields, inside a sentence ("Tische"). */
+  nouns: () => string;
 }
 
 export interface AuditEntry {

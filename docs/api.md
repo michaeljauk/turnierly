@@ -87,6 +87,7 @@ otherwise).
     lotsDrawn: boolean,       // the seed itself is never public
     sponsor: { name, logoUrl: string | null } | null,
     hideRanking: boolean,     // see "Hidden ranking" below
+    fieldNoun: "field" | "table" | "court",   // see "Playing areas" below
   },
   teams: { id, name, shortName: string | null }[],
   stages: { id, kind: "group" | "bracket", order, matchMinutes, pauseMinutes, fields,
@@ -134,6 +135,12 @@ Row = { rank, teamId, played, won, drawn, lost, goalsFor, goalsAgainst, goalDiff
 ```
 
 The client formats placeholder labels per language (e.g. "1. Gruppe A", "Sieger Spiel 12").
+
+**Playing areas.** `tournament.fieldNoun` says what the pages call a playing area: `"field"`
+(default), `"table"` or `"court"`. It changes words only; `field` of a match stays the number of
+the playing area. A snapshot of an older server has no `fieldNoun`: read it as `"field"`. The
+organiser sets it with `updateDetails`; a command without `fieldNoun` keeps the stored word, so
+an older client does not reset it.
 
 **Hidden ranking.** With `tournament.hideRanking` (youth tournaments), every public snapshot (this
 route, the WebSocket, the helper state and command answers) carries no ranking: `table.rows` is
@@ -273,7 +280,7 @@ Entries that the sender names in `after` (see "Client ids") do not count. A chan
 | `setFollowUpGroups`     | `stageId`, `sourceStageId`, `ranks`, `names`, `placesFrom?`: groups fed by group ranks     |
 | `clearStage`            | `stageId`: removes its groups and matches while none started                               |
 | `replaceFinalRound`     | `sourceStageId`, `round`: replaces every other stage in one write, see below               |
-| `updateDetails`         | `name`, `date`, `venue` (or null), `sponsor` (or null), `hideRanking`                      |
+| `updateDetails`         | `name`, `date`, `venue` (or null), `sponsor` (or null), `hideRanking`, `fieldNoun?`        |
 | `generateGroupSchedule` | `stageId`, `start?`                                                                        |
 | `addBracket`            | `stageId`, `bracket`: `placement` / `semifinal` / `quarterfinal` with `groupIds`, `start?` |
 | `reorderMatches`        | `stageId`, `order` (every match id of the stage), `start?`; answers `data.conflicts`       |

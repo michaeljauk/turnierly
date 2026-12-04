@@ -24,8 +24,15 @@ import {
 } from "./core.js";
 import { planPending } from "./empty-states.js";
 import { createHelperActions } from "./helper-actions.js";
-import { hasSeveralFields } from "./field-chip.js";
-import { fieldOf, helperView, planFields, shownField } from "./helper-view.js";
+import {
+  fieldLabel,
+  fieldNounOf,
+  fieldWord,
+  hasSeveralFields,
+  nounSlots,
+  planFields,
+} from "./fields.js";
+import { fieldOf, helperView, shownField } from "./helper-view.js";
 import { connectLive } from "./live.js";
 import { COMMAND_TIMEOUT_MS } from "./net.js";
 import { rollsBack, snapshotGate } from "./optimistic.js";
@@ -53,6 +60,9 @@ const token = location.pathname.split("/")[2];
 const commandPath = `/api/v1/helper/${token}/commands`;
 const queueKey = `turnierwand-queue-${token.slice(0, 8)}`;
 let snapshot = readData("turnierwand-snapshot");
+
+/** How a refused request names the playing areas of this tournament. */
+const errorOptions = () => ({ slots: nounSlots(t, fieldNounOf(snapshot)) });
 /**
  * Live snapshots that arrive while a command is on its way wait for its answer: the snapshot may
  * already hold the entry that the queue still counts (`snapshotGate` in optimistic.js).
@@ -483,12 +493,14 @@ async function flush() {
       } else if (answer.finishDropped) {
         // The Abpfiff confirmed with the refused shoot-out did not go: said near the thumb.
         notice("");
-        toast({ text: fmt(t.helper.finishNotSent, { message: errorText(res.body) }) });
+        toast({
+          text: fmt(t.helper.finishNotSent, { message: errorText(res.body, errorOptions()) }),
+        });
       } else {
         // A refused goal or penalty entry left the shown score: say that it is back.
         const refused = fmt(t.helper.dropped, {
           entry: describe(command),
-          message: errorText(res.body),
+          message: errorText(res.body, errorOptions()),
         });
         notice(rollsBack(command) ? `${refused} ${t.helper.rolledBack}` : refused);
       }
@@ -652,7 +664,7 @@ function matchHead(match) {
     h("strong", { text: fmt(t.common.matchNumber, { n: match.number }) }),
     h("span", {
       text: hasSeveralFields(snapshot.matches)
-        ? `${timeOf(match.scheduledAt)} · ${fmt(t.common.field, { n: match.field })}`
+        ? `${timeOf(match.scheduledAt)} · ${fieldLabel(t, fieldNounOf(snapshot), match.field)}`
         : timeOf(match.scheduledAt),
     }),
     h("span", { text: matchContext(snapshot, match) }),
@@ -865,7 +877,7 @@ function fieldSections(view) {
   });
   return [
     hasSeveralFields(snapshot.matches)
-      ? h("h2", { text: fmt(t.common.field, { n: view.field }) })
+      ? h("h2", { text: fieldLabel(t, fieldNounOf(snapshot), view.field) })
       : null,
     view.current ? viewCard(view.current) : null,
     view.next ? [h("h2", { text: t.helper.afterThis }), viewCard(view.next)] : null,
@@ -877,7 +889,7 @@ function fieldSections(view) {
 function allSections(view) {
   if (view.fields.length === 0) return [noMatches()];
   return view.fields.map(({ field, cards }) => [
-    h("h2", { text: fmt(t.common.field, { n: field }) }),
+    h("h2", { text: fieldLabel(t, fieldNounOf(snapshot), field) }),
     cards.map(viewCard),
   ]);
 }
@@ -908,10 +920,18 @@ function render() {
   // A link for one field shows that field only, and a tournament with one field has no other
   // field to choose: no choice of a field.
   slot("field-choice").hidden = field !== null || !hasSeveralFields(snapshot.matches);
-  if (select.options.length !== fields.length + 1) {
+  const noun = fieldNounOf(snapshot);
+  slot("field-word").textContent = fieldWord(t, noun);
+  const labels = [
+    fmt(t.helper.allFields, nounSlots(t, noun)),
+    ...fields.map((f) => fieldLabel(t, noun, f)),
+  ];
+  // The organiser may change the fields or their word during the day.
+  if ([...select.options].map((o) => o.textContent).join("\n") !== labels.join("\n")) {
     select.replaceChildren(
-      select.options[0],
-      ...fields.map((f) => h("option", { value: String(f), text: fmt(t.common.field, { n: f }) })),
+      ...labels.map((text, i) =>
+        h("option", { value: i === 0 ? "" : String(fields[i - 1]), text }),
+      ),
     );
   }
   select.value = field === null ? "" : String(field);

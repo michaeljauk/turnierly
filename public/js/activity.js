@@ -45,6 +45,7 @@ function slotValues(entry, view, audit, fmt) {
     penalties: penalties ?? (entry.type === "setPenalties" ? audit.penaltiesCleared : null),
     name: typeof command.name === "string" ? command.name : null,
     label: ofSubject(view.linkLabel),
+    nouns: view.nouns(),
   };
   return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== null));
 }

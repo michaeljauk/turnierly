@@ -3,8 +3,7 @@
 // folded. A tournament with one field is shown the same way, whatever the link. Without a field
 // link, a tournament with several fields shows every field, grouped by field.
 
-import { hasSeveralFields } from "./field-chip.js";
-import { fieldFree } from "./field-free.js";
+import { fieldFree, hasSeveralFields, planFields } from "./fields.js";
 
 /** At most this many upcoming matches show in the view of all fields, as before. */
 const ALL_UPCOMING = 4;
@@ -54,16 +53,6 @@ export function helperLinkUrl({ origin, token, field }) {
  */
 export const isLinkActive = (linkId, links) =>
   links.some((link) => link.id === linkId && !link.revokedAt);
-
-/**
- * The fields of the plan, in order.
- *
- * @param {ViewSnapshot} snapshot
- * @returns {number[]}
- */
-export function planFields(snapshot) {
-  return [...new Set(snapshot.matches.map((m) => m.field))].sort((a, b) => a - b);
-}
 
 /**
  * The field the page shows: the field of the link if the plan has it, else null for every field.

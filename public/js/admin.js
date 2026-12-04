@@ -27,7 +27,7 @@ import { activityLine } from "./activity.js";
 import { createReload, takeNewerSnapshot } from "./adopt-answer.js";
 import { createSender } from "./command-sender.js";
 import { issueItems } from "./error-text.js";
-import { helperLinkUrl, isLinkActive, planFields } from "./helper-view.js";
+import { helperLinkUrl, isLinkActive } from "./helper-view.js";
 import { penaltiesAllowed } from "./match-rules.js";
 import { problemsState } from "./publish-problems.js";
 import { connectShared } from "./live-pool.js";
@@ -39,7 +39,16 @@ import { addTeams, nameTaken, teamLabel } from "./team-list.js";
 import { createRenamer } from "./team-rename.js";
 import { bindTeamRow, showStoredTeam } from "./team-row.js";
 import { toast } from "./toast.js";
-import { hasSeveralFields } from "./field-chip.js";
+import {
+  FIELD_NOUNS,
+  fieldLabel,
+  fieldNounOf,
+  fieldsWord,
+  fieldWord,
+  hasSeveralFields,
+  nounSlots,
+  planFields,
+} from "./fields.js";
 import { defaultGroupCount, snakeAssignment, timingChanged } from "./groups-plan.js";
 import { finalsFields, finalsPreview } from "./finals-form.js";
 import { logoValidity, revealInvalid, zoneOptions } from "./settings-form.js";
@@ -148,8 +157,11 @@ const send = createSender({
     render();
     notice(t.errors.versionConflict);
   },
-  showProblem: (body) => notice(errorText(body, subjectLabel)),
+  showProblem: (body) => notice(errorText(body, errorOptions())),
 });
+
+/** How a refused request names its subjects and the playing areas of this tournament. */
+const errorOptions = () => ({ label: subjectLabel, slots: nounSlots(t, fieldNounOf(snap)) });
 
 /** Readable name of an issue subject: a team, a group or a match. Null for anything else. */
 function subjectLabel(subject) {
@@ -178,7 +190,7 @@ function field(label, control, hint) {
 }
 
 function issueList(issues) {
-  const items = issueItems(issues, t, subjectLabel).map(({ severity, line }) =>
+  const items = issueItems(issues, t, errorOptions()).map(({ severity, line }) =>
     h(
       "li",
       { class: severity },
@@ -409,6 +421,7 @@ function renderSettings() {
       ),
       field(t.settings.sponsorLogo, logoInput),
     ),
+    fieldNoun: fieldNounSelect(fieldNounOf(snap)),
     hideRanking: h(
       "label",
       { class: "check" },
@@ -435,6 +448,21 @@ function renderSettings() {
   return form;
 }
 
+/** The choice of the word for a playing area: Feld, Tisch or Platz. */
+function fieldNounSelect(current) {
+  const select = h(
+    "select",
+    { name: "fieldNoun" },
+    FIELD_NOUNS.map((noun) => h("option", { value: noun, text: fieldWord(t, noun) })),
+  );
+  select.value = current;
+  return field(
+    t.settings.fieldNoun,
+    select,
+    h("small", { class: "hint", text: t.settings.fieldNounHint }),
+  );
+}
+
 /**
  * Saves the settings form: the details, then the rules, each only when it changed. Reads the
  * stored values at the time of the save, so a second save after the first compares with the
@@ -452,13 +480,15 @@ async function saveSettings(form, order) {
     venue: text("venue") || null,
     sponsor: sponsorName ? { name: sponsorName, logoUrl: text("sponsorLogo") || null } : null,
     hideRanking: data.get("hideRanking") === "on",
+    fieldNoun: formText(data, "fieldNoun", fieldNounOf(snap)),
   };
   const same =
     details.name === tour.name &&
     details.date === tour.date &&
     details.venue === tour.venue &&
     JSON.stringify(details.sponsor) === JSON.stringify(tour.sponsor) &&
-    details.hideRanking === tour.hideRanking;
+    details.hideRanking === tour.hideRanking &&
+    details.fieldNoun === fieldNounOf(snap);
   if (!same && !(await send(details, { quiet: true }))) return false;
   const next = {
     points: {
@@ -729,7 +759,7 @@ function stageForm(stage, defaults, onSave, title, withLegs) {
         }),
       ),
       field(
-        t.groups.fields,
+        fieldsWord(t, fieldNounOf(snap)),
         input({ name: "fields", type: "number", min: 1, max: 32, required: true, value: s.fields }),
       ),
     ),
@@ -902,7 +932,7 @@ function renderGroups() {
     async (values) => {
       if (await saveStage(groupStageOf(values))) render();
     },
-    t.groups.settingsTitle,
+    fmt(t.groups.settingsTitle, nounSlots(t, fieldNounOf(snap))),
     true,
   );
   /** The group stage with the timing from the form: the stored one, or a new one. */
@@ -954,11 +984,22 @@ function renderGroups() {
 // Step: schedule
 
 /** The field chip of a match row, for a tournament with more than one field. */
-const chipFor = (match) => (hasSeveralFields(snap.matches) ? fieldChip(match) : null);
+const chipFor = (match) =>
+  hasSeveralFields(snap.matches) ? fieldChip(match, fieldNounOf(snap)) : null;
 
 function conflictText(c) {
+  const match = snap.matches.find((m) => m.id === c.matchId);
   const number = (id) => snap.matches.find((m) => m.id === id)?.number ?? id;
-  return fmt(t.schedule[c.kind] ?? c.kind, { match: number(c.matchId), other: number(c.detail) });
+  // With one field the sentence has no field to name.
+  const text =
+    c.kind === "fieldOverlap" && !hasSeveralFields(snap.matches)
+      ? t.schedule.fieldOverlapOne
+      : (t.schedule[c.kind] ?? c.kind);
+  return fmt(text, {
+    match: number(c.matchId),
+    other: number(c.detail),
+    field: match ? fieldLabel(t, fieldNounOf(snap), match.field) : "",
+  });
 }
 
 function renderSchedule() {
@@ -1013,7 +1054,11 @@ function renderSchedule() {
                       {},
                       h("th", { scope: "col", text: t.schedule.match }),
                       h("th", { scope: "col", text: t.schedule.time }),
-                      h("th", { scope: "col", text: t.schedule.field, hidden: fieldHidden }),
+                      h("th", {
+                        scope: "col",
+                        text: fieldWord(t, fieldNounOf(snap)),
+                        hidden: fieldHidden,
+                      }),
                       h("th", { scope: "col", text: t.schedule.group }),
                       h("th", { scope: "col", text: t.schedule.home }),
                       h("th", { scope: "col", text: t.schedule.away }),
@@ -1166,7 +1211,7 @@ function renderFinals() {
         }),
       ),
       field(
-        t.groups.fields,
+        fieldsWord(t, fieldNounOf(snap)),
         input({ name: "fields", type: "number", min: 1, max: 32, value: defaults.fields }),
       ),
     ),
@@ -1292,7 +1337,9 @@ function renderFinals() {
 
 /** The text that names a helper link: its example names a field only when there are several. */
 const helperLabelText = () =>
-  hasSeveralFields(snap.matches) ? t.helpers.label : t.helpers.labelOneField;
+  hasSeveralFields(snap.matches)
+    ? fmt(t.helpers.label, { field: fieldLabel(t, fieldNounOf(snap), 1) })
+    : t.helpers.labelOneField;
 
 function linkBox(url) {
   const field = h("input", {
@@ -1323,6 +1370,7 @@ function linkBox(url) {
 }
 
 function renderHelpers() {
+  const noun = fieldNounOf(snap);
   if (freshLink && !isLinkActive(freshLink.linkId, snap.helperLinks ?? [])) freshLink = null;
   const form = h(
     "form",
@@ -1335,9 +1383,9 @@ function renderHelpers() {
           h(
             "select",
             { name: "field" },
-            h("option", { value: "", text: t.helper.allFields }),
+            h("option", { value: "", text: fmt(t.helper.allFields, nounSlots(t, noun)) }),
             planFields(snap).map((n) =>
-              h("option", { value: String(n), text: fmt(t.common.field, { n }) }),
+              h("option", { value: String(n), text: fieldLabel(t, noun, n) }),
             ),
           ),
         )
@@ -1371,7 +1419,9 @@ function renderHelpers() {
     links.length === 0
       ? h("p", {
           class: "muted",
-          text: hasSeveralFields(snap.matches) ? t.helpers.none : t.helpers.noneOneField,
+          text: hasSeveralFields(snap.matches)
+            ? fmt(t.helpers.none, nounSlots(t, noun))
+            : t.helpers.noneOneField,
         })
       : h(
           "ul",
@@ -1885,6 +1935,7 @@ const activityView = {
     return match ? participantName(snap, match[side]) : null;
   },
   linkLabel: (id) => (snap.helperLinks ?? []).find((l) => l.id === id)?.label ?? null,
+  nouns: () => nounSlots(t, fieldNounOf(snap)).nouns,
 };
 
 function renderAudit() {

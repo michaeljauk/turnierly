@@ -4,8 +4,11 @@ import { FakeDocument, FakeNode } from "./helpers/fake-dom";
 
 /**
  * A tournament with one field names no field: not in a match line, not in a column and not in the
- * heading of a print stage. With several fields, the lines and the column name it.
+ * heading of a print stage. With several fields, the lines and the column name it, with the word
+ * the tournament chose (field, table, court).
  */
+
+vi.mock("../public/js/live.js", () => ({ connectLive: () => ({}) }));
 
 const [appCss = ""] = Object.values(
   import.meta.glob<string>("../public/css/app.css", {
@@ -99,29 +102,38 @@ describe("field column of the schedule", () => {
 
 describe("heading of the final stage in print", () => {
   it("names no field when the tournament has one field", () => {
-    expect(views.bracketHeading([{ field: 1 }], [{ field: 1 }])).toBe("Finalrunde");
+    expect(views.bracketHeading([{ field: 1 }], [{ field: 1 }], "field")).toBe("Finalrunde");
   });
 
   it("names the field of a stage that uses one of several fields", () => {
-    expect(views.bracketHeading([{ field: 1 }, { field: 2 }], [{ field: 2 }])).toBe(
+    expect(views.bracketHeading([{ field: 1 }, { field: 2 }], [{ field: 2 }], "field")).toBe(
       "Finalrunde · Feld 2",
+    );
+    expect(views.bracketHeading([{ field: 1 }, { field: 2 }], [{ field: 2 }], "table")).toBe(
+      "Finalrunde · Tisch 2",
     );
   });
 
   it("names no field for a stage that uses several", () => {
     const both = [{ field: 1 }, { field: 2 }];
-    expect(views.bracketHeading(both, both)).toBe("Finalrunde");
+    expect(views.bracketHeading(both, both, "field")).toBe("Finalrunde");
   });
 });
 
 describe("print page", () => {
   /** Draws the print page of a tournament whose matches sit on `fields`; the last one is a final. */
-  async function printPage(fields: number[]) {
+  async function printPage(fields: number[], fieldNoun = "field") {
     vi.resetModules();
     const base = snapshotOf(fields);
     const snapshot = {
       ...base,
-      tournament: { name: "Example Cup", date: "2027-01-09", venue: "Hall", hideRanking: true },
+      tournament: {
+        name: "Example Cup",
+        date: "2027-01-09",
+        venue: "Hall",
+        hideRanking: true,
+        fieldNoun,
+      },
       matches: base.matches.map((m, i) => (i === fields.length - 1 ? { ...m, groupId: null } : m)),
     };
     const page = new FakeDocument({
@@ -151,5 +163,99 @@ describe("print page", () => {
       { heading: "Gruppe A", noField: false },
       { heading: "Finalrunde · Feld 1", noField: false },
     ]);
+  });
+
+  it("names a table in the stage heading of a tournament with tables", async () => {
+    expect(await printPage([1, 2, 1], "table")).toEqual([
+      { heading: "Gruppe A", noField: false },
+      { heading: "Finalrunde · Tisch 1", noField: false },
+    ]);
+  });
+});
+
+describe("a tournament with tables", () => {
+  const tables = (fields: number[]) => ({
+    ...snapshotOf(fields),
+    tournament: { fieldNoun: "table" },
+  });
+  const schedule = (snapshot: object, options = {}) =>
+    views.scheduleTable(snapshot as never, {}, options) as unknown as FakeNode;
+  const column = (table: FakeNode) =>
+    table.querySelectorAll("tbody tr").map((row) => row.querySelectorAll("td")[2]?.text());
+
+  it("names the table in every match line with four tables", () => {
+    expect(lineFields(tables([1, 2, 3, 4]))).toEqual([
+      ["Tisch 1"],
+      ["Tisch 2"],
+      ["Tisch 3"],
+      ["Tisch 4"],
+    ]);
+  });
+
+  it("names no table with one table", () => {
+    expect(lineFields(tables([1, 1]))).toEqual([[], []]);
+  });
+
+  it("heads the column Tisch, with chips and short names that say T", () => {
+    const table = schedule(tables([1, 2, 3, 4]));
+    expect(table.querySelectorAll("th")[2]?.text()).toBe("Tisch");
+    expect(table.querySelectorAll(".field-chip").map((chip) => chip.text())).toEqual([
+      "Tisch 1",
+      "Tisch 2",
+      "Tisch 3",
+      "Tisch 4",
+    ]);
+    expect(column(schedule(tables([1, 2, 3, 4]), { fieldShort: true }))).toEqual([
+      "T1",
+      "T2",
+      "T3",
+      "T4",
+    ]);
+  });
+});
+
+describe("public page of a tournament with four tables", () => {
+  it("names the table of each live match and heads the schedule column Tisch", async () => {
+    vi.resetModules();
+    const base = snapshotOf([1, 2, 3, 4]);
+    const snapshot = {
+      ...base,
+      version: 1,
+      tournament: {
+        name: "Example Cup",
+        date: "2027-01-09",
+        venue: null,
+        // The test snapshot has no group tables.
+        hideRanking: true,
+        fieldNoun: "table",
+      },
+      matches: base.matches.map((m) => ({ ...m, status: "live", score: { home: 0, away: 0 } })),
+      live: base.matches.map((m) => m.id),
+      next: [],
+      recent: [],
+      finalRanking: { rows: [], complete: false },
+    };
+    const page = new FakeDocument({
+      ui: { locale: "de", ui: JSON.parse(uiCatalogJson("de")) },
+      data: { "turnierwand-snapshot": snapshot },
+    });
+    const filters = page.slot("filters");
+    for (const name of ["group", "team"]) {
+      const select = new FakeNode("select");
+      select.append(new FakeNode("option"));
+      filters.elements[name] = select;
+    }
+    vi.stubGlobal("Node", FakeNode);
+    vi.stubGlobal("location", { pathname: "/t/example-cup", search: "", origin: "https://x.test" });
+    vi.stubGlobal("history", { replaceState: () => {} });
+    vi.stubGlobal("document", page);
+    await import("../public/js/public.js");
+    expect(
+      page
+        .slot("live")
+        .find((n) => n.attrs.class === "match-field")
+        .map((n) => n.text()),
+    ).toEqual(["Tisch 1", "Tisch 2", "Tisch 3", "Tisch 4"]);
+    expect(page.slot("schedule").querySelectorAll("th")[2]?.text()).toBe("Tisch");
   });
 });

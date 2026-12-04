@@ -14,7 +14,7 @@ import {
   t,
   timeOf,
 } from "../core.js";
-import { hasSeveralFields } from "../field-chip.js";
+import { fieldLabel, fieldNounOf, hasSeveralFields } from "../fields.js";
 import { nextActions } from "./next-actions.js";
 import { overviewCounts, setupChecklist } from "./overview-model.js";
 import { stepLabel, stepLink } from "./parts.js";
@@ -84,7 +84,9 @@ function overviewLine(nav, { step, counts, snap, done }) {
 
 /** The parts of a match row of the tournament day: when, who, score, and the closing part. */
 function matchParts(snap, match, { live, closing }) {
-  const field = hasSeveralFields(snap.matches) ? fmt(t.common.field, { n: match.field }) : null;
+  const field = hasSeveralFields(snap.matches)
+    ? fieldLabel(t, fieldNounOf(snap), match.field)
+    : null;
   return [
     h(
       "span",

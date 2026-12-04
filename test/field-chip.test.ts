@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { hasSeveralFields } from "../public/js/field-chip.js";
 import { uiCatalogJson } from "../src/i18n";
 import { FakeDocument, FakeNode } from "./helpers/fake-dom";
 
@@ -39,14 +38,6 @@ const snapshotOf = (fields: number[]) => ({
   groups: [{ id: "ga", name: "Gruppe A" }],
   stages: [],
   matches: fields.map((field, i) => match(i + 1, field)),
-});
-
-describe("hasSeveralFields", () => {
-  it("is true only when the matches use more than one field", () => {
-    expect(hasSeveralFields([{ field: 1 }, { field: 1 }])).toBe(false);
-    expect(hasSeveralFields([{ field: 1 }, { field: 2 }])).toBe(true);
-    expect(hasSeveralFields([])).toBe(false);
-  });
 });
 
 describe("schedule rows", () => {

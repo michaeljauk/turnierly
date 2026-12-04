@@ -2,8 +2,6 @@
 // check has nothing to look at, so "no problems" would contradict the list above it. Pure, so
 // that a test can run it without a page.
 
-import { issueLines } from "./error-text.js";
-
 /**
  * The state of the "Probleme" section.
  * - "notChecked": teams or the plan are still missing (`publishMissing`).
@@ -20,5 +18,5 @@ export function problemsState(snapshot, ui) {
   if ((snapshot.publishMissing ?? []).length > 0) return "notChecked";
   const issues = snapshot.issues ?? [];
   if (issues.length === 0) return "none";
-  return issueLines(issues, ui).length > 0 ? "list" : "unknown";
+  return issues.some((issue) => Object.hasOwn(ui.issueTexts, issue.code)) ? "list" : "unknown";
 }

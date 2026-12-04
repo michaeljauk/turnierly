@@ -104,6 +104,8 @@ export function arrangeSettings(parts) {
       h("summary", { text: t.detail.more }),
       h("p", { class: "hint", text: t.detail.moreHint }),
       parts.timezone,
+      h("h3", { text: t.settings.fieldNounTitle }),
+      parts.fieldNoun,
       h("h3", { text: t.settings.sponsor }),
       parts.sponsor,
       parts.hideRanking,

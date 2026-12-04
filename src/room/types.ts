@@ -1,3 +1,4 @@
+import type { FieldNoun } from "../../public/js/fields.js";
 import type { Visibility } from "./commands";
 
 /** Who sent a command. Stored in the audit log of the room. */
@@ -29,6 +30,8 @@ export interface RoomMeta {
    * youth tournaments. Absent means false.
    */
   hideRanking?: boolean;
+  /** What every page calls a playing area: field, table or court. Absent means "field". */
+  fieldNoun?: FieldNoun;
 }
 
 export interface Sponsor {

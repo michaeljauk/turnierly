@@ -315,6 +315,31 @@ describe("field labels", () => {
   });
 });
 
+describe("hall of a tournament with four tables", () => {
+  const tables = (options: Parameters<typeof snapshot>[0]) => {
+    const base = snapshot(options);
+    return { ...base, tournament: { ...base.tournament, fieldNoun: "table" } };
+  };
+  const headings = (hall: Awaited<ReturnType<typeof openHall>>) =>
+    hall.lanes().flatMap((lane) => lane.find((n) => n.tag === "h3").map((n) => n.text()));
+
+  it("heads each lane Tisch and starts each ticker item with T", async () => {
+    const hall = await openHall({ sideBySideFits: false });
+    hall.hall.render(tables({ fields: 4, goals: 1 }));
+    expect(headings(hall)).toEqual(["Tisch 1", "Tisch 2", "Tisch 3", "Tisch 4"]);
+    vi.advanceTimersByTime(PANEL_MS);
+    expect(hall.ticker().map((item) => item.split(" ")[0])).toEqual(["T1", "T2", "T3", "T4"]);
+  });
+
+  it("names no table with one table", async () => {
+    const hall = await openHall({ sideBySideFits: false });
+    hall.hall.render(tables({ fields: 1, live: 1, goals: 1 }));
+    expect(headings(hall)).toEqual([]);
+    vi.advanceTimersByTime(PANEL_MS);
+    expect(hall.ticker()).toEqual(["Team A0 1:0 Team B0"]);
+  });
+});
+
 describe("hall body marked by its fields", () => {
   const body = (hall: Awaited<ReturnType<typeof openHall>>) =>
     hall.page.slot("hall").dataset.fields;

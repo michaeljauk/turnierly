@@ -28,6 +28,9 @@ interface Options {
   issues?: object[];
   auditEntries?: object[];
   helperLinks?: object[];
+  conflicts?: object[];
+  /** The word of the tournament for a playing area; absent like in a room before it existed. */
+  fieldNoun?: string;
 }
 
 function snapshotOf(o: Options, version = 10) {
@@ -44,6 +47,7 @@ function snapshotOf(o: Options, version = 10) {
       timezone: "Europe/Vienna",
       sponsor: null,
       hideRanking: false,
+      ...(o.fieldNoun ? { fieldNoun: o.fieldNoun } : {}),
     },
     teams,
     stages: o.stages ?? [],
@@ -63,7 +67,7 @@ function snapshotOf(o: Options, version = 10) {
       },
     },
     issues: o.issues ?? [],
-    conflicts: [],
+    conflicts: o.conflicts ?? [],
     helperLinks: o.helperLinks ?? [],
     publishMissing: o.publishMissing ?? [],
   };
@@ -575,5 +579,180 @@ describe("activity step", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(page.step.text()).toContain("Helfer Feld 1: Tor für FC Team 1, Spiel 16, jetzt 1:0");
     expect(page.step.text()).not.toContain("goal");
+  });
+});
+
+describe("word for a playing area", () => {
+  const GROUP_STAGE = {
+    id: "groups",
+    kind: "group",
+    order: 1,
+    matchMinutes: 12,
+    pauseMinutes: 2,
+    fields: 4,
+  };
+  const onFields = (fields: number[]) =>
+    fields.map((field, i) => ({
+      id: `m${i + 1}`,
+      number: i + 1,
+      stageId: "groups",
+      groupId: "A",
+      field,
+      scheduledAt: "2027-01-09T09:00",
+      status: "scheduled",
+      home: { kind: "team", teamId: "t1" },
+      away: { kind: "team", teamId: "t2" },
+      score: null,
+      penalties: null,
+    }));
+  const tables = (fields: number[], more: Partial<Options> = {}): Options => ({
+    step: "schedule",
+    teams: 2,
+    stages: [GROUP_STAGE],
+    groups: [{ id: "A", stageId: "groups", name: "Gruppe A", entrants: [] }],
+    matches: onFields(fields),
+    fieldNoun: "table",
+    ...more,
+  });
+
+  it("offers Feld, Tisch and Platz next to the hidden ranking, set to the stored word", async () => {
+    const page = await openAdmin({ step: "settings", teams: 0, fieldNoun: "table" });
+    const [advanced] = page.step.find((n) => n.tag === "details" && n.attrs.class === "advanced");
+    const [select] = advanced?.find((n) => n.attrs.name === "fieldNoun") ?? [];
+    expect(select?.tag).toBe("select");
+    expect(select?.value).toBe("table");
+    expect(select?.options.map((o) => [o.attrs.value, o.text()])).toEqual([
+      ["field", "Feld"],
+      ["table", "Tisch"],
+      ["court", "Platz"],
+    ]);
+  });
+
+  it("gives the word its own heading in the fold and names it in the fold's hint", async () => {
+    const page = await openAdmin({ step: "settings", teams: 0 });
+    const [advanced] = page.step.find((n) => n.tag === "details" && n.attrs.class === "advanced");
+    const headings = advanced?.find((n) => n.tag === "h3").map((n) => n.text());
+    expect(headings).toEqual(["Spielfläche", "Sponsor"]);
+    expect(advanced?.find((n) => n.attrs.class === "hint")[0]?.text()).toBe(
+      "Zeitzone, Spielfläche, Sponsor und Rangliste.",
+    );
+    const inOrder = advanced?.find((n) => n.tag === "h3" || n.attrs.name === "fieldNoun");
+    expect(inOrder?.map((n) => n.attrs.name ?? n.text())).toEqual([
+      "Spielfläche",
+      "fieldNoun",
+      "Sponsor",
+    ]);
+  });
+
+  it("starts on Feld for a tournament that never chose a word", async () => {
+    const page = await openAdmin({ step: "settings", teams: 0 });
+    expect(page.control("fieldNoun")[0]?.value).toBe("field");
+  });
+
+  it("saves the chosen word with the details", async () => {
+    const page = await openAdmin({ step: "settings", teams: 0 });
+    const [select] = page.control("fieldNoun");
+    if (!select) throw new Error("no word select");
+    select.value = "court";
+    await page.step.find((n) => n.tag === "form")[0]?.fire("submit");
+    expect(page.sent).toHaveLength(1);
+    expect(page.sent[0]).toMatchObject({ type: "updateDetails", fieldNoun: "court" });
+  });
+
+  it("keeps the chosen word in the select when the room refuses the save", async () => {
+    const page = await openAdmin({ step: "settings", teams: 0, fieldNoun: "table" });
+    page.room.refuseOnce.set("updateDetails", "badRequest");
+    const [select] = page.control("fieldNoun");
+    if (!select) throw new Error("no word select");
+    select.value = "court";
+    await page.step.find((n) => n.tag === "form")[0]?.fire("submit");
+    expect(page.sent).toHaveLength(1);
+    expect(page.control("fieldNoun")[0]?.value).toBe("court");
+  });
+
+  it("sends nothing when the word and the rest stay as stored", async () => {
+    const page = await openAdmin({ step: "settings", teams: 0, fieldNoun: "table" });
+    await page.step.find((n) => n.tag === "form")[0]?.fire("submit");
+    expect(page.sent).toEqual([]);
+  });
+
+  it("heads the schedule column Tisch and names the table in chips and conflicts", async () => {
+    const page = await openAdmin(
+      tables([1, 2, 3, 4], {
+        conflicts: [{ kind: "fieldOverlap", matchId: "m2", detail: "m1" }],
+      }),
+    );
+    const heads = page.step.find((n) => n.tag === "th").map((n) => n.text());
+    expect(heads).toContain("Tisch");
+    expect(heads).not.toContain("Feld");
+    expect(page.step.find((n) => n.attrs.class === "field-chip").map((n) => n.text())).toEqual([
+      "Tisch 1",
+      "Tisch 2",
+      "Tisch 3",
+      "Tisch 4",
+    ]);
+    expect(page.text()).toContain("Spiel 2: Tisch 2 ist schon mit Spiel 1 belegt.");
+  });
+
+  it("names no table in the schedule of a tournament with one table", async () => {
+    const page = await openAdmin(tables([1, 1]));
+    expect(page.step.find((n) => n.attrs.class === "field-chip")).toEqual([]);
+    expect(page.text()).not.toContain("Tisch 1");
+  });
+
+  it("names no table in the conflict of a tournament with one table", async () => {
+    const page = await openAdmin(
+      tables([1, 1], { conflicts: [{ kind: "fieldOverlap", matchId: "m2", detail: "m1" }] }),
+    );
+    expect(page.text()).toContain("Spiel 2 überschneidet sich mit Spiel 1.");
+  });
+
+  describe("a tournament with one playing area", () => {
+    const CONFLICT_KINDS = [
+      "participantOverlap",
+      "fieldOverlap",
+      "sourceNotFinished",
+      "sourceUnchecked",
+    ];
+    const ISSUE_CODES = Object.keys(
+      (JSON.parse(uiCatalogJson("de")) as { issueTexts: Record<string, string> }).issueTexts,
+    );
+    // "Tisch 1", "Feld 12", "Court 3" and the short names "T1", "F1", "P1", "C1".
+    const FIELD_LABEL = /\b(Feld|Tisch|Platz|Field|Table|Court)\s+\d|\b[FTPC]\d\b/;
+    const conflicts = CONFLICT_KINDS.map((kind) => ({ kind, matchId: "m2", detail: "m1" }));
+    const issues = ISSUE_CODES.map((code) => ({
+      severity: "warning",
+      code,
+      message: "",
+      subject: "m2",
+    }));
+
+    it("catches a field label when one is there", () => {
+      expect("Spiel 2: Tisch 1 ist schon mit Spiel 1 belegt.").toMatch(FIELD_LABEL);
+      expect("Platz 2").toMatch(FIELD_LABEL);
+      expect("T3").toMatch(FIELD_LABEL);
+      expect("Zahl der Tische").not.toMatch(FIELD_LABEL);
+    });
+
+    it.each(
+      ["field", "table", "court"].flatMap((noun) =>
+        ["schedule", "publish"].map((step) => [noun, step] as const),
+      ),
+    )("with the word %s the %s step names no playing area", async (noun, step) => {
+      const page = await openAdmin(tables([1, 1], { step, fieldNoun: noun, conflicts, issues }));
+      // Each sentence the step shows for a conflict or an issue is on the page.
+      const sentences = page.step.find((n) => n.tag === "li" && n.attrs.class === "warning");
+      expect(sentences).toHaveLength(
+        step === "schedule" ? CONFLICT_KINDS.length + ISSUE_CODES.length : ISSUE_CODES.length,
+      );
+      expect(page.text()).not.toMatch(FIELD_LABEL);
+    });
+  });
+
+  it("asks for the number of tables in the groups step", async () => {
+    const page = await openAdmin({ ...tables([1, 2]), step: "groups" });
+    expect(page.text()).toContain("Spielzeit, Pause und Tische");
+    const [count] = page.control("fields");
+    expect(count?.parent?.text()).toContain("Tische");
   });
 });
