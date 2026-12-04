@@ -8,6 +8,8 @@ type ScheduleMatch = {
   groupId?: string | null;
   field: number | string;
   scheduledAt: string;
+  expectedAt?: string | null;
+  expectedNotBefore?: boolean;
   status: string;
   home: Participant;
   away: Participant;
@@ -29,6 +31,7 @@ type ScheduleOptions = {
   fieldShort?: boolean;
   boxes?: boolean;
   numberDigits?: number;
+  planOnly?: boolean;
 };
 
 /** One match as a list item. `field: false` leaves the field out (a lane names it in its heading). */

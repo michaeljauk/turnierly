@@ -136,6 +136,8 @@ export function rowsThatFit({ rows, room, header, tallest }) {
 export function layoutKey({ snapshot, card, screen, portrait }) {
   return [
     snapshot.version,
+    // An expected time changes the text of its row, without a new version (forecast.js).
+    snapshot.matches.map((m) => m.expectedAt ?? "").join(","),
     card.width,
     card.height,
     screen,

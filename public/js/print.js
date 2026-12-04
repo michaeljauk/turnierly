@@ -1,5 +1,6 @@
 // The print view: A4 portrait through print CSS. Schedule per group and per final stage with
-// empty score boxes for unplayed matches, the group tables and a QR code to the live plan.
+// empty score boxes for unplayed matches, the group tables and a QR code to the live plan. Paper
+// keeps the planned times: an expected time is out of date once it is printed.
 
 import { dateText, fill, h, readData, slot, t } from "./core.js";
 import { emptyText } from "./empty-states.js";
@@ -19,7 +20,7 @@ function render() {
         "section",
         { class: "print-group" },
         h("h3", { text: group.name }),
-        scheduleTable(snapshot, { group: group.id }, { boxes: true }),
+        scheduleTable(snapshot, { group: group.id }, { boxes: true, planOnly: true }),
       ),
     );
   }
@@ -37,7 +38,7 @@ function render() {
           },
           {},
           // The matches of the stage alone must not decide whether the tournament has one field.
-          { boxes: true, hideField: !hasSeveralFields(snapshot.matches) },
+          { boxes: true, planOnly: true, hideField: !hasSeveralFields(snapshot.matches) },
         ),
       ),
     );

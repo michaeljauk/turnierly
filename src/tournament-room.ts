@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
+import { wallClock } from "../public/js/expected-times.js";
 import { DEFAULT_FIELD_NOUN, type FieldNoun, hasSeveralFields } from "../public/js/fields.js";
 import { randomId, randomToken, sha256Hex } from "./auth/crypto";
 import type { Issue } from "./core/issues";
@@ -658,7 +659,7 @@ export class TournamentRoom extends DurableObject<Env> {
           if (cmd.type === "setPenalties" && actor.kind === "helper") {
             assertHelperMayChangePenalties(state, cmd.matchId);
           }
-          applied = applyResultCommand(state, cmd);
+          applied = applyResultCommand(state, cmd, wallClock(Date.now(), state.settings.timezone));
           break;
         case "setVisibility":
         case "rotateHelperLink":
@@ -799,6 +800,7 @@ export class TournamentRoom extends DurableObject<Env> {
           sponsor: m.sponsor ?? null,
           hideRanking: m.hideRanking ?? false,
           fieldNoun: m.fieldNoun ?? DEFAULT_FIELD_NOUN,
+          showExpectedTimes: m.showExpectedTimes ?? true,
         });
         const next: RoomMeta = {
           ...meta,
@@ -808,6 +810,7 @@ export class TournamentRoom extends DurableObject<Env> {
           sponsor: cmd.sponsor,
           hideRanking: cmd.hideRanking,
           fieldNoun: cmd.fieldNoun ?? meta.fieldNoun,
+          showExpectedTimes: cmd.showExpectedTimes ?? meta.showExpectedTimes,
         };
         return this.commit(
           actor,

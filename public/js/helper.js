@@ -3,7 +3,8 @@
 // the network is back. Every entry carries a client id: the room stores a resend of a stored
 // entry once (a refused entry keeps no client id, see docs/api.md). Every entry also carries
 // `after`, the client ids of the entries of its match that wait before it: the room does not
-// count those as a conflict for an absolute correction or an undo.
+// count those as a conflict for an absolute correction or an undo. Late matches show their
+// expected time, and a live match past its time a hint, computed again once a minute.
 
 import { takeNewerSnapshot } from "./adopt-answer.js";
 import {
@@ -21,9 +22,9 @@ import {
   showConnection,
   slot,
   t,
-  timeOf,
 } from "./core.js";
 import { planPending } from "./empty-states.js";
+import { onEveryMinute, timingOf } from "./forecast.js";
 import { createHelperActions } from "./helper-actions.js";
 import {
   fieldLabel,
@@ -34,9 +35,11 @@ import {
   planFields,
 } from "./fields.js";
 import { fieldOf, helperView, shownField } from "./helper-view.js";
+import { kickOff, overdueText } from "./kick-off.js";
 import { connectLive } from "./live.js";
 import { COMMAND_TIMEOUT_MS } from "./net.js";
 import { rollsBack, snapshotGate } from "./optimistic.js";
+import { overdue } from "./overdue.js";
 import {
   closeNotSent,
   connectionState,
@@ -75,6 +78,17 @@ function takeSnapshot(next) {
   if (!next) return;
   snapshot = snapshot ? takeNewerSnapshot(snapshot, next).snap : next;
 }
+/**
+ * The expected times of the last drawing by match id, the clock they are for, and what the clock
+ * changes on this page (`timingOf`: expected times and overdue hints).
+ */
+let timing = { byId: new Map(), now: null, key: "" };
+
+function timingFor(snap) {
+  const { shown, now, key } = timingOf(snap);
+  return { byId: new Map(shown.matches.map((m) => [m.id, m])), now, key };
+}
+
 let sending = false;
 let retryTimer = 0;
 /** Failed tries in a row, for the backoff. */
@@ -666,11 +680,14 @@ function matchHead(match) {
     "div",
     { class: "card-head" },
     h("strong", { text: fmt(t.common.matchNumber, { n: match.number }) }),
-    h("span", {
-      text: hasSeveralFields(snapshot.matches)
-        ? `${timeOf(match.scheduledAt)} · ${fieldLabel(t, fieldNounOf(snapshot), match.field)}`
-        : timeOf(match.scheduledAt),
-    }),
+    h(
+      "span",
+      { class: "card-time" },
+      kickOff(timing.byId.get(match.id) ?? match),
+      hasSeveralFields(snapshot.matches)
+        ? ` · ${fieldLabel(t, fieldNounOf(snapshot), match.field)}`
+        : null,
+    ),
     h("span", { text: matchContext(snapshot, match) }),
     pending > 0 ? h("span", { class: "tag", text: queuedText(pending) }) : null,
     notSentNote(match),
@@ -703,6 +720,7 @@ function liveCard(match) {
     goalRow(match, "home"),
     goalRow(match, "away"),
     penaltyBlock(match, shown),
+    overdueNote(match),
     h(
       "div",
       { class: "finish-row" },
@@ -715,6 +733,17 @@ function liveCard(match) {
           ),
     ),
   );
+}
+
+/** "Spiel 7 läuft seit 25 Min. Abpfiff vergessen?" above Abpfiff, while the match is past its time. */
+function overdueNote(match) {
+  const late = overdue({ match, stages: snapshot.stages, now: timing.now });
+  if (!late) return null;
+  return h("p", {
+    class: `overdue ${late.level}`,
+    role: "status",
+    text: overdueText(snapshot, match, late),
+  });
 }
 
 function scheduledCard(match, { canStart, lead }) {
@@ -915,6 +944,7 @@ function showLink() {
 
 function render() {
   if (!snapshot) return;
+  timing = timingFor(snapshot);
   const name = slot("name");
   if (name) name.textContent = snapshot.tournament.name;
   showLink();
@@ -1016,3 +1046,7 @@ live = connectLive({
 });
 render();
 void flush();
+// The clock alone moves expected times and overdue hints: draw again when one of them changed.
+onEveryMinute(() => {
+  if (snapshot && timingOf(snapshot).key !== timing.key) render();
+});

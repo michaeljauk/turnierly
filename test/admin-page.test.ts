@@ -370,6 +370,32 @@ describe("final round step", () => {
   });
 });
 
+describe("expected times setting", () => {
+  const checkbox = (page: Awaited<ReturnType<typeof openAdmin>>) => {
+    const [box] = page.control("showExpectedTimes");
+    if (!box) throw new Error("no expected times checkbox");
+    return box;
+  };
+  const submit = (page: Awaited<ReturnType<typeof openAdmin>>) =>
+    page.step.find((n) => n.tag === "form")[0]?.fire("submit");
+
+  it("sits in the Mehr Einstellungen fold, on for a tournament that never chose", async () => {
+    const page = await openAdmin({ step: "settings", teams: 0 });
+    const [advanced] = page.step.find((n) => n.tag === "details" && n.attrs.class === "advanced");
+    expect(advanced?.find((n) => n.attrs.name === "showExpectedTimes")).toHaveLength(1);
+    expect(advanced?.text()).toContain("Voraussichtliche Zeiten zeigen");
+    expect(checkbox(page).checked).toBe(true);
+  });
+
+  it("saves the switch with the details", async () => {
+    const page = await openAdmin({ step: "settings", teams: 0 });
+    checkbox(page).checked = false;
+    await submit(page);
+    expect(page.sent).toHaveLength(1);
+    expect(page.sent[0]).toMatchObject({ type: "updateDetails", showExpectedTimes: false });
+  });
+});
+
 describe("settings step", () => {
   it("folds the rare settings into the Mehr Einstellungen fold, closed, and offers the time zone as a select", async () => {
     const page = await openAdmin({ step: "settings", teams: 0 });
@@ -634,7 +660,7 @@ describe("word for a playing area", () => {
     const headings = advanced?.find((n) => n.tag === "h3").map((n) => n.text());
     expect(headings).toEqual(["Spielfläche", "Sponsor"]);
     expect(advanced?.find((n) => n.attrs.class === "hint")[0]?.text()).toBe(
-      "Zeitzone, Spielfläche, Sponsor und Rangliste.",
+      "Zeitzone, Spielfläche, Sponsor, Rangliste und voraussichtliche Zeiten.",
     );
     const inOrder = advanced?.find((n) => n.tag === "h3" || n.attrs.name === "fieldNoun");
     expect(inOrder?.map((n) => n.attrs.name ?? n.text())).toEqual([

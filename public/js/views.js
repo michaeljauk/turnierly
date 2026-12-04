@@ -12,10 +12,10 @@ import {
   penaltyText,
   t,
   teamName,
-  timeOf,
 } from "./core.js";
 import { emptyText, planPending } from "./empty-states.js";
 import { fieldLabel, fieldNounOf, fieldShort, fieldWord, hasSeveralFields } from "./fields.js";
+import { kickOff } from "./kick-off.js";
 import { qrPath } from "./qr.js";
 import { scoreParts } from "./score.js";
 
@@ -51,7 +51,7 @@ export function matchItem(snapshot, match, options = {}) {
     h(
       "div",
       { class: "match-meta" },
-      h("span", { class: "match-time", text: timeOf(match.scheduledAt) }),
+      h("span", { class: "match-time" }, kickOff(match)),
       withField
         ? h("span", {
             class: "match-field",
@@ -295,7 +295,9 @@ const shootOut = (m) =>
 
 /**
  * The whole schedule as a table, filtered. The field column is hidden in a tournament with one
- * field; `options.hideField` decides where `snapshot` holds only some of the matches.
+ * field; `options.hideField` decides where `snapshot` holds only some of the matches. The time
+ * column shows the expected time next to a late match's plan, except with `options.planOnly`
+ * (print).
  */
 export function scheduleTable(snapshot, filter = {}, options = {}) {
   const matches = pick(
@@ -340,7 +342,7 @@ export function scheduleTable(snapshot, filter = {}, options = {}) {
               class: `${m.status}${filter.team && hasTeam(m, filter.team) ? " highlight" : ""}`,
             },
             h("td", { class: "num", text: m.number }),
-            h("td", { text: timeOf(m.scheduledAt) }),
+            h("td", { class: "time" }, kickOff(m, { planOnly: options.planOnly })),
             h("td", {
               text: options.fieldShort ? fieldShort(t, noun, m.field) : m.field,
             }),

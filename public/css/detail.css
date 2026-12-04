@@ -370,6 +370,37 @@
   font-weight: var(--num-weight);
 }
 
+.next-time .expected {
+  display: block;
+  font-size: 0.7em;
+}
+
+/* A live match past its time: the hint leads to its Abpfiff (overview.js). */
+.next-overdue {
+  display: grid;
+  grid-template-areas: "teams go";
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px var(--s4);
+  padding: var(--s2);
+  border-radius: var(--radius-s);
+  background: var(--live-soft);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.next-overdue .next-problem {
+  color: var(--live-ink);
+}
+
+.next-overdue.clear {
+  background: var(--warn-soft);
+}
+
+.next-overdue.clear .next-problem {
+  color: var(--danger);
+}
+
 .next-teams {
   grid-area: teams;
   display: flex;

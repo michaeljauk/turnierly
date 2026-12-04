@@ -1,9 +1,12 @@
 // The TV view: readable from the stands. The hall view (default) shows live and next matches per
 // field, the group tables and the plan, and rotates between them when they do not fit at once
 // (tv-hall.js). ?ansicht=voll shows the full plan only (tv-plan.js). Runs for hours: one socket,
-// reconnect, polling fallback, and a screen wake lock where the browser has one.
+// reconnect, polling fallback, and a screen wake lock where the browser has one. Late matches
+// show their expected time, computed again once a minute (forecast.js).
 
 import { dateText, readData, showConnection } from "./core.js";
+import { createForecast } from "./forecast.js";
+import { renderBehind } from "./kick-off.js";
 import { connectLive } from "./live.js";
 import { listenFull } from "./tv-layout.js";
 import { createHall } from "./tv-hall.js";
@@ -11,6 +14,8 @@ import { createPlan } from "./tv-plan.js";
 import { renderHeader } from "./views.js";
 
 let snapshot = readData("turnierwand-snapshot");
+/** The snapshot on screen: `snapshot` with the expected times for now (`createForecast`). */
+let shown = null;
 const slug = location.pathname.split("/")[2];
 const full = document.body.classList.contains("tv-full");
 /** A portrait TV is bounded like a landscape one; a narrow portrait window is a phone. */
@@ -29,10 +34,11 @@ const hall = full ? null : createHall({ plan, scrolls: () => phone.matches });
 
 /** Draws the view. `skipIfUnchanged`: a snapshot that repeats what is on screen costs nothing. */
 function draw({ force, skipIfUnchanged }) {
-  if (!snapshot) return;
-  renderHeader(snapshot, dateText);
-  if (hall) hall.render(snapshot, { skipIfUnchanged });
-  else plan.render(snapshot, force);
+  if (!shown) return;
+  renderHeader(shown, dateText);
+  renderBehind(shown);
+  if (hall) hall.render(shown, { skipIfUnchanged });
+  else plan.render(shown, force);
 }
 
 /** The window, the fonts or the first load changed what fits: measure again. */
@@ -54,7 +60,14 @@ document.addEventListener("visibilitychange", () => {
   if (!wakeLock) void keepAwake();
 });
 
-render();
+const forecast = createForecast({
+  draw: (next) => {
+    const first = shown === null;
+    shown = next;
+    draw({ force: false, skipIfUnchanged: !first });
+  },
+});
+forecast.show(snapshot);
 void keepAwake();
 // A TV browser that goes fullscreen after the load changes the card height, and fonts that
 // arrive late change the row heights: lay out again.
@@ -71,7 +84,7 @@ connectLive({
   version: snapshot?.version ?? -1,
   onSnapshot: (next) => {
     snapshot = next;
-    draw({ force: false, skipIfUnchanged: true });
+    forecast.show(next);
   },
   onStatus: (state) => showConnection(state, snapshot),
 });

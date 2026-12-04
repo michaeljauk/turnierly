@@ -77,6 +77,8 @@ export const matchSchema = z
     score: scoreSchema.nullable(),
     penalties: scoreSchema.nullable(),
     status: z.enum(["scheduled", "live", "final"]),
+    startedAt: localDateTime.optional(),
+    finishedAt: localDateTime.optional(),
     decides: z.object({ winner: rank, loser: rank }).optional(),
   })
   .refine((m) => m.status !== "final" || m.score !== null, "a final match needs a score");

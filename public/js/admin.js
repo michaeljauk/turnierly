@@ -27,6 +27,7 @@ import { activityLine } from "./activity.js";
 import { createReload, takeNewerSnapshot } from "./adopt-answer.js";
 import { createSender } from "./command-sender.js";
 import { issueItems } from "./error-text.js";
+import { onEveryMinute, timingOf } from "./forecast.js";
 import { helperLinkUrl, isLinkActive } from "./helper-view.js";
 import { penaltiesAllowed } from "./match-rules.js";
 import { problemsState } from "./publish-problems.js";
@@ -433,6 +434,21 @@ function renderSettings() {
         h("small", { class: "hint", text: t.settings.hideRankingHint }),
       ),
     ),
+    showExpectedTimes: h(
+      "label",
+      { class: "check" },
+      input({
+        type: "checkbox",
+        name: "showExpectedTimes",
+        checked: tour.showExpectedTimes !== false,
+      }),
+      h(
+        "span",
+        {},
+        h("strong", { text: t.settings.showExpectedTimes }),
+        h("small", { class: "hint", text: t.settings.showExpectedTimesHint }),
+      ),
+    ),
     save: h("button", { type: "submit", class: "button", text: t.common.save }),
   };
   fill(form, arrangeSettings(parts));
@@ -481,6 +497,7 @@ async function saveSettings(form, order) {
     sponsor: sponsorName ? { name: sponsorName, logoUrl: text("sponsorLogo") || null } : null,
     hideRanking: data.get("hideRanking") === "on",
     fieldNoun: formText(data, "fieldNoun", fieldNounOf(snap)),
+    showExpectedTimes: data.get("showExpectedTimes") === "on",
   };
   const same =
     details.name === tour.name &&
@@ -488,7 +505,8 @@ async function saveSettings(form, order) {
     details.venue === tour.venue &&
     JSON.stringify(details.sponsor) === JSON.stringify(tour.sponsor) &&
     details.hideRanking === tour.hideRanking &&
-    details.fieldNoun === fieldNounOf(snap);
+    details.fieldNoun === fieldNounOf(snap) &&
+    details.showExpectedTimes === (tour.showExpectedTimes !== false);
   if (!same && !(await send(details, { quiet: true }))) return false;
   const next = {
     points: {
@@ -1979,8 +1997,17 @@ const RENDERERS = {
   decisions: renderDecisions,
   publish: renderPublish,
   audit: renderAudit,
-  [HOME]: () => renderOverview(snap, nav),
+  [HOME]: renderHome,
 };
+
+/** What the clock changes on the overview as drawn: expected times and overdue hints. */
+let homeTiming = "";
+
+function renderHome() {
+  const { shown, now, key } = timingOf(snap);
+  homeTiming = key;
+  return renderOverview(shown, nav, now);
+}
 
 function renderStatus() {
   const name = slot("name");
@@ -2111,6 +2138,12 @@ function redrawKeepingInput() {
     [...slot("step").querySelectorAll("a")].find((link) => linkId(link) === linked)?.focus();
   }
 }
+
+// The clock alone moves expected times and overdue hints on the overview: draw it again when one
+// of them changed. Other steps show no times that the clock changes.
+onEveryMinute(() => {
+  if (step === HOME && timingOf(snap).key !== homeTiming) redrawKeepingInput();
+});
 
 wireLogout();
 slot("step").setAttribute("tabindex", "-1");

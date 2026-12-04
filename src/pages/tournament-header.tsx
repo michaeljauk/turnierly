@@ -28,6 +28,7 @@ export function TournamentHeader(props: {
           <span data-slot="date">{formatDate(ctx.locale, row.date)}</span>
           {row.venue ? <span data-slot="venue">{row.venue}</span> : <span data-slot="venue" />}
         </p>
+        <p class="plan-behind" data-slot="behind" role="status" hidden />
       </div>
       <div class="sponsor" data-slot="sponsor" hidden />
       <p class="connection" data-slot="connection" role="status" aria-live="polite" />

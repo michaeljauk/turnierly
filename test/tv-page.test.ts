@@ -107,6 +107,8 @@ class FakeTv {
   readonly body = new FakeNode("body");
   readonly card = new FakeNode("section");
   readonly slot = new FakeNode("div");
+  /** The line "ca. 15 Min. hinter dem Plan" of the page header. */
+  readonly behind = new FakeNode("p");
   readonly listeners: (() => void)[] = [];
   readonly window: { innerWidth: number; innerHeight: number };
   rowPx: number;
@@ -122,7 +124,9 @@ class FakeTv {
     this.body.attrs.class = "tv tv-full";
     this.card.attrs.class = "tv-panel tv-plan";
     this.slot.attrs["data-slot"] = "schedule";
-    this.body.append(this.card);
+    this.behind.attrs["data-slot"] = "behind";
+    this.behind.hidden = true;
+    this.body.append(this.behind, this.card);
     this.card.append(this.slot);
     const replace = this.slot.replaceChildren.bind(this.slot);
     this.slot.replaceChildren = () => {
@@ -276,8 +280,10 @@ async function openTv(input: {
   fontsLoading?: boolean;
   portrait?: boolean;
   locale?: "de" | "en";
+  /** The device's clock; the real one by default. */
+  now?: Date;
 }) {
-  vi.useFakeTimers();
+  vi.useFakeTimers(input.now ? { now: input.now } : undefined);
   vi.resetModules();
   const page = new FakeTv(input.sizes ?? TV_1080, input.rowPx ?? 40, input.fontsLoading ?? false);
   page.rowPxOf = input.rowPxOf ?? null;
@@ -451,7 +457,8 @@ describe("tv full page: layout passes", () => {
     expect(page.draws).toBe(before + 1);
     expect(page.numbers()).toEqual([range(9, 24), range(25, 40)]);
     await Promise.resolve();
-    vi.runAllTimers();
+    // Every timer due now; the minute tick of the expected times repeats for ever.
+    vi.runOnlyPendingTimers();
     expect(page.draws).toBe(before + 1);
   });
 });
@@ -639,5 +646,55 @@ describe("tv full page: hint and tall rows together", () => {
     expect(page.hint()).toBe("Noch offen: Spiel 21");
     expect(page.tablesBottom()).toBeLessThanOrEqual(page.contentBottom());
     expect(page.numbers()[0]![0]).toBe(42);
+  });
+});
+
+describe("tv full page: a late tournament", () => {
+  /** One field, 12-minute slots from 09:00: match 7 kicked off at 10:27, 15 minutes late. */
+  function lateSnapshot() {
+    const base = planSnapshot({ count: 20, live: [6], fields: 1 });
+    const slot = (i: number) => {
+      const minutes = 9 * 60 + 12 * i;
+      const hh = String(Math.floor(minutes / 60)).padStart(2, "0");
+      return `2027-01-09T${hh}:${String(minutes % 60).padStart(2, "0")}`;
+    };
+    return {
+      ...base,
+      tournament: { ...base.tournament, timezone: "Europe/Vienna", showExpectedTimes: true },
+      stages: [{ id: "s", matchMinutes: 10, pauseMinutes: 2, fields: 1 }],
+      matches: base.matches.map((m, i) => ({
+        ...m,
+        stageId: "s",
+        scheduledAt: slot(i),
+        startedAt: i === 6 ? "2027-01-09T10:27" : null,
+        finishedAt: null,
+      })),
+    };
+  }
+  const viennaAt = (time: string) => new Date(`2027-01-09T${time}:00+01:00`);
+  const expected = (page: FakeTv) =>
+    page.slot.querySelectorAll(".expected").map((n) => n.textContent);
+
+  it("shows the expected times next to the plan and how far the plan is behind", async () => {
+    const page = await openTv({ snapshot: lateSnapshot() as never, now: viennaAt("10:28") });
+    expect(expected(page).slice(0, 2)).toEqual(["voraussichtlich 10:40", "voraussichtlich 10:55"]);
+    expect(page.slot.querySelectorAll(".planned")[0]?.textContent).toBe("10:24");
+    expect(page.behind.hidden).toBe(false);
+    expect(page.behind.textContent).toBe("ca. 15 Min. hinter dem Plan");
+  });
+
+  it("moves the expected times once a minute while the late match runs on", async () => {
+    const page = await openTv({ snapshot: lateSnapshot() as never, now: viennaAt("10:28") });
+    vi.setSystemTime(viennaAt("10:44"));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(expected(page)[0]).toBe("voraussichtlich 10:50");
+  });
+
+  it("shows only the plan when expected times are off", async () => {
+    const snapshot = lateSnapshot();
+    const off = { ...snapshot, tournament: { ...snapshot.tournament, showExpectedTimes: false } };
+    const page = await openTv({ snapshot: off as never, now: viennaAt("10:28") });
+    expect(expected(page)).toEqual([]);
+    expect(page.behind.hidden).toBe(true);
   });
 });

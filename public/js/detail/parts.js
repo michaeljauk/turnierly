@@ -109,6 +109,7 @@ export function arrangeSettings(parts) {
       h("h3", { text: t.settings.sponsor }),
       parts.sponsor,
       parts.hideRanking,
+      parts.showExpectedTimes,
     ),
     h("div", { class: "form-actions" }, parts.save),
   ];

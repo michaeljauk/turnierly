@@ -6,12 +6,15 @@ import { isParticipantRef, refKey } from "./refs";
 import { type GroupTable, groupTable, lotValue, type StandingRow } from "./standings";
 import type { Match, ParticipantRef, TournamentState } from "./types";
 
-/** What a placeholder shows until its source is decided. The view formats it per locale. */
+/**
+ * What a placeholder shows until its source is decided. The view formats it per locale. The ids
+ * name the source, so a reader of the snapshot knows which matches decide the slot.
+ */
 export type PlaceholderLabel =
-  | { key: "groupRank"; rank: number; groupName: string }
+  | { key: "groupRank"; rank: number; groupName: string; groupId: string }
   | { key: "matchWinner"; matchNumber: number | undefined }
   | { key: "matchLoser"; matchNumber: number | undefined }
-  | { key: "bestOfRank"; rank: number; position: number }
+  | { key: "bestOfRank"; rank: number; position: number; stageId: string }
   | { key: "unknownTeam" };
 
 export type Participant =
@@ -230,12 +233,13 @@ export function evaluateTournament(
           key: "groupRank",
           rank: ref.rank,
           groupName: groups.get(ref.groupId)?.name ?? ref.groupId,
+          groupId: ref.groupId,
         };
       case "matchWinner":
       case "matchLoser":
         return { key: ref.kind, matchNumber: matches.get(ref.matchId)?.number };
       case "bestOfRank":
-        return { key: "bestOfRank", rank: ref.rank, position: ref.position };
+        return { key: "bestOfRank", rank: ref.rank, position: ref.position, stageId: ref.stageId };
     }
   };
 

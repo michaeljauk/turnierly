@@ -193,7 +193,11 @@ describe("evaluateTournament", () => {
     expect(evaluateTournament(s).teamOf(best)).toBe("B2");
     expect(evaluateTournament(s).teamOf({ ...best, position: 3 })).toBeDefined();
     expect(
-      text({ kind: "placeholder", ref: best, label: { key: "bestOfRank", rank: 2, position: 1 } }),
+      text({
+        kind: "placeholder",
+        ref: best,
+        label: { key: "bestOfRank", rank: 2, position: 1, stageId: best.stageId },
+      }),
     ).toBe("1. Bester der 2. Plätze");
   });
 
