@@ -383,6 +383,151 @@ describe("how far behind the plan", () => {
   });
 });
 
+describe("a match left open while the hall plays on", () => {
+  const minute = (time: string) => Date.parse(`${at(time)}Z`) / 60_000;
+  const clock = (minutes: number) => new Date(minutes * 60_000).toISOString().slice(11, 16);
+  /** Nine matches on one field, 12 minutes apart from 09:00, played by the plan up to `now`. */
+  const onPlan = (now: string, leftOpen: number[]) =>
+    Array.from({ length: 9 }, (_, i) => {
+      const number = i + 1;
+      const time = clock(minute("09:00") + i * 12);
+      const teams: [string, string] = [`h${number}`, `a${number}`];
+      if (leftOpen.includes(number) || minute(time) >= minute(now))
+        return match(number, time, teams);
+      if (minute(time) + 10 <= minute(now)) {
+        return match(number, time, teams, {
+          status: "final",
+          startedAt: at(time),
+          finishedAt: at(clock(minute(time) + 10)),
+        });
+      }
+      return match(number, time, teams, { status: "live", startedAt: at(time) });
+    });
+  const shown = (matches: PlanMatch[], now: string) =>
+    withExpectedTimes({ tournament: {}, stages, matches }, at(now));
+  const final = (number: number, time: string, start: string, end: string, extra = {}) =>
+    match(number, time, [`h${number}`, `a${number}`], {
+      status: "final",
+      startedAt: at(start),
+      finishedAt: at(end),
+      ...extra,
+    });
+
+  it("keeps the plan and a silent late line while the hall keeps its plan", () => {
+    for (const now of ["09:36", "09:50", "10:30"]) {
+      const next = shown(onPlan(now, [1]), now);
+      expect(minutesBehind(next)).toBe(0);
+      for (const m of next.matches.filter((x) => x.status === "scheduled" && x.number !== 1)) {
+        expect(m.expectedAt).toBe(m.scheduledAt);
+      }
+    }
+  });
+
+  it("shows no expected time for the match left open itself", () => {
+    const next = shown(onPlan("09:50", [1, 3]), "09:50");
+    const open = next.matches.filter((m) => m.number === 1 || m.number === 3);
+    expect(open.map((m) => [m.status, m.expectedAt])).toEqual([
+      ["scheduled", null],
+      ["scheduled", null],
+    ]);
+  });
+
+  it("counts an idle field from the plan of its next match, not from the match left open", () => {
+    // Match 1 open, 2 and 3 played by the plan, then nobody starts match 4 (planned 09:36).
+    const idle = (now: string) =>
+      shown(
+        [
+          match(1, "09:00", ["a", "b"]),
+          final(2, "09:12", "09:12", "09:22"),
+          final(3, "09:24", "09:24", "09:34"),
+          match(4, "09:36", ["c", "d"]),
+          match(5, "09:48", ["e", "f"]),
+        ],
+        now,
+      );
+    expect(idle("09:36").matches.map((m) => m.expectedAt)).toEqual([
+      null,
+      null,
+      null,
+      at("09:36"),
+      at("09:48"),
+    ]);
+    expect(minutesBehind(idle("09:36"))).toBe(0);
+    expect(minutesBehind(idle("09:50"))).toBe(10);
+    expect(minutesBehind(idle("10:30"))).toBe(50);
+  });
+
+  it("stays silent while a live match on plan has a match behind it", () => {
+    const matches = [
+      match(1, "09:00", ["a", "b"]),
+      final(2, "09:12", "09:12", "09:22"),
+      match(3, "09:24", ["e", "f"], { status: "live", startedAt: at("09:24") }),
+      match(4, "09:36", ["g", "h"]),
+    ];
+    for (const now of ["09:26", "09:30", "09:34"]) {
+      expect(minutesBehind(shown(matches, now))).toBe(0);
+    }
+  });
+
+  it("names only the real delay of a field that also left a match open", () => {
+    const matches = [
+      match(1, "09:00", ["a", "b"]),
+      final(2, "09:12", "09:12", "09:22"),
+      match(3, "09:24", ["e", "f"], { status: "live", startedAt: at("09:34") }),
+      match(4, "09:36", ["g", "h"]),
+    ];
+    const next = shown(matches, "09:35");
+    expect(next.matches.find((m) => m.number === 4)?.expectedAt).toBe(at("09:50"));
+    expect(minutesBehind(next)).toBe(10);
+  });
+
+  it("names the smaller real delay of two fields when one field left a match open", () => {
+    // Field 1: match 1 open, match 3 started 5 minutes late. Field 2 runs about 20 minutes late
+    // and is still at matches planned before match 3.
+    const matches = [
+      match(1, "09:00", ["a", "b"]),
+      final(2, "09:12", "09:12", "09:22"),
+      match(3, "09:24", ["e", "f"], { status: "live", startedAt: at("09:29") }),
+      match(4, "09:36", ["g", "h"]),
+      match(5, "09:00", ["i", "j"], { field: 2, status: "live", startedAt: at("09:16") }),
+      match(6, "09:12", ["k", "l"], { field: 2 }),
+    ];
+    const next = shown(matches, "09:30");
+    const expected = (number: number) => next.matches.find((m) => m.number === number)?.expectedAt;
+    expect(expected(4)).toBe(at("09:45"));
+    expect(expected(6)).toBe(at("09:35"));
+    expect(minutesBehind(next)).toBe(5);
+  });
+
+  it("frees the teams of the match left open for their next match on another field", () => {
+    const f = forecast(
+      [
+        match(1, "09:00", ["a", "b"]),
+        final(2, "09:12", "09:12", "09:22"),
+        final(3, "09:12", "09:12", "09:22", { field: 2 }),
+        match(4, "09:24", ["a", "c"], { field: 2 }),
+      ],
+      "09:24",
+    );
+    expect(f.m1).toBeUndefined();
+    expect(f.m4).toEqual({ start: at("09:24"), at: at("09:24"), notBefore: false });
+  });
+
+  it("lets a final wait for a group match left open as a lower bound", () => {
+    const groupRank: PlanSlot = { kind: "placeholder", label: { key: "groupRank", groupId: "A" } };
+    const f = forecast(
+      [
+        match(1, "09:00", ["a", "b"]),
+        final(2, "09:12", "09:12", "09:22"),
+        match(3, "09:24", [groupRank, groupRank], { stageId: "finals", groupId: null }),
+      ],
+      "09:24",
+    );
+    // Match 1 cannot end before 09:24 plus its 10 minutes, plus its 2-minute break.
+    expect(f.m3).toEqual({ start: at("09:36"), at: at("09:40"), notBefore: true });
+  });
+});
+
 describe("overdue", () => {
   const stages = [{ id: "groups", matchMinutes: 10 }];
   const live = { status: "live", stageId: "groups", startedAt: "2027-01-09T09:00" };

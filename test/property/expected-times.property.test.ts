@@ -1,6 +1,11 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { expectedTimes, type PlanMatch } from "../../public/js/expected-times.js";
+import {
+  expectedTimes,
+  minutesBehind,
+  type PlanMatch,
+  withExpectedTimes,
+} from "../../public/js/expected-times.js";
 import { addMinutes, toMinutes } from "../../src/core/time";
 import { buildPublicSnapshot } from "../../src/room/snapshot";
 import type { RoomMeta } from "../../src/room/types";
@@ -57,6 +62,47 @@ const underWay = fc
       return { ...m, status: "scheduled", startedAt: null, finishedAt: null };
     });
     return { plan: { stages: snapshot.stages, matches }, now: addMinutes(last, wait) };
+  });
+
+/**
+ * The group matches of a tournament played by the plan up to a kick-off in the plan, with some of
+ * them left open: each one planned before a played match of its field. `now` lies less than 5
+ * minutes after that kick-off, so every field keeps its plan. Final-round matches are left out:
+ * a final that waits for a match left open shows a lower bound, an example test covers it.
+ */
+const leftOpenOnPlan = fc
+  .record({
+    state: plannedTournament,
+    cutPercent: fc.integer({ min: 0, max: 100 }),
+    open: fc.array(fc.boolean(), { minLength: 40, maxLength: 40 }),
+    wait: fc.integer({ min: 0, max: 4 }),
+  })
+  .map(({ state, cutPercent, open, wait }) => {
+    const snapshot = buildPublicSnapshot(meta, state, 1, "2027-01-09T08:00:00Z");
+    const groupMatches = snapshot.matches.filter((m) => m.groupId !== null);
+    const length = (m: PlanMatch) =>
+      snapshot.stages.find((s) => s.id === m.stageId)?.matchMinutes ?? 0;
+    const cut = groupMatches[Math.floor(((groupMatches.length - 1) * cutPercent) / 100)];
+    const kickOff = cut?.scheduledAt ?? "2027-01-09T09:00";
+    const before = groupMatches.filter((m) => toMinutes(m.scheduledAt) < toMinutes(kickOff));
+    const lastOfField = new Map(before.map((m) => [m.field, m.id]));
+    const leftOpen = new Set(
+      before
+        .filter((m, i) => open[i % open.length] && lastOfField.get(m.field) !== m.id)
+        .map((m) => m.id),
+    );
+    const matches = groupMatches.map((m): PlanMatch => {
+      if (!before.includes(m) || leftOpen.has(m.id)) {
+        return { ...m, status: "scheduled", startedAt: null, finishedAt: null };
+      }
+      const finishedAt = addMinutes(m.scheduledAt, length(m));
+      return { ...m, status: "final", startedAt: m.scheduledAt, finishedAt };
+    });
+    return {
+      plan: { tournament: {}, stages: snapshot.stages, matches },
+      leftOpen,
+      now: addMinutes(kickOff, wait),
+    };
   });
 
 const minutes = (time: string | undefined): number => toMinutes(time as string);
@@ -157,6 +203,20 @@ describe("expected times", () => {
             if (!shared) continue;
             expect(a.end <= b.start || b.end <= a.start).toBe(true);
           }
+        }
+      }),
+      runOptions,
+    );
+  });
+
+  it("keep the plan and a silent late line behind matches left open while the hall keeps its plan", () => {
+    fc.assert(
+      fc.property(leftOpenOnPlan, ({ plan, leftOpen, now }) => {
+        fc.pre(leftOpen.size > 0);
+        const shown = withExpectedTimes(plan, now);
+        expect(minutesBehind(shown)).toBe(0);
+        for (const m of shown.matches.filter((x) => x.status === "scheduled")) {
+          expect(m.expectedAt).toBe(leftOpen.has(m.id) ? null : m.scheduledAt);
         }
       }),
       runOptions,
