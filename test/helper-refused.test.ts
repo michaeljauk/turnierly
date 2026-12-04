@@ -48,10 +48,24 @@ const goal = {
   after: [],
 };
 
-/** Opens the helper page with one queued goal that the room refuses with `body`. */
-async function openRefused(fieldNoun: string, body: object): Promise<FakeDocument> {
+/** A shoot-out and the Abpfiff after it, queued for the live match. */
+const finish = [
+  {
+    clientId: "c1",
+    command: { type: "setPenalties", matchId: "m1", penalties: { home: 4, away: 3 } },
+    after: [],
+  },
+  { clientId: "c2", command: { type: "finishMatch", matchId: "m1" }, after: [] },
+];
+
+/** Opens the helper page with `queue` (one goal by default) that the room refuses with `body`. */
+async function openRefused(
+  fieldNoun: string,
+  body: object,
+  queue: object[] = [goal],
+): Promise<FakeDocument> {
   vi.resetModules();
-  const storage = new Map([[QUEUE_KEY, JSON.stringify([goal])]]);
+  const storage = new Map([[QUEUE_KEY, JSON.stringify(queue)]]);
   const page = new FakeDocument({
     ui: { locale: "de", ui: JSON.parse(uiCatalogJson("de")) },
     data: { "turnierwand-snapshot": snapshotOf(fieldNoun) },
@@ -94,4 +108,19 @@ describe("a helper entry that the room refused", () => {
     const page = await openRefused(noun, body);
     expect(page.slot("notice").text()).toContain(sentence);
   });
+
+  it.each([
+    ["field", "Lege mehr Felder an"],
+    ["table", "Lege mehr Tische an"],
+    ["court", "Lege mehr Plätze an"],
+  ])(
+    "names the playing areas in the Abpfiff toast of a tournament of %s",
+    async (noun, sentence) => {
+      vi.useFakeTimers();
+      const page = await openRefused(noun, body, finish);
+      const toast = page.body.find((n) => n.classList.contains("toast"))[0];
+      expect(toast?.text()).toContain("Abpfiff nicht gesendet: ");
+      expect(toast?.text()).toContain(sentence);
+    },
+  );
 });
