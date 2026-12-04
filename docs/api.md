@@ -106,8 +106,8 @@ otherwise).
     groupId: string | null,
     round, field, scheduledAt,
     status: "scheduled" | "live" | "final",
-    startedAt: string | null,    // real kick-off, wall-clock time like scheduledAt
-    finishedAt: string | null,   // real final whistle, wall-clock time like scheduledAt
+    startedAt: string | null,    // when the room received Anpfiff, wall-clock time like scheduledAt
+    finishedAt: string | null,   // when the room received Abpfiff, wall-clock time like scheduledAt
     expectedAt: string | null,   // expected kick-off, see "Expected times" below
     expectedNotBefore: boolean,  // expectedAt is a lower bound ("ab 12:30")
     home: Participant, away: Participant,
@@ -156,13 +156,22 @@ behind. From 5 minutes it is later, rounded up to 5 minutes. It is never earlier
 
 A live match ends at `startedAt` plus its length, or at the snapshot's time when it runs longer.
 A final match ends at `finishedAt`. A match of an older server without these times ends by its
-plan. Live and final matches have `expectedAt: null`. The value is computed for `updatedAt`, so
-the same version always gives the same body. The pages compute it again once a minute with the
-same rules from `startedAt` and `finishedAt`; a client that shows `expectedAt` long after
-`updatedAt` should do the same or poll. With `tournament.showExpectedTimes` set to `false` (the
-organiser switched expected times off), every `expectedAt` is `null`. A snapshot of an older
-server has none of these keys: read them as `null` and `true`. The organiser sets
-`showExpectedTimes` with `updateDetails`; a command without it keeps the stored value.
+plan. Live and final matches have `expectedAt: null`. `startedAt` and `finishedAt` are the times
+at which the room received Anpfiff and Abpfiff, not the times of a tap: an entry that a helper's
+phone sent later from its offline queue carries the time of its arrival.
+
+`expectedAt` is computed for the snapshot's `updatedAt` and does not move between changes of the
+room, so the same version always gives the same body. Worst case: a match runs long and nothing
+changes in the room (no goal, no Abpfiff). The API then keeps the earlier time, while the pages
+show the later one. A client that shows `expectedAt` at a later time computes it again with the
+same rules from `startedAt` and `finishedAt`, for its own clock; the pages do so once a minute.
+A poll does not help: it returns the same version until the room changes.
+
+With `tournament.showExpectedTimes` set to `false` (the organiser switched expected times off),
+every `expectedAt` is `null`. A snapshot of an older server has none of these keys: read
+`startedAt`, `finishedAt` and `expectedAt` as `null`, `expectedNotBefore` as `false` and
+`showExpectedTimes` as `true`. The organiser sets `showExpectedTimes` with `updateDetails`; a
+command without it keeps the stored value.
 
 **Playing areas.** `tournament.fieldNoun` says what the pages call a playing area: `"field"`
 (default), `"table"` or `"court"`. It changes words only; `field` of a match stays the number of
@@ -298,26 +307,26 @@ counts as a change to every match.
 Entries that the sender names in `after` (see "Client ids") do not count. A change that
 `validateTournament` reports as an error is refused with `422 invalidState` and `issues`.
 
-| type                    | fields                                                                                          |
-| ----------------------- | ----------------------------------------------------------------------------------------------- |
-| `updateSettings`        | `settings` (points, tiebreakOrder, timezone, startAt)                                           |
-| `setTeams`              | `teams`                                                                                         |
-| `renameTeam`            | `teamId`, `name`, `shortName` (null removes); the id stays, `422 duplicateTeamName`             |
-| `setStages`             | `stages`                                                                                        |
-| `setGroups`             | `stageId`, `groups`; drops the stage's plan while nothing started                               |
-| `setFollowUpGroups`     | `stageId`, `sourceStageId`, `ranks`, `names`, `placesFrom?`: groups fed by group ranks          |
-| `clearStage`            | `stageId`: removes its groups and matches while none started                                    |
-| `replaceFinalRound`     | `sourceStageId`, `round`: replaces every other stage in one write, see below                    |
-| `updateDetails`         | `name`, `date`, `venue`, `sponsor` (or null), `hideRanking`, `fieldNoun?`, `showExpectedTimes?` |
-| `generateGroupSchedule` | `stageId`, `start?`                                                                             |
-| `addBracket`            | `stageId`, `bracket`: `placement` / `semifinal` / `quarterfinal` with `groupIds`, `start?`      |
-| `reorderMatches`        | `stageId`, `order` (every match id of the stage), `start?`; answers `data.conflicts`            |
-| `setRankOverride`       | `groupId`, `teamId`, `rank` (null removes), `reason`                                            |
-| `setShootout`           | `groupId`, `teamIds` (best first, null removes)                                                 |
-| `drawLots`              | draws the lot seed once, from a cryptographic source                                            |
-| `setVisibility`         | `visibility`: `draft` / `public`; no teams or plan: `422 notReady` with `missing`               |
-| `rotateHelperLink`      | `label`, `replaces?`; answers `data.token` and `data.linkId` once                               |
-| `revokeHelperLink`      | `linkId`                                                                                        |
+| type                    | fields                                                                                                    |
+| ----------------------- | --------------------------------------------------------------------------------------------------------- |
+| `updateSettings`        | `settings` (points, tiebreakOrder, timezone, startAt)                                                     |
+| `setTeams`              | `teams`                                                                                                   |
+| `renameTeam`            | `teamId`, `name`, `shortName` (null removes); the id stays, `422 duplicateTeamName`                       |
+| `setStages`             | `stages`                                                                                                  |
+| `setGroups`             | `stageId`, `groups`; drops the stage's plan while nothing started                                         |
+| `setFollowUpGroups`     | `stageId`, `sourceStageId`, `ranks`, `names`, `placesFrom?`: groups fed by group ranks                    |
+| `clearStage`            | `stageId`: removes its groups and matches while none started                                              |
+| `replaceFinalRound`     | `sourceStageId`, `round`: replaces every other stage in one write, see below                              |
+| `updateDetails`         | `name`, `date`, `venue` (or null), `sponsor` (or null), `hideRanking`, `fieldNoun?`, `showExpectedTimes?` |
+| `generateGroupSchedule` | `stageId`, `start?`                                                                                       |
+| `addBracket`            | `stageId`, `bracket`: `placement` / `semifinal` / `quarterfinal` with `groupIds`, `start?`                |
+| `reorderMatches`        | `stageId`, `order` (every match id of the stage), `start?`; answers `data.conflicts`                      |
+| `setRankOverride`       | `groupId`, `teamId`, `rank` (null removes), `reason`                                                      |
+| `setShootout`           | `groupId`, `teamIds` (best first, null removes)                                                           |
+| `drawLots`              | draws the lot seed once, from a cryptographic source                                                      |
+| `setVisibility`         | `visibility`: `draft` / `public`; no teams or plan: `422 notReady` with `missing`                         |
+| `rotateHelperLink`      | `label`, `replaces?`; answers `data.token` and `data.linkId` once                                         |
+| `revokeHelperLink`      | `linkId`                                                                                                  |
 
 **Final round.** `replaceFinalRound` removes every stage except `sourceStageId` (none of their
 matches may have started) and plans the new final round, in one write. `round` is one of:

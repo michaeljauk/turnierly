@@ -134,7 +134,7 @@ export interface SnapshotMatch {
   field: number;
   scheduledAt: string;
   status: MatchStatus;
-  /** Real kick-off and final whistle, wall-clock times like `scheduledAt`, or null. */
+  /** The times at which the room received Anpfiff and Abpfiff, like `scheduledAt`, or null. */
   startedAt: string | null;
   finishedAt: string | null;
   /**

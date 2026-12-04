@@ -126,7 +126,7 @@ export interface Match {
   penalties: Score | null;
   status: MatchStatus;
   /**
-   * Real kick-off and final whistle, wall-clock times like `scheduledAt`, from the room's clock.
+   * The times at which the room received Anpfiff and Abpfiff, wall-clock times like `scheduledAt`.
    * Absent before the match started or ended, and in rooms from before they were recorded.
    */
   startedAt?: LocalDateTime;
