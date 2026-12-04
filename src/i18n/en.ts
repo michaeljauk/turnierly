@@ -247,6 +247,7 @@ export const en = {
         results: "All results",
       },
       enterResult: "Enter result",
+      goToFinish: "Go to full time",
       waitingForTeams: "Waiting for the teams",
       queued: "Next",
       versus: "vs",

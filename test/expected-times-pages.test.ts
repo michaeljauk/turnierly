@@ -157,6 +157,8 @@ async function openPage(
   snapshot: Snapshot,
   time: string,
   extra: Record<string, unknown> = {},
+  /** Entries that wait in the helper's queue and cannot leave: the network never answers. */
+  queue: object[] = [],
 ) {
   vi.useFakeTimers({ now: viennaAt(time) });
   vi.resetModules();
@@ -186,14 +188,24 @@ async function openPage(
     vi.stubGlobal("window", win);
   }
   vi.stubGlobal("navigator", { onLine: true });
-  vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) =>
+      key.startsWith("turnierwand-queue-") && queue.length > 0 ? JSON.stringify(queue) : null,
+    setItem: () => {},
+    removeItem: () => {},
+  });
   vi.stubGlobal(
     "ResizeObserver",
     class {
       observe() {}
     },
   );
-  vi.stubGlobal("fetch", async () => ({ status: 200, json: async () => ({}) }));
+  vi.stubGlobal(
+    "fetch",
+    queue.length > 0
+      ? () => new Promise(() => {})
+      : async () => ({ status: 200, json: async () => ({}) }),
+  );
   await import(`../public/js/${module}.js`);
   return page;
 }
@@ -304,6 +316,19 @@ describe("helper page of a late tournament", () => {
     expect(cardHeads(page).join("\n")).toContain("09:12 voraussichtlich 09:30");
   });
 
+  it("shows the planned time only for a match the helper started without network", async () => {
+    const idle = [match(1, "09:00", 1), match(2, "09:12", 1)];
+    const waiting = await openPage("helper", helperSnapshot(idle), "09:16");
+    expect(cardHeads(waiting).join("\n")).toContain("09:00 voraussichtlich 09:20");
+    const started = await openPage("helper", helperSnapshot(idle), "09:16", {}, [
+      { clientId: "c1", command: { type: "startMatch", matchId: "m1" } },
+    ]);
+    const heads = cardHeads(started);
+    expect(heads[0]).toContain("09:00");
+    expect(heads[0]).not.toContain("voraussichtlich");
+    expect(heads.join("\n")).toContain("09:12 voraussichtlich");
+  });
+
   it("asks softly from 5 minutes past the match's time, clearly from 10, above Abpfiff", async () => {
     const page = await openPage("helper", helperSnapshot(oneField()), "09:29");
     expect(hints(page)).toEqual([]);
@@ -365,6 +390,19 @@ describe("organiser overview of a late tournament", () => {
     expect(texts(nextList(root), "planned")).toEqual(["09:12", "09:24"]);
   });
 
+  it("lists the live match, its hint, then the matches that follow", async () => {
+    const { root } = await overview(oneField(), "09:30");
+    const rows = nextList(root).find((n) =>
+      ["next-match", "next-overdue", "next-queued"].some((name) => n.classList.contains(name)),
+    );
+    expect(rows.map((n) => n.attrs.class)).toEqual([
+      "next-match live",
+      "next-overdue soft",
+      "next-queued",
+      "next-queued",
+    ]);
+  });
+
   it("says nothing within 5 minutes past the match's time", async () => {
     const { root } = await overview(oneField(), "09:29");
     expect(texts(root, "next-overdue")).toEqual([]);
@@ -372,11 +410,11 @@ describe("organiser overview of a late tournament", () => {
 
   it("asks softly from 5 minutes past the match's time and clearly from 10", async () => {
     const soft = await overview(oneField(), "09:30");
-    expect(texts(soft.root, "next-overdue")).toEqual(["Spiel 1 läuft seit 15 Min.Abpfiff"]);
+    expect(texts(soft.root, "next-overdue")).toEqual(["Spiel 1 läuft seit 15 Min.Zum Abpfiff"]);
     const clear = await overview(oneField(), "09:35");
     const [row] = clear.root.find((n) => n.classList.contains("next-overdue"));
     expect(row?.attrs.class).toBe("next-overdue clear");
-    expect(row?.text()).toBe("Spiel 1 läuft seit 20 Min. Abpfiff vergessen?Abpfiff");
+    expect(row?.text()).toBe("Spiel 1 läuft seit 20 Min. Abpfiff vergessen?Zum Abpfiff");
     // The hint opens the result entry of the match, where Abpfiff is.
     expect(row?.attrs["data-step"]).toBe("results");
     expect(row?.attrs["data-match"]).toBe("m1");

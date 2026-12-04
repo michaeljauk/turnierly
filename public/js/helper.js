@@ -674,7 +674,11 @@ function notSentNote(match) {
   });
 }
 
-function matchHead(match) {
+/**
+ * The head of a match card. A match that the helper started offline no longer waits for its
+ * Anpfiff: it shows its planned time only, as the room has no expected time for it yet.
+ */
+function matchHead(match, { startQueued = false } = {}) {
   const pending = pendingFor(match.id);
   return h(
     "div",
@@ -683,7 +687,7 @@ function matchHead(match) {
     h(
       "span",
       { class: "card-time" },
-      kickOff(timing.byId.get(match.id) ?? match),
+      kickOff(timing.byId.get(match.id) ?? match, { planOnly: startQueued }),
       hasSeveralFields(snapshot.matches)
         ? ` · ${fieldLabel(t, fieldNounOf(snapshot), match.field)}`
         : null,
@@ -754,7 +758,7 @@ function scheduledCard(match, { canStart, lead }) {
   return h(
     "article",
     { class: `helper-card${lead ? " lead" : ""}`, "data-match": match.id },
-    matchHead(match),
+    matchHead(match, { startQueued: pendingStart }),
     h(
       "p",
       { class: "teams" },

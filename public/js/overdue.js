@@ -3,22 +3,13 @@
 // stages. Pure: no page, no clock. The forecast never guesses the end of such a match; only an
 // Abpfiff ends it.
 
+import { minutesOf } from "./expected-times.js";
+
 /** Minutes past its planned length when a live match gets the soft hint. */
 export const SOFT_OVER_MINUTES = 5;
 
 /** Minutes past its planned length when the hint asks whether Abpfiff was forgotten. */
 export const CLEAR_OVER_MINUTES = 10;
-
-const MINUTE_MS = 60_000;
-const LOCAL_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
-
-/** Minutes since 1970-01-01T00:00 of a wall-clock time, or NaN. */
-function minutesOf(local) {
-  const m = LOCAL_TIME.exec(local ?? "");
-  if (!m) return Number.NaN;
-  const [, y, mo, d, h, mi] = m.map(Number);
-  return Date.UTC(y, mo - 1, d, h, mi) / MINUTE_MS;
-}
 
 /**
  * How long a live match runs and whether that is past its time: "soft" from

@@ -40,6 +40,8 @@ export interface Expected {
   notBefore: boolean;
 }
 
+export function minutesOf(local: string | null | undefined): number;
+
 export function wallClock(instant: Date | number | string, timeZone: string): string | null;
 
 export function expectedTimes(
@@ -67,6 +69,7 @@ export function minutesBehind(snapshot: {
   matches: readonly {
     scheduledAt: string;
     number: number;
+    field: number;
     status: string;
     expectedAt?: string | null;
   }[];

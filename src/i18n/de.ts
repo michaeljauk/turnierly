@@ -230,6 +230,7 @@ export const de: Messages = {
         results: "Alle Ergebnisse",
       },
       enterResult: "Ergebnis eintragen",
+      goToFinish: "Zum Abpfiff",
       waitingForTeams: "Wartet auf die Teams",
       queued: "Danach",
       versus: "gegen",

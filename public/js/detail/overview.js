@@ -176,7 +176,7 @@ function overdueRow(nav, snap, match, late) {
     className: `next-overdue ${late.level}`,
     content: [
       h("span", { class: "next-problem", text: overdueText(snap, match, late) }),
-      h("span", { class: "next-go", text: t.helper.finish }),
+      h("span", { class: "next-go", text: t.detail.goToFinish }),
     ],
   });
 }

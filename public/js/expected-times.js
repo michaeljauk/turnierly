@@ -18,7 +18,7 @@ const LOCAL_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
  *
  * @param {string | null | undefined} local
  */
-function minutesOf(local) {
+export function minutesOf(local) {
   const m = LOCAL_TIME.exec(local ?? "");
   if (!m) return Number.NaN;
   const [, y, mo, d, h, mi] = m.map(Number);
@@ -92,7 +92,7 @@ function feedersOf(slot, plan) {
 const byPlan = (a, b) => a.scheduledAt.localeCompare(b.scheduledAt) || a.number - b.number;
 
 /**
- * Expected kick-off of every match that has not started, from the real start and end times of
+ * Expected kick-off of every match that has not started, from the recorded start and end times of
  * the others. Each such match, in plan order, starts at the latest of:
  * 1. its planned time: early finishes never pull a match forward, people arrive by the plan;
  * 2. now: a match that has not started cannot start in the past;
@@ -203,18 +203,39 @@ export function withExpectedTimes(snapshot, now) {
 }
 
 /**
- * How far the tournament is behind its plan, in minutes: the delay of the next match in the plan,
- * rounded down to `ROUND_MINUTES`. Its expected time is already rounded up, so rounding down
- * keeps "ca. 15 Min." close to the real delay. Zero while that match shows no expected time.
+ * The first open match of each field after the field's latest started match, in plan order. A
+ * match left open earlier in the plan (a team that is late, a match played out of order) is not
+ * the next match of its field: it says nothing about the pace of the day.
+ */
+function nextOpenMatches(matches) {
+  const byField = new Map();
+  for (const m of [...matches].sort(byPlan))
+    byField.set(m.field, [...(byField.get(m.field) ?? []), m]);
+  return [...byField.values()].flatMap((field) => {
+    const played = field.findLastIndex((m) => m.status !== "scheduled");
+    const next = field.slice(played + 1).find((m) => m.status === "scheduled");
+    return next ? [next] : [];
+  });
+}
+
+/** The delay of a match that shows an expected time, rounded down to `ROUND_MINUTES`, else 0. */
+function shownDelay(match) {
+  if (!match.expectedAt) return 0;
+  const delay = minutesOf(match.expectedAt) - minutesOf(match.scheduledAt);
+  return delay >= LATE_MINUTES ? Math.floor(delay / ROUND_MINUTES) * ROUND_MINUTES : 0;
+}
+
+/**
+ * How far the tournament is behind its plan, in minutes: the smallest delay of the next open
+ * match of each field, so the line never claims more than every field has lost. A delay is
+ * rounded down to `ROUND_MINUTES` (its expected time is rounded up, so "ca. 15 Min." stays close
+ * to the real delay). Zero while a field shows no expected time for its next match.
  *
- * @param {{ matches: { scheduledAt: string, number: number, status: string,
+ * @param {{ matches: { scheduledAt: string, number: number, field: number, status: string,
  *   expectedAt?: string | null }[] }} snapshot
  * @returns {number}
  */
 export function minutesBehind(snapshot) {
-  const next = snapshot.matches.filter((m) => m.status === "scheduled").sort(byPlan)[0];
-  if (!next?.expectedAt) return 0;
-  const delay = minutesOf(next.expectedAt) - minutesOf(next.scheduledAt);
-  if (!(delay >= LATE_MINUTES)) return 0;
-  return Math.floor(delay / ROUND_MINUTES) * ROUND_MINUTES;
+  const delays = nextOpenMatches(snapshot.matches).map(shownDelay);
+  return delays.length === 0 ? 0 : Math.min(...delays);
 }

@@ -106,6 +106,54 @@ describe("expected times on one field", () => {
   });
 });
 
+describe("expected times after a final whistle", () => {
+  it("free the field at the recorded end even while now is before the next planned start", () => {
+    // Match 1 ended at 09:05, early. At 09:13 the field is ready since 09:07: match 2 keeps 09:14.
+    const f = forecast(
+      [
+        match(1, "09:00", ["a", "b"], {
+          status: "final",
+          startedAt: at("09:00"),
+          finishedAt: at("09:05"),
+        }),
+        match(2, "09:14", ["c", "d"]),
+      ],
+      "09:13",
+    );
+    expect(f.m2?.start).toBe(at("09:14"));
+  });
+
+  it("free the teams at the recorded end even while now is before the next planned start", () => {
+    const f = forecast(
+      [
+        match(1, "09:00", ["a", "b"], {
+          status: "final",
+          startedAt: at("09:00"),
+          finishedAt: at("09:05"),
+        }),
+        match(2, "09:14", ["a", "d"], { field: 2 }),
+      ],
+      "09:13",
+    );
+    expect(f.m2?.start).toBe(at("09:14"));
+  });
+
+  it("start the next match now when the field was ready before now", () => {
+    const f = forecast(
+      [
+        match(1, "09:00", ["a", "b"], {
+          status: "final",
+          startedAt: at("09:00"),
+          finishedAt: at("09:20"),
+        }),
+        match(2, "09:12", ["c", "d"]),
+      ],
+      "09:30",
+    );
+    expect(f.m2?.start).toBe(at("09:30"));
+  });
+});
+
 describe("expected times across fields", () => {
   it("let a team that plays late on one field push its next match on another field", () => {
     const f = forecast(
@@ -281,12 +329,57 @@ describe("expected times in a snapshot", () => {
   it("rounds how far behind the plan the tournament is down to 5 minutes", () => {
     const behind = (expectedAt: string) =>
       minutesBehind({
-        matches: [{ number: 1, status: "scheduled", scheduledAt: at("09:08"), expectedAt }],
+        matches: [
+          { number: 1, field: 1, status: "scheduled", scheduledAt: at("09:08"), expectedAt },
+        ],
       });
     expect(behind(at("09:08"))).toBe(0);
     expect(behind(at("09:15"))).toBe(5);
     expect(behind(at("09:20"))).toBe(10);
     expect(behind(at("09:25"))).toBe(15);
+  });
+});
+
+describe("how far behind the plan", () => {
+  const behind = (matches: PlanMatch[], now: string) =>
+    minutesBehind(withExpectedTimes({ tournament: {}, stages, matches }, at(now)));
+
+  it("leaves out a match that stays open earlier in the plan while the hall keeps its plan", () => {
+    const matches = [
+      match(1, "09:00", ["a", "b"]),
+      match(2, "09:12", ["c", "d"], {
+        status: "final",
+        startedAt: at("09:00"),
+        finishedAt: at("09:10"),
+      }),
+      match(3, "09:24", ["e", "f"], { status: "live", startedAt: at("09:24") }),
+    ];
+    expect(behind(matches, "09:40")).toBe(0);
+  });
+
+  it("says nothing while one of two fields keeps its plan", () => {
+    const matches = [
+      match(1, "09:00", ["a", "b"], { status: "live", startedAt: at("09:15") }),
+      match(2, "09:12", ["c", "d"]),
+      match(3, "09:00", ["e", "f"], {
+        field: 2,
+        status: "final",
+        startedAt: at("09:00"),
+        finishedAt: at("09:10"),
+      }),
+      match(4, "09:12", ["g", "h"], { field: 2 }),
+    ];
+    expect(behind(matches, "09:16")).toBe(0);
+  });
+
+  it("names the smaller delay when two fields run late", () => {
+    const matches = [
+      match(1, "09:00", ["a", "b"], { status: "live", startedAt: at("09:15") }),
+      match(2, "09:12", ["c", "d"]),
+      match(3, "09:00", ["e", "f"], { field: 2, status: "live", startedAt: at("09:25") }),
+      match(4, "09:10", ["g", "h"], { field: 2 }),
+    ];
+    expect(behind(matches, "09:26")).toBe(15);
   });
 });
 

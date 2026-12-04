@@ -370,6 +370,64 @@ describe("final round step", () => {
   });
 });
 
+describe("organiser overview as the clock moves", () => {
+  afterEach(() => vi.useRealTimers());
+
+  const stage = {
+    id: "groups",
+    kind: "group",
+    order: 1,
+    matchMinutes: 10,
+    pauseMinutes: 2,
+    fields: 1,
+    legs: 1,
+  };
+  const match = (number: number, time: string, progress: object) => ({
+    id: `m${number}`,
+    number,
+    stageId: "groups",
+    groupId: null,
+    round: 1,
+    field: 1,
+    scheduledAt: `2027-01-09T${time}`,
+    status: "scheduled",
+    startedAt: null,
+    finishedAt: null,
+    expectedAt: null,
+    expectedNotBefore: false,
+    home: { kind: "team", teamId: `t${2 * number - 1}` },
+    away: { kind: "team", teamId: `t${2 * number}` },
+    score: null,
+    penalties: null,
+    needsPenalties: false,
+    decides: null,
+    ...progress,
+  });
+
+  it("shows the hint for a live match past its time without a new event", async () => {
+    // 09:29 in Vienna: match 1 runs 14 minutes, within its 10 minutes plus 5.
+    vi.useFakeTimers({ now: new Date("2027-01-09T09:29:00+01:00") });
+    const page = await openAdmin({
+      step: "overview",
+      teams: 4,
+      stages: [stage],
+      matches: [
+        match(1, "09:00", {
+          status: "live",
+          startedAt: "2027-01-09T09:15",
+          score: { home: 0, away: 0 },
+        }),
+        match(2, "09:12", {}),
+      ],
+    });
+    const hints = () =>
+      page.step.find((n) => n.classList.contains("next-overdue")).map((n) => n.text());
+    expect(hints()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(hints()).toEqual(["Spiel 1 läuft seit 15 Min.Zum Abpfiff"]);
+  });
+});
+
 describe("expected times setting", () => {
   const checkbox = (page: Awaited<ReturnType<typeof openAdmin>>) => {
     const [box] = page.control("showExpectedTimes");
