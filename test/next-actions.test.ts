@@ -64,6 +64,7 @@ describe("next actions", () => {
       "live 3 -> results",
       "queued 5 -> results",
       "next 4 -> results",
+      "queued 6 -> results",
     ]);
   });
 
@@ -102,10 +103,17 @@ describe("next actions", () => {
       expect(shown(day([onlyField(1, "live")]))).toEqual(["live 1 -> results"]);
     });
 
-    it("offers the first match to start when none runs", () => {
-      expect(shown(day([onlyField(1, "final"), onlyField(2), onlyField(3)]))).toEqual([
+    it("offers the first match to start when none runs, with the next two behind it", () => {
+      const matches = [onlyField(1, "final"), ...[2, 3, 4, 5].map((n) => onlyField(n))];
+      expect(shown(day(matches))).toEqual([
         "next 2 -> results",
+        "queued 3 -> results",
+        "queued 4 -> results",
       ]);
+    });
+
+    it("lists nothing behind the last match of the field", () => {
+      expect(shown(day([onlyField(1, "final"), onlyField(2)]))).toEqual(["next 2 -> results"]);
     });
 
     it("queues the matches by kick-off, whatever the order of the list", () => {
@@ -139,7 +147,7 @@ describe("next actions", () => {
       scheduledAt: `2027-01-09T${String(9 + Math.floor(n / 10)).padStart(2, "0")}:00`,
     });
 
-    it("queues the next two matches under the running match of each field", () => {
+    it("queues one match under each running match and each next match", () => {
       const matches = [
         onField(1, 1, "live"),
         onField(2, 2, "live"),
@@ -153,7 +161,6 @@ describe("next actions", () => {
       expect(shown(day(matches))).toEqual([
         "live 1 -> results",
         "queued 11 -> results",
-        "queued 12 -> results",
         "live 2 -> results",
         "queued 14 -> results",
         "next 15 -> results",
@@ -161,9 +168,52 @@ describe("next actions", () => {
       ]);
     });
 
-    it("lists no queue for a field without a running match", () => {
-      const matches = [onField(1, 1), onField(2, 2), onField(11, 1), onField(12, 2)];
-      expect(shown(day(matches))).toEqual(["next 1 -> results", "next 2 -> results"]);
+    it("lists eight rows when all four fields are live", () => {
+      const matches = [1, 2, 3, 4].flatMap((field) => [
+        onField(field, field, "live"),
+        onField(10 + field, field),
+        onField(20 + field, field),
+      ]);
+      expect(shown(day(matches))).toEqual([
+        "live 1 -> results",
+        "queued 11 -> results",
+        "live 2 -> results",
+        "queued 12 -> results",
+        "live 3 -> results",
+        "queued 13 -> results",
+        "live 4 -> results",
+        "queued 14 -> results",
+      ]);
+    });
+
+    it("lists the next match of each idle field with one match behind it", () => {
+      const matches = [1, 2, 3, 4].flatMap((field) => [
+        onField(field, field),
+        onField(10 + field, field),
+        onField(20 + field, field),
+      ]);
+      expect(shown(day(matches))).toEqual([
+        "next 1 -> results",
+        "queued 11 -> results",
+        "next 2 -> results",
+        "queued 12 -> results",
+        "next 3 -> results",
+        "queued 13 -> results",
+        "next 4 -> results",
+        "queued 14 -> results",
+      ]);
+    });
+
+    it("counts a field without a match left as a field of the tournament", () => {
+      const matches = [
+        onField(1, 1, "final"),
+        onField(2, 2, "final"),
+        onField(3, 3, "final"),
+        onField(11, 4),
+        onField(12, 4),
+        onField(13, 4),
+      ];
+      expect(shown(day(matches))).toEqual(["next 11 -> results", "queued 12 -> results"]);
     });
   });
 
@@ -182,6 +232,7 @@ describe("next actions", () => {
     const late = { ...match(6), scheduledAt: "2027-01-09T08:00" };
     expect(shown(day([match(5), late, match(4), match(1, "final")]))).toEqual([
       "next 6 -> results",
+      "queued 4 -> results",
       "next 5 -> results",
     ]);
   });
@@ -215,11 +266,12 @@ describe("next actions", () => {
     expect(shown(day([match(1, "final"), match(2, "final")], draft))).toEqual(["done -> results"]);
   });
 
-  it("shows a match whose teams are not decided as waiting, and keeps its field closed for later matches", () => {
+  it("shows a match whose teams are not decided as waiting, and keeps its field closed for later matches, which wait behind it", () => {
     const undecided = { ...match(3), home: { kind: "matchWinner" } };
     expect(shown(day([match(1, "final"), match(2), undecided, match(5)]))).toEqual([
       "next 2 -> results",
       "waiting 3 -> results",
+      "queued 5 -> results",
     ]);
   });
 

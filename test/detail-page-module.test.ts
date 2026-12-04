@@ -473,7 +473,23 @@ describe("overview on the tournament day", () => {
     expect(page.step.text()).not.toContain("Feld");
   });
 
-  it("queues the matches behind each running match of four fields, and names the field", async () => {
+  it("lists the next match of a free field with its Danach row, also when nothing is live", async () => {
+    const page = await openAdmin({
+      day: true,
+      change: (snapshot) => {
+        onFields([1, 1, 1, 1, 1, 1])(snapshot);
+        snapshot.matches[1] = { ...snapshot.matches[1], status: "scheduled" } as never;
+      },
+    });
+    const order = page.step
+      .find((n) => n.attrs["data-match"] !== undefined || n.attrs.class === "next-queued")
+      .map((n) => n.attrs["data-match"] ?? `queued ${/Spiel (\d+)/.exec(n.text())?.[1]}`);
+    expect(order).toEqual(["m2", "queued 3", "queued 4"]);
+    expect(queuedRows(page).every((row) => row.text().includes("Danach"))).toBe(true);
+    expect(page.step.text()).not.toContain("Feld");
+  });
+
+  it("queues one match behind each running match of three fields, and names the field", async () => {
     const page = await openAdmin({
       day: true,
       change: (snapshot) => {
@@ -488,9 +504,10 @@ describe("overview on the tournament day", () => {
     const sequence = page.step
       .find((n) => n.attrs["data-match"] !== undefined || n.attrs.class === "next-queued")
       .map((n) => n.attrs["data-match"] ?? `queued ${/Spiel (\d+)/.exec(n.text())?.[1]}`);
-    expect(sequence).toEqual(["m2", "queued 4", "m3", "queued 5", "queued 6"]);
+    expect(sequence).toEqual(["m2", "queued 4", "m3", "queued 5"]);
     expect(queuedRows(page)[0]?.text()).toContain("Feld 2");
     expect(queuedRows(page)[1]?.text()).toContain("Feld 3");
+    expect(queuedRows(page)).toHaveLength(2);
   });
 
   it("shows a match whose teams are not decided as waiting, without a link", async () => {
