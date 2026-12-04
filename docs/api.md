@@ -160,6 +160,11 @@ plan. Live and final matches have `expectedAt: null`. `startedAt` and `finishedA
 at which the room received Anpfiff and Abpfiff, not the times of a tap: an entry that a helper's
 phone sent later from its offline queue carries the time of its arrival.
 
+A match left open has `expectedAt: null` too: it has not started, and a later match of its field
+in the plan has. Nobody knows when it is played, so it holds neither its field nor its teams, and
+the matches behind it keep their pace. A match whose open slot it decides still waits for it: no
+earlier than the snapshot's time plus its length and break, with `expectedNotBefore: true`.
+
 `expectedAt` is computed for the snapshot's `updatedAt` and does not move between changes of the
 room, so the same version always gives the same body. Worst case: a match runs long and nothing
 changes in the room (no goal, no Abpfiff). The API then keeps the earlier time, while the pages

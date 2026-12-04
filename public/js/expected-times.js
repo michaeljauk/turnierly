@@ -91,6 +91,31 @@ function feedersOf(slot, plan) {
 
 const byPlan = (a, b) => a.scheduledAt.localeCompare(b.scheduledAt) || a.number - b.number;
 
+/** The matches of each field, in plan order. */
+function fieldsOf(matches) {
+  const fields = new Map();
+  for (const m of [...matches].sort(byPlan))
+    fields.set(m.field, [...(fields.get(m.field) ?? []), m]);
+  return [...fields.values()];
+}
+
+/**
+ * The ids of the matches left open: not started, and planned before the latest started match of
+ * their field (a team that is late, a match played out of order). The hall played past them, so
+ * nobody knows when, or whether, they are played.
+ */
+function leftOpen(matches) {
+  return new Set(
+    fieldsOf(matches).flatMap((field) => {
+      const played = field.findLastIndex((m) => m.status !== "scheduled");
+      return field
+        .slice(0, Math.max(played, 0))
+        .filter((m) => m.status === "scheduled")
+        .map((m) => m.id);
+    }),
+  );
+}
+
 /**
  * Expected kick-off of every match that has not started, from the recorded start and end times of
  * the others. Each such match, in plan order, starts at the latest of:
@@ -99,6 +124,10 @@ const byPlan = (a, b) => a.scheduledAt.localeCompare(b.scheduledAt) || a.number 
  * 3. its field ready: the end of the field's previous match plus that match's break;
  * 4. both teams ready: the end of each team's previous match plus its break, on any field;
  * 5. its sources decided: the end of every match that decides an open slot, plus its break.
+ *
+ * A match left open (`leftOpen`) gets no expected time and holds neither its field nor its teams,
+ * so the matches behind it keep their pace. A match whose slot it decides still waits for it: the
+ * left-open match ends at the earliest at now plus its length.
  *
  * A live match ends at its start plus its length, or now when it runs longer; a final match at
  * its recorded end. A match of an older room without recorded times ends by its plan.
@@ -135,6 +164,7 @@ export function expectedTimes(plan, now) {
   };
 
   const sorted = [...plan.matches].sort(byPlan);
+  const open = leftOpen(sorted);
   for (const m of sorted) {
     if (m.status === "scheduled") continue;
     const planned = minutesOf(m.scheduledAt);
@@ -153,6 +183,10 @@ export function expectedTimes(plan, now) {
   for (const m of sorted) {
     if (m.status !== "scheduled") continue;
     const planned = minutesOf(m.scheduledAt);
+    if (open.has(m.id)) {
+      ends.set(m.id, Math.max(planned, nowMinutes) + length(m));
+      continue;
+    }
     const feeders = [...feedersOf(m.home, plan), ...feedersOf(m.away, plan)];
     const sourcesReady = feeders.map((f) => (ends.get(f.id) ?? plannedEnd(f)) + pause(f));
     const start = Math.max(
@@ -180,7 +214,7 @@ export function expectedTimes(plan, now) {
 /**
  * The snapshot with `expectedAt` and `expectedNotBefore` of every match computed for `now`: the
  * room calls it for each snapshot, the pages again once a minute. A match that runs or is over,
- * a tournament whose organiser switched expected times off (`tournament.showExpectedTimes`) and
+ * a match left open, a tournament whose organiser switched expected times off (`tournament.showExpectedTimes`) and
  * an unknown `now` get null and false.
  *
  * @template {{ tournament: { showExpectedTimes?: boolean }, stages: object[],
@@ -204,16 +238,13 @@ export function withExpectedTimes(snapshot, now) {
 
 /**
  * The first open match of each field after the field's latest started match, in plan order. A
- * match left open earlier in the plan (a team that is late, a match played out of order) is not
- * the next match of its field: it says nothing about the pace of the day.
+ * match left open earlier in the plan (`leftOpen`) is not the next match of its field: it says
+ * nothing about the pace of the day.
  */
 function nextOpenMatches(matches) {
-  const byField = new Map();
-  for (const m of [...matches].sort(byPlan))
-    byField.set(m.field, [...(byField.get(m.field) ?? []), m]);
-  return [...byField.values()].flatMap((field) => {
-    const played = field.findLastIndex((m) => m.status !== "scheduled");
-    const next = field.slice(played + 1).find((m) => m.status === "scheduled");
+  const open = leftOpen(matches);
+  return fieldsOf(matches).flatMap((field) => {
+    const next = field.find((m) => m.status === "scheduled" && !open.has(m.id));
     return next ? [next] : [];
   });
 }
