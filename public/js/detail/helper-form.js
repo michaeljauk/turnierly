@@ -39,16 +39,31 @@ export function readHelperForm(form, active) {
     labelInput?.selectionStart == null || labelInput.selectionEnd == null
       ? null
       : { start: labelInput.selectionStart, end: labelInput.selectionEnd };
-  const focus = [
-    ["label", labelInput],
-    ["field", fieldSelect],
-  ].find(([, control]) => control && control === active)?.[0];
+  const focus =
+    labelInput && active === labelInput
+      ? "label"
+      : fieldSelect && active === fieldSelect
+        ? "field"
+        : null;
   return {
     label: labelInput?.value ?? "",
     field: fieldSelect?.value ?? "",
-    focus: /** @type {HelperFormInput["focus"]} */ (focus ?? null),
+    focus,
     selection,
   };
+}
+
+/**
+ * The control that takes the focus back. If the field select is gone from the fresh form (the
+ * plan went from two fields to one), the label input takes it, so that the organiser keeps
+ * their place.
+ *
+ * @param {{ focus: HelperFormInput["focus"], labelInput: Control | null, fieldSelect: Control | null }} controls
+ * @returns {Control | null}
+ */
+function focusTarget({ focus, labelInput, fieldSelect }) {
+  if (focus === "field") return fieldSelect ?? labelInput;
+  return focus === "label" ? labelInput : null;
 }
 
 /**
@@ -66,7 +81,7 @@ export function writeHelperForm(form, { label, field, focus, selection }) {
   if (fieldSelect && [...(fieldSelect.options ?? [])].some((option) => option.value === field)) {
     fieldSelect.value = field;
   }
-  const focused = focus === "label" ? labelInput : focus === "field" ? fieldSelect : null;
+  const focused = focusTarget({ focus, labelInput, fieldSelect });
   focused?.focus();
   // https://developer.mozilla.org/en-US/docs/Web/API/HTMLInputElement/setSelectionRange
   if (focused === labelInput && selection)

@@ -109,6 +109,16 @@ export class FakeNode {
     this.children = [];
     this.append(...nodes);
   }
+  /**
+   * How a failed assertion prints the node. A test that stubs `HTMLElement` with this class makes
+   * chai treat the node as a DOM element, and chai then reads `tagName` and `getAttributeNames`,
+   * which this fake does not have: a red run would show a TypeError, not the assertion. Page code
+   * reads `tagName` too, so adding it here would change what the page tests run.
+   */
+  [Symbol.for("chai/inspect")](): string {
+    const attributes = Object.entries(this.attrs).map(([name, value]) => ` ${name}="${value}"`);
+    return `<${this.tag}${attributes.join("")}>`;
+  }
   getAttribute(name: string): string | null {
     return this.attrs[name] ?? null;
   }

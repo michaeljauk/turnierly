@@ -1152,10 +1152,11 @@ function renderFinals() {
     parts.push(
       h("p", {
         class: "hint",
-        text:
-          laterMatches.length === 1
-            ? t.finals.currentOne
-            : fmt(t.finals.current, { n: laterMatches.length }),
+        text: countText({
+          n: laterMatches.length,
+          one: t.finals.currentOne,
+          many: t.finals.current,
+        }),
       }),
     );
   }
@@ -1448,8 +1449,7 @@ function renderHelpers() {
                     async () => {
                       if (!confirm(fmt(t.helpers.revokeConfirm, { label: l.label }))) return;
                       if (await send({ type: "revokeHelperLink", linkId: l.id })) {
-                        if (freshLink?.linkId === l.id) freshLink = null;
-                        render();
+                        redrawKeepingInput();
                       }
                     },
                     "button ghost small",

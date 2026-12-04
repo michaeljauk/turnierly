@@ -119,6 +119,12 @@ describe("the create form of the helper links step across a redraw", () => {
     expect(FakeNode.focused).toBe(control(fresh, 'select[name="field"]'));
   });
 
+  it("puts the focus on the label when the field choice is gone from the fresh form", () => {
+    const fresh = formWith([]);
+    writeHelperForm(asForm(fresh), { ...KEPT, focus: "field" });
+    expect(FakeNode.focused).toBe(control(fresh, 'input[name="label"]'));
+  });
+
   it("takes no focus when the form had none", () => {
     FakeNode.focused = null;
     writeHelperForm(asForm(formWith([1, 2])), { ...KEPT, label: "Anna" });
