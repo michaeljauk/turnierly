@@ -58,7 +58,7 @@ describe("i18n", () => {
 
   describe("count words", () => {
     const PLURALS =
-      "Spiele|Spielen|Teams|Gruppen|Felder|Tische|Plätze|matches|teams|groups|fields|tables|courts";
+      "Spiele|Spielen|Teams|Gruppen|Eingaben|Felder|Tische|Plätze|matches|teams|groups|entries|fields|tables|courts";
     const COUNTED_PLURAL = new RegExp(
       `\\{(?:n|teams|groups|total|count)\\} (?:${PLURALS}|\\{nouns\\})(?![\\wäöü])`,
     );
@@ -99,10 +99,19 @@ describe("i18n", () => {
     });
 
     it("finds a plural noun or the plural word of a playing area after a count", () => {
-      for (const text of ["{n} Tische", "{count} {nouns}", "{n} Plätze", "{n} courts"]) {
+      for (const text of [
+        "{n} Tische",
+        "{count} {nouns}",
+        "{n} Plätze",
+        "{n} courts",
+        "{n} Eingaben",
+        "{n} entries",
+      ]) {
         expect(COUNTED_PLURAL.test(text), text).toBe(true);
       }
       expect(ONE_PLURAL.test("1 Plätze")).toBe(true);
+      expect(ONE_PLURAL.test("1 Eingaben wartet")).toBe(true);
+      expect(ONE_PLURAL.test("1 entries")).toBe(true);
       expect(ONE_PLURAL.test("Platz 1")).toBe(false);
     });
   });
