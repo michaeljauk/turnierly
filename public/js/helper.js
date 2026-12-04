@@ -8,6 +8,7 @@
 import { takeNewerSnapshot } from "./adopt-answer.js";
 import {
   api,
+  countText,
   errorText,
   fill,
   fmt,
@@ -335,8 +336,11 @@ function showDropped() {
   const node = slot("notice");
   if (!node) return;
   const entries = endedEntries;
-  const head =
-    entries.length === 1 ? t.helper.droppedAllOne : fmt(t.helper.droppedAll, { n: entries.length });
+  const head = countText({
+    n: entries.length,
+    one: t.helper.droppedAllOne,
+    many: t.helper.droppedAll,
+  });
   fill(
     node,
     h("p", { text: entries.length === 0 ? t.errors.linkInvalid : head }),

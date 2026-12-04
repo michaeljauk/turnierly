@@ -1525,6 +1525,48 @@ describe("the helper links step on a change from another device", () => {
     expect(page.focused()).not.toBe(chosen);
   });
 
+  it("moves the focus to the label when the field choice is gone after the change", async () => {
+    const page = await openAdmin({ day: true, step: "helpers", change: onFields([1, 2, 1, 2]) });
+    const chosen = fieldChoice(page)[0];
+    if (!chosen) throw new Error("no field choice");
+    chosen.focus();
+    page.liveChange(onFields([1, 1, 1, 1]));
+    expect(fieldChoice(page)).toHaveLength(0);
+    expect(page.focused()).toBe(page.step.find((n) => n.attrs.name === "label")[0]);
+  });
+
+  describe("revoking a link", () => {
+    const revokeAnna = (page: Awaited<ReturnType<typeof openAdmin>>) =>
+      page.step.find((n) => n.tag === "button" && n.text() === "Widerrufen")[0]?.fire("click");
+
+    it("keeps the label and the field that the organiser typed in the create form", async () => {
+      const page = await openAdmin({
+        day: true,
+        step: "helpers",
+        change: (s) => {
+          onFields([1, 2, 1, 2])(s);
+          s.helperLinks = [anna];
+        },
+      });
+      const label = () => page.step.find((n) => n.attrs.name === "label")[0];
+      const typed = label();
+      const chosen = fieldChoice(page)[0];
+      if (!typed || !chosen) throw new Error("no create form");
+      typed.value = "Tisch 3";
+      chosen.value = "2";
+      page.duringCommand(() =>
+        page.changeOnServer((next) => {
+          next.helperLinks = [{ ...anna, revokedAt: "2027-01-09T09:00:00Z" }];
+        }),
+      );
+      await revokeAnna(page);
+      expect(page.sent.at(-1)).toMatchObject({ type: "revokeHelperLink", linkId: "link-a" });
+      expect(page.step.text()).toContain("widerrufen");
+      expect(label()?.value).toBe("Tisch 3");
+      expect(fieldChoice(page)[0]?.value).toBe("2");
+    });
+  });
+
   it("leaves the focus outside the step where it was", async () => {
     const page = await openAdmin({ day: true, step: "helpers" });
     const outside = new FakeNode("button");
@@ -1574,6 +1616,19 @@ describe("the helper links step on a change from another device", () => {
         next.version = NEWER_THAN_CREATE + 1;
         next.helperLinks = [{ ...fresh, revokedAt: "2027-01-09T09:00:00Z" }];
       });
+      expect(addressBox(page).length).toBe(0);
+    });
+
+    it("drops the address when the organiser revokes that link", async () => {
+      const page = await createLink();
+      page.duringCommand(() =>
+        page.changeOnServer((next) => {
+          next.helperLinks = [{ ...fresh, revokedAt: "2027-01-09T09:00:00Z" }];
+        }),
+      );
+      await page.step
+        .find((n) => n.tag === "button" && n.text() === "Widerrufen")[0]
+        ?.fire("click");
       expect(addressBox(page).length).toBe(0);
     });
 
