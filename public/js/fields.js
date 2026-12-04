@@ -10,14 +10,56 @@ export const FIELD_NOUNS = Object.freeze(/** @type {const} */ (["field", "table"
 export const DEFAULT_FIELD_NOUN = "field";
 
 /**
+ * A known word, or the default for anything else.
+ *
+ * @param {unknown} noun
+ * @returns {"field" | "table" | "court"}
+ */
+const knownNoun = (noun) => FIELD_NOUNS.find((known) => known === noun) ?? DEFAULT_FIELD_NOUN;
+
+/**
  * The word of a snapshot. A snapshot of an older server has no `fieldNoun` and reads "field", and
  * so does a word this page does not know.
  *
  * @param {{ tournament?: { fieldNoun?: string } } | null | undefined} snapshot
- * @returns {"field" | "table" | "court"}
  */
-export const fieldNounOf = (snapshot) =>
-  FIELD_NOUNS.find((known) => known === snapshot?.tournament?.fieldNoun) ?? DEFAULT_FIELD_NOUN;
+export const fieldNounOf = (snapshot) => knownNoun(snapshot?.tournament?.fieldNoun);
+
+/**
+ * Fills the `{name}` slots of a catalog text. core.js has the page version (`fmt`); this module
+ * stays free of the page, because the server imports it.
+ *
+ * @param {string} template
+ * @param {Record<string, string | number>} values
+ */
+const fillSlots = (template, values) =>
+  template.replace(/\{(\w+)\}/g, (slot, name) => String(values[name] ?? slot));
+
+/** The catalog words of a noun (`ui.fieldNouns`). */
+const wordsOf = (t, noun) => t.fieldNouns[knownNoun(noun)];
+
+/** "Tisch 3": the name of one playing area. */
+export const fieldLabel = (t, noun, n) =>
+  fillSlots(t.common.field, { word: wordsOf(t, noun).one, n });
+
+/** "T3": the short name of one playing area, for the TV ticker and the TV plan. */
+export const fieldShort = (t, noun, n) =>
+  fillSlots(t.plan.fieldShort, { short: wordsOf(t, noun).short, n });
+
+/** "Tisch": the word as a label, e.g. the head of a column. */
+export const fieldWord = (t, noun) => wordsOf(t, noun).one;
+
+/** "Tische": the plural as a label, e.g. of the number input. */
+export const fieldsWord = (t, noun) => wordsOf(t, noun).many;
+
+/**
+ * The values of the `{noun}` and `{nouns}` slots of a sentence: the words as they read inside a
+ * sentence ("one link per table"). German nouns keep their capital letter, English ones do not.
+ */
+export function nounSlots(t, noun) {
+  const words = wordsOf(t, noun);
+  return { noun: words.textOne, nouns: words.textMany };
+}
 
 /**
  * True when the matches use more than one field. Judged on all matches of the tournament, so the

@@ -3,7 +3,7 @@
 
 import { dateText, fill, h, readData, slot, t } from "./core.js";
 import { emptyText } from "./empty-states.js";
-import { hasSeveralFields } from "./fields.js";
+import { fieldNounOf, hasSeveralFields } from "./fields.js";
 import { bracketHeading, groupTables, qrCode, renderHeader, scheduleTable } from "./views.js";
 
 const snapshot = readData("turnierwand-snapshot");
@@ -29,7 +29,7 @@ function render() {
       h(
         "section",
         { class: "print-group" },
-        h("h3", { text: bracketHeading(snapshot.matches, knockout) }),
+        h("h3", { text: bracketHeading(snapshot.matches, knockout, fieldNounOf(snapshot)) }),
         scheduleTable(
           {
             ...snapshot,

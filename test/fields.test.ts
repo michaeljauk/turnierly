@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { fieldFree, fieldNounOf, hasSeveralFields, planFields } from "../public/js/fields.js";
+import {
+  fieldFree,
+  fieldLabel,
+  fieldNounOf,
+  fieldShort,
+  fieldsWord,
+  fieldWord,
+  hasSeveralFields,
+  nounSlots,
+  planFields,
+} from "../public/js/fields.js";
+import { messagesFor } from "../src/i18n";
 
 /** The rules of the playing areas that every page shares. */
 
@@ -21,11 +32,55 @@ describe("word of a snapshot", () => {
   });
 });
 
+/** What each word reads like, per language: label, plural label, short, and inside a sentence. */
+const WORDS = {
+  de: {
+    field: ["Feld", "Felder", "F", "Feld", "Felder"],
+    table: ["Tisch", "Tische", "T", "Tisch", "Tische"],
+    court: ["Platz", "Plätze", "P", "Platz", "Plätze"],
+  },
+  en: {
+    field: ["Field", "Fields", "F", "field", "fields"],
+    table: ["Table", "Tables", "T", "table", "tables"],
+    court: ["Court", "Courts", "C", "court", "courts"],
+  },
+} as const;
+
+describe("wording of a playing area", () => {
+  for (const locale of ["de", "en"] as const) {
+    const t = messagesFor(locale).ui;
+    for (const [noun, [one, many, short, textOne, textMany]] of Object.entries(WORDS[locale])) {
+      it(`names ${noun} in ${locale} for 1, 2 and 4 of them`, () => {
+        for (const n of [1, 2, 4]) {
+          expect(fieldLabel(t, noun, n)).toBe(`${one} ${n}`);
+          expect(fieldShort(t, noun, n)).toBe(`${short}${n}`);
+        }
+        expect(fieldWord(t, noun)).toBe(one);
+        expect(fieldsWord(t, noun)).toBe(many);
+        expect(nounSlots(t, noun)).toEqual({ noun: textOne, nouns: textMany });
+      });
+    }
+  }
+
+  it("uses the field words for a word it does not know", () => {
+    const t = messagesFor("de").ui;
+    expect(fieldLabel(t, "hall", 2)).toBe("Feld 2");
+    expect(fieldShort(t, "hall", 2)).toBe("F2");
+    expect(fieldsWord(t, "hall")).toBe("Felder");
+  });
+});
+
 describe("several fields", () => {
   it("is true only when the matches use more than one field", () => {
     expect(hasSeveralFields([{ field: 1 }, { field: 1 }])).toBe(false);
     expect(hasSeveralFields([{ field: 1 }, { field: 2 }])).toBe(true);
     expect(hasSeveralFields([])).toBe(false);
+  });
+
+  it("is false for 1 and true for 2 and 4 playing areas, whatever they are called", () => {
+    const plan = (count: number) =>
+      Array.from({ length: count * 2 }, (_, i) => ({ field: (i % count) + 1 }));
+    expect([1, 2, 4].map((count) => hasSeveralFields(plan(count)))).toEqual([false, true, true]);
   });
 });
 

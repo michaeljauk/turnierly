@@ -57,9 +57,12 @@ describe("i18n", () => {
   });
 
   describe("count words", () => {
-    const COUNTED_PLURAL =
-      /\{(?:n|teams|groups|total|count)\} (?:Spiele|Spielen|Teams|Gruppen|matches|teams|groups)\b/;
-    const ONE_PLURAL = /\b1 (?:Spiele|Spielen|Teams|Gruppen|matches|teams|groups)\b/;
+    const PLURALS =
+      "Spiele|Spielen|Teams|Gruppen|Felder|Tische|Plätze|matches|teams|groups|fields|tables|courts";
+    const COUNTED_PLURAL = new RegExp(
+      `\\{(?:n|teams|groups|total|count)\\} (?:${PLURALS}|\\{nouns\\})(?![\\wäöü])`,
+    );
+    const ONE_PLURAL = new RegExp(`\\b1 (?:${PLURALS}|\\{nouns\\})(?![\\wäöü])`);
 
     /** Every message with its key path and the object that holds it. */
     function messagesOf(
@@ -93,6 +96,57 @@ describe("i18n", () => {
           .map(({ path }) => path);
         expect({ locale, plural }).toEqual({ locale, plural: [] });
       }
+    });
+
+    it("finds a plural noun or the plural word of a playing area after a count", () => {
+      for (const text of ["{n} Tische", "{count} {nouns}", "{n} Plätze", "{n} courts"]) {
+        expect(COUNTED_PLURAL.test(text), text).toBe(true);
+      }
+      expect(ONE_PLURAL.test("1 Plätze")).toBe(true);
+      expect(ONE_PLURAL.test("Platz 1")).toBe(false);
+    });
+  });
+
+  describe("words for a playing area", () => {
+    /** Every text with the key path, outside the noun table itself. */
+    const texts = (locale: (typeof LOCALES)[number]) =>
+      Object.entries(flatten(messagesFor(locale).ui)).filter(
+        ([path]) => !path.startsWith("fieldNouns."),
+      );
+    function flatten(node: object, prefix = ""): Record<string, string> {
+      return Object.fromEntries(
+        Object.entries(node).flatMap(([key, value]) =>
+          typeof value === "string"
+            ? [[`${prefix}${key}`, value]]
+            : typeof value === "object" && value !== null
+              ? Object.entries(flatten(value, `${prefix}${key}.`))
+              : [],
+        ),
+      );
+    }
+
+    // An article before a compound ("eine {noun}-Nummer") belongs to its last part and stays.
+    it("puts no gendered German article before the word, so Feld, Tisch and Platz all read right", () => {
+      const ARTICLE =
+        /\b(?:der|die|das|den|dem|des|ein|eine|einen|einem|eines|kein|keine|keinen|keinem|dies(?:e|er|es|en|em)|jede[nrsm]?)\s+\{(?:noun|field)\}(?!-)/i;
+      // The check finds an article where it is: an empty result must not pass by accident.
+      expect(ARTICLE.test("einen Link für jedes {noun}")).toBe(true);
+      expect(ARTICLE.test("das {field} ist belegt")).toBe(true);
+      const gendered = texts("de")
+        .filter(([, text]) => ARTICLE.test(text))
+        .map(([path]) => path);
+      expect(gendered).toEqual([]);
+    });
+
+    it("names a playing area in German only through the noun table", () => {
+      // "Prüfe die Felder" of a refused request means the inputs of a form.
+      const named = texts("de")
+        .filter(
+          ([path, text]) =>
+            /\b(?:Feld|Felder|Tisch|Tische)\b/.test(text) && path !== "errors.badRequest",
+        )
+        .map(([path]) => path);
+      expect(named).toEqual([]);
     });
   });
 });

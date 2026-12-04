@@ -21,15 +21,17 @@ class FakeNode {
 const ui = {
   locale: "de",
   ui: {
+    fieldNouns: {
+      field: { one: "Feld", many: "Felder", short: "F", textOne: "Feld", textMany: "Felder" },
+    },
     plan: {
       statusLive: "live",
       afterPenalties: "{home}:{away} n. N.",
-      fieldShort: "F{n}",
+      fieldShort: "{short}{n}",
     },
     schedule: {
       match: "",
       time: "",
-      field: "",
       group: "",
       home: "",
       away: "",

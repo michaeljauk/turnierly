@@ -106,6 +106,7 @@ export function arrangeSettings(parts) {
       parts.timezone,
       h("h3", { text: t.settings.sponsor }),
       parts.sponsor,
+      parts.fieldNoun,
       parts.hideRanking,
     ),
     h("div", { class: "form-actions" }, parts.save),

@@ -95,3 +95,26 @@ describe("refused requests in plain German", () => {
     expect(text).toBe(de.common.errorGeneric);
   });
 });
+
+describe("refused request about the playing areas", () => {
+  const body = {
+    code: "invalidState",
+    issues: [{ code: "fieldOutOfRange" }, { code: "scheduleConflict" }],
+  };
+
+  it("names them by the word of the tournament", () => {
+    expect(errorMessage({ code: "cannotSchedule" }, de, undefined, "table")).toContain(
+      "Ändere die Zahl der Tische,",
+    );
+    const text = errorMessage(body, de, undefined, "court");
+    expect(text).toContain(
+      "Ein Spiel hat eine Platz-Nummer, die es nicht gibt. Lege mehr Plätze an",
+    );
+    expect(text).toContain("(gleiche Platz-Nummer oder gleiches Team)");
+    expect(text).not.toMatch(/\{\w+\}/);
+  });
+
+  it("says field where no tournament word is known", () => {
+    expect(errorMessage({ code: "cannotSchedule" }, de)).toContain("Ändere die Zahl der Felder,");
+  });
+});

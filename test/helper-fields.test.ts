@@ -32,7 +32,7 @@ let tournaments = 0;
  * Two groups of four teams: with four fields the first round plays on every field. Answers the
  * helper token and the organiser's cookie.
  */
-async function cupOn(fields: number) {
+async function cupOn(fields: number, fieldNoun?: string) {
   const { cookie } = await signInAs();
   const slug = `helper-fields-${fields}-${++tournaments}`;
   let version = await createTournament(cookie, slug);
@@ -61,6 +61,17 @@ async function cupOn(fields: number) {
     groups: [group("A", teams.slice(0, 4)), group("B", teams.slice(4))],
   });
   await send({ type: "generateGroupSchedule", stageId: "groups" });
+  if (fieldNoun) {
+    await send({
+      type: "updateDetails",
+      name: "Example Cup",
+      date: "2027-01-09",
+      venue: null,
+      sponsor: null,
+      hideRanking: false,
+      fieldNoun,
+    });
+  }
   const link = await send({ type: "rotateHelperLink", label: "Helfer" });
   return { cookie, slug, token: String(link.token), version };
 }
@@ -206,7 +217,7 @@ describe("the helper page of a tournament with four fields", () => {
     expect(helper.cardHeads().every((head) => /Feld \d/.test(head))).toBe(true);
     expect(helper.choice().hidden).toBe(false);
     expect(helper.page.slot("field-filter").children.map((o) => o.text())).toEqual([
-      "",
+      "Alle Felder",
       "Feld 1",
       "Feld 2",
       "Feld 3",
@@ -244,5 +255,54 @@ describe("a helper link made for a tournament with one field", () => {
     await form.fire("submit");
     await vi.waitFor(() => expect(step.querySelector("input.mono")).not.toBeNull());
     expect(step.querySelector("input.mono")?.value).toMatch(/\/h\/[\w-]{22}$/);
+  });
+});
+
+describe("the helper page of a tournament with four tables", () => {
+  it("names every table in headings, cards and the choice", async () => {
+    const { token } = await cupOn(4, "table");
+    await startFirstMatches(token);
+    const helper = await openHelperPage(token);
+    expect(helper.headings()).toEqual(["Tisch 1", "Tisch 2", "Tisch 3", "Tisch 4"]);
+    expect(helper.cardHeads().every((head) => /Tisch \d/.test(head))).toBe(true);
+    expect(helper.cardHeads().some((head) => head.includes("Feld"))).toBe(false);
+    expect(helper.page.slot("field-word").text()).toBe("Tisch");
+    expect(helper.page.slot("field-filter").children.map((o) => o.text())).toEqual([
+      "Alle Tische",
+      "Tisch 1",
+      "Tisch 2",
+      "Tisch 3",
+      "Tisch 4",
+    ]);
+  });
+
+  it("arrives with the word of the tournament in the choice", async () => {
+    const { token } = await cupOn(4, "table");
+    const html = await (await call(`/h/${token}`)).text();
+    expect(html).toContain('<span data-slot="field-word">Tisch</span>');
+    expect(html).toContain('<option value="">Alle Tische</option>');
+  });
+
+  it("names no table with one table", async () => {
+    const { token } = await cupOn(1, "table");
+    await startFirstMatches(token);
+    const helper = await openHelperPage(token);
+    expect(helper.headings()).toEqual(["Danach"]);
+    expect(helper.cardHeads().some((head) => head.includes("Tisch"))).toBe(false);
+  });
+
+  it("offers a link per table in the helper links step", async () => {
+    const { cookie, slug } = await cupOn(4, "table");
+    const step = await openHelperLinksStep(cookie, slug);
+    const [select] = step.find((n) => n.attrs.name === "field");
+    expect(select?.options.map((o) => o.text())).toEqual([
+      "Alle Tische",
+      "Tisch 1",
+      "Tisch 2",
+      "Tisch 3",
+      "Tisch 4",
+    ]);
+    expect(step.text()).toContain("Bezeichnung (z. B. Tisch 1)");
+    expect(step.text()).toContain("Gilt für");
   });
 });

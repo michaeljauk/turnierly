@@ -965,9 +965,9 @@ describe("helper links step", () => {
   it("offers the choice of a field and names a field in its example with several fields", async () => {
     const page = await openAdmin({ day: true, step: "helpers" });
     expect(fieldSelect(page)).toHaveLength(1);
-    expect(page.step.text()).toContain("Zeigt nur dieses Feld");
+    expect(page.step.text()).toContain("Gilt für");
     expect(page.step.text()).toContain("Bezeichnung (z. B. Feld 1)");
-    expect(page.step.text()).toContain("Erstelle oben einen Link für jedes Feld");
+    expect(page.step.text()).toContain("Erstelle oben einen Link pro Feld.");
   });
 
   it("asks for a name only, with one field", async () => {

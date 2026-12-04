@@ -32,6 +32,16 @@ export const en = {
     unknownTeam: "Unknown team",
   },
   ui: {
+    /**
+     * The words for a playing area, one set per `fieldNoun` of a tournament (public/js/fields.js).
+     * `one`, `many` and `short` are labels ("Table 3", "Tables", "T3"); `textOne` and `textMany`
+     * fill the `{noun}` and `{nouns}` slots inside a sentence ("one link per table").
+     */
+    fieldNouns: {
+      field: { one: "Field", many: "Fields", short: "F", textOne: "field", textMany: "fields" },
+      table: { one: "Table", many: "Tables", short: "T", textOne: "table", textMany: "tables" },
+      court: { one: "Court", many: "Courts", short: "C", textOne: "court", textMany: "courts" },
+    },
     common: {
       otherLanguage: "Deutsch",
       skipToContent: "Skip to content",
@@ -58,7 +68,7 @@ export const en = {
       backHome: "To the start page",
       noScript: "This page needs JavaScript.",
       errorGeneric: "That did not work. Reload the page and try again.",
-      field: "Field {n}",
+      field: "{word} {n}",
       matchNumber: "Match {n}",
       groupStage: "Group stage",
       bracketStage: "Final round",
@@ -295,6 +305,8 @@ export const en = {
         "The logo address must start with https://, for example https://example.org/logo.png.",
       hideRanking: "Hide ranking",
       hideRankingHint: "For youth tournaments: tables and the final ranking are not public.",
+      fieldNoun: "Playing area",
+      fieldNounHint: "What the plan, the helper page and the TV call a field.",
       saveDetails: "Save details",
       saveRules: "Save rules",
     },
@@ -334,10 +346,9 @@ export const en = {
       stage: "Group stage",
       count: "How many groups?",
       summary: "{teams} in {groups}: {sizes}.",
-      settingsTitle: "Match time, break and fields",
+      settingsTitle: "Match time, break and {nouns}",
       matchMinutes: "Match time (minutes)",
       pauseMinutes: "Break (minutes)",
-      fields: "Fields",
       legs: "Home and away",
       saveStage: "Save stage",
       distribute: "Distribute automatically",
@@ -354,7 +365,6 @@ export const en = {
       empty: "No schedule yet. Add teams and groups first, then create the schedule.",
       time: "Time",
       match: "No.",
-      field: "Field",
       group: "Group",
       home: "Home",
       away: "Away",
@@ -364,7 +374,7 @@ export const en = {
       conflicts: "Conflicts",
       noConflicts: "No conflicts.",
       participantOverlap: "Match {match}: a team plays match {other} at the same time.",
-      fieldOverlap: "Match {match}: the field is taken by match {other}.",
+      fieldOverlap: "Match {match}: {field} is already taken by match {other}.",
       sourceNotFinished: "Match {match} starts before its source is decided.",
       sourceUnchecked: "Match {match}: the source cannot be checked.",
     },
@@ -402,9 +412,9 @@ export const en = {
     helpers: {
       intro:
         "A helper link enters results for this tournament, without an account. Anyone with the link can enter results.",
-      label: "Label (e.g. Field 1)",
+      label: "Label (e.g. {field})",
       labelOneField: "Label (e.g. Anna)",
-      forField: "Shows only this field",
+      forField: "Applies to",
       create: "Create link",
       once: "The link shows only now. Copy it or let the helper scan the QR code.",
       revoke: "Revoke",
@@ -412,7 +422,7 @@ export const en = {
       revoked: "revoked",
       active: "active",
       createdAt: "created {time}",
-      none: "No helper links yet. Create one link for each field above.",
+      none: "No helper links yet. Create one link per {noun} above.",
       noneOneField: "No helper links yet. Create a link above and give it to your helper.",
     },
     results: {
@@ -476,7 +486,7 @@ export const en = {
         updateSettings: "Settings changed",
         setTeams: "Team list changed",
         renameTeam: "Team renamed to {name}",
-        setStages: "Match length, breaks and fields saved",
+        setStages: "Match length, breaks and {nouns} saved",
         setGroups: "Groups saved",
         generateGroupSchedule: "Group stage schedule created",
         addBracket: "Final matches added to the schedule",
@@ -535,12 +545,12 @@ export const en = {
         "A match names a team that is not in its group. Create the schedule again.",
       finalWithoutScore: "A finished match has no score. Enter the result.",
       fieldOutOfRange:
-        "A match is on a field that does not exist. Add fields or create the schedule again.",
+        "A match has a {noun} number that does not exist. Add {nouns} or create the schedule again.",
       duplicatePlace: "A final place is given twice. Check the placement matches.",
       cycle: "Matches depend on each other in a circle. Create the final round again.",
       overrideRejected: "A place set by hand no longer fits. Set it again or remove it.",
       invalidShootout: "A shoot-out result does not fit the teams that are level. Enter it again.",
-      scheduleConflict: "Two matches overlap on a field or for a team. Move one of them.",
+      scheduleConflict: "Two matches overlap (same {noun} number or same team). Move one of them.",
       storedStateInvalid:
         "The saved tournament does not load completely. Save the affected step again.",
     } satisfies Record<IssueCode, string>,
@@ -580,7 +590,7 @@ export const en = {
       alreadyDrawn: "The lots are drawn and stand. Ask the organisers if it is wrong.",
       reasonRequired: "A place by hand needs a reason. Enter a reason.",
       cannotSchedule:
-        "The schedule does not fit. Change the fields, the match length or the break and try again.",
+        "The schedule does not fit. Change the number of {nouns}, the match length or the break and try again.",
       setupClosed: "Setup is closed or the token is wrong. Check the token and try again.",
       passkeyRejected: "The passkey did not verify. Try again.",
       loginFailed: "The passkey did not verify. Try again.",
@@ -673,7 +683,7 @@ export const en = {
       round: "Round {n}",
       kickoff: "{time}",
       printTitle: "Schedule",
-      fieldShort: "F{n}",
+      fieldShort: "{short}{n}",
       openEarlier: "Still open: match {numbers}",
       openEarlierMany: "Still open: matches {numbers}",
       openEarlierLive: "live",
@@ -682,8 +692,7 @@ export const en = {
       title: "Enter goals",
       endedTitle: "Helper link ended",
       intro: "Goal? Tap +1. Every goal counts once, even with two helpers.",
-      field: "Field",
-      allFields: "All fields",
+      allFields: "All {nouns}",
       start: "Kick off",
       goalHome: "Goal home",
       goalAway: "Goal away",

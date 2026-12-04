@@ -38,6 +38,7 @@ export const MODULE_GRAPH: Readonly<Record<string, readonly string[]>> = {
   "account.js": [
     "core.js",
     "error-text.js",
+    "fields.js",
     "nav-core.js",
     "net.js",
     "round-name.js",
@@ -54,6 +55,7 @@ export const MODULE_GRAPH: Readonly<Record<string, readonly string[]>> = {
   "admin-list.js": [
     "core.js",
     "error-text.js",
+    "fields.js",
     "nav-core.js",
     "net.js",
     "round-name.js",
@@ -114,6 +116,7 @@ export const MODULE_GRAPH: Readonly<Record<string, readonly string[]>> = {
   "auth.js": [
     "core.js",
     "error-text.js",
+    "fields.js",
     "nav-core.js",
     "net.js",
     "round-name.js",
@@ -201,6 +204,7 @@ export const MODULE_GRAPH: Readonly<Record<string, readonly string[]>> = {
   "site.js": [
     "core.js",
     "error-text.js",
+    "fields.js",
     "nav-core.js",
     "net.js",
     "round-name.js",

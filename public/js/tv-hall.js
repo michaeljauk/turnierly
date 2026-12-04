@@ -2,9 +2,9 @@
 // "now" and the tables fit side by side at the readable size, they stay on screen. Otherwise one
 // panel at a time shows full screen and the panels rotate (tv-panels.js).
 
-import { fill, fmt, h, scoreText, slot, participantName, t } from "./core.js";
+import { fill, h, scoreText, slot, participantName, t } from "./core.js";
 import { emptyText } from "./empty-states.js";
-import { hasSeveralFields } from "./fields.js";
+import { fieldLabel, fieldNounOf, fieldShort, hasSeveralFields } from "./fields.js";
 import {
   changedScores,
   createRotation,
@@ -83,7 +83,7 @@ function laneNode(snapshot, lane, withField) {
     "section",
     { class: running ? "lane" : "lane lane-idle" },
     withField
-      ? h("h3", { class: "lane-field", text: fmt(t.common.field, { n: lane.field }) })
+      ? h("h3", { class: "lane-field", text: fieldLabel(t, fieldNounOf(snapshot), lane.field) })
       : null,
     h(
       "div",
@@ -116,7 +116,10 @@ function tickNode({ snapshot, match, withField }) {
     "li",
     { class: "tick", "data-match": match.id },
     withField
-      ? h("span", { class: "tick-field", text: fmt(t.plan.fieldShort, { n: match.field }) })
+      ? h("span", {
+          class: "tick-field",
+          text: fieldShort(t, fieldNounOf(snapshot), match.field),
+        })
       : null,
     name("home", match.home),
     h("span", { class: "score", text: scoreText(match) }),
