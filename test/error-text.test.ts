@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { errorMessage } from "../public/js/error-text.js";
+import { nounSlots } from "../public/js/fields.js";
 import { messagesFor } from "../src/i18n";
 import type { AdminSnapshot } from "../src/room/snapshot";
 import { call, command, json, setUpCup, signInAs } from "./helpers/api";
@@ -86,7 +87,9 @@ describe("refused requests in plain German", () => {
       message: "group B: unknown team fc-nordhang",
       issues: [{ code: "teamInTwoGroups", subject: "fc-nordhang", message: "team:fc-nordhang" }],
     };
-    const text = errorMessage(body, de, (s) => (s === "fc-nordhang" ? "FC Nordhang" : null));
+    const text = errorMessage(body, de, {
+      label: (s) => (s === "fc-nordhang" ? "FC Nordhang" : null),
+    });
     expect(text).toBe(`${de.errors.invalidState} ${de.issueTexts.teamInTwoGroups} (FC Nordhang)`);
   });
 
@@ -103,10 +106,10 @@ describe("refused request about the playing areas", () => {
   };
 
   it("names them by the word of the tournament", () => {
-    expect(errorMessage({ code: "cannotSchedule" }, de, undefined, "table")).toContain(
-      "Ändere die Zahl der Tische,",
-    );
-    const text = errorMessage(body, de, undefined, "court");
+    expect(
+      errorMessage({ code: "cannotSchedule" }, de, { slots: nounSlots(de, "table") }),
+    ).toContain("Ändere die Zahl der Tische,");
+    const text = errorMessage(body, de, { slots: nounSlots(de, "court") });
     expect(text).toContain(
       "Ein Spiel hat eine Platz-Nummer, die es nicht gibt. Lege mehr Plätze an",
     );
@@ -114,7 +117,7 @@ describe("refused request about the playing areas", () => {
     expect(text).not.toMatch(/\{\w+\}/);
   });
 
-  it("says field where no tournament word is known", () => {
-    expect(errorMessage({ code: "cannotSchedule" }, de)).toContain("Ändere die Zahl der Felder,");
+  it("refuses to show a slot that no words fill", () => {
+    expect(() => errorMessage({ code: "cannotSchedule" }, de)).toThrow(/words of a playing area/);
   });
 });

@@ -1,19 +1,30 @@
 // The text a person reads when the server refused a request. Pure, so that a test can run it
 // without a page.
 
-import { DEFAULT_FIELD_NOUN, nounSlots } from "./fields.js";
+/**
+ * What a page passes in besides the catalog: how to name an issue subject (a team, a group) and
+ * the tournament's words for a playing area (`nounSlots` in fields.js). A page without a
+ * tournament passes neither.
+ *
+ * @typedef {object} ErrorOptions
+ * @property {(subject: string) => string | null} [label]
+ * @property {{ noun: string, nouns: string }} [slots]
+ */
+
+const NO_LABEL = () => null;
 
 /**
- * The text with the tournament's word for a field in its `{noun}` and `{nouns}` slots.
+ * The text with the tournament's word for a field in its `{noun}` and `{nouns}` slots. A text
+ * with a slot and no words to fill it is a bug of the page, so it throws.
  *
  * @param {string} text
- * @param {object} ui
- * @param {string} noun
+ * @param {{ noun: string, nouns: string } | undefined} slots
  */
-const withNoun = (text, ui, noun) =>
-  /\{nouns?\}/.test(text)
-    ? text.replace(/\{(nouns?)\}/g, (_, slot) => nounSlots(ui, noun)[slot])
-    : text;
+function withNoun(text, slots) {
+  if (!/\{nouns?\}/.test(text)) return text;
+  if (!slots) throw new Error(`The text "${text}" needs the words of a playing area`);
+  return text.replace(/\{(nouns?)\}/g, (_, slot) => slots[slot]);
+}
 
 /**
  * The sentence for a refused request: the catalog text of its code and, for a refused change,
@@ -22,15 +33,14 @@ const withNoun = (text, ui, noun) =>
  *
  * @param {{ code?: string, issues?: { code: string, subject?: string }[] } | null | undefined} body
  * @param {{ errors: Record<string, string>, issueTexts: Record<string, string>, common: { errorGeneric: string } }} ui
- * @param {(subject: string) => string | null} [label] Readable name of an issue subject, e.g. a team name.
- * @param {string} [noun] What the tournament calls a field (`fieldNounOf`).
+ * @param {ErrorOptions} [options]
  * @returns {string}
  */
-export function errorMessage(body, ui, label = () => null, noun = DEFAULT_FIELD_NOUN) {
+export function errorMessage(body, ui, options = {}) {
   const code = body?.code;
   const head =
     (code && Object.hasOwn(ui.errors, code) && ui.errors[code]) || ui.common.errorGeneric;
-  return [withNoun(head, ui, noun), ...issueLines(body?.issues ?? [], ui, label, noun)].join(" ");
+  return [withNoun(head, options.slots), ...issueLines(body?.issues ?? [], ui, options)].join(" ");
 }
 
 /**
@@ -40,13 +50,12 @@ export function errorMessage(body, ui, label = () => null, noun = DEFAULT_FIELD_
  *
  * @param {{ code: string, severity: string, subject?: string }[]} issues
  * @param {{ issueTexts: Record<string, string>, issues: { unknown: string } }} ui
- * @param {(subject: string) => string | null} [label]
- * @param {string} [noun] What the tournament calls a field.
+ * @param {ErrorOptions} [options]
  * @returns {{ severity: string, line: string }[]}
  */
-export function issueItems(issues, ui, label = () => null, noun = DEFAULT_FIELD_NOUN) {
+export function issueItems(issues, ui, options = {}) {
   const known = issues.flatMap((issue) =>
-    issueLines([issue], ui, label, noun).map((line) => ({
+    issueLines([issue], ui, options).map((line) => ({
       severity: issue.severity,
       line,
     })),
@@ -61,16 +70,15 @@ export function issueItems(issues, ui, label = () => null, noun = DEFAULT_FIELD_
  *
  * @param {{ code: string, subject?: string }[]} issues
  * @param {{ issueTexts: Record<string, string> }} ui
- * @param {(subject: string) => string | null} [label]
- * @param {string} [noun] What the tournament calls a field.
+ * @param {ErrorOptions} [options]
  * @returns {string[]}
  */
-export function issueLines(issues, ui, label = () => null, noun = DEFAULT_FIELD_NOUN) {
+function issueLines(issues, ui, { label = NO_LABEL, slots } = {}) {
   const lines = new Set();
   for (const issue of issues) {
     if (!Object.hasOwn(ui.issueTexts, issue.code)) continue;
     const name = issue.subject === undefined ? null : label(issue.subject);
-    const text = withNoun(ui.issueTexts[issue.code], ui, noun);
+    const text = withNoun(ui.issueTexts[issue.code], slots);
     lines.add(name ? `${text} (${name})` : text);
   }
   return [...lines];

@@ -1,28 +1,23 @@
 // Types of error-text.js for the tests. Not used by the pages.
-import type { NounWords } from "./fields.js";
 
-/** A text with a `{noun}` or `{nouns}` slot needs `fieldNouns` too. */
+/** What a page passes in besides the catalog (`nounSlots` in fields.js gives `slots`). */
+export interface ErrorOptions {
+  label?: (subject: string) => string | null;
+  slots?: { noun: string; nouns: string };
+}
+
 export interface ErrorUi {
   errors: Record<string, string>;
   issueTexts: Record<string, string>;
   common: { errorGeneric: string };
-  fieldNouns?: Record<string, NounWords>;
 }
 export function errorMessage(
   body: { code?: string; issues?: { code: string; subject?: string }[] } | null | undefined,
   ui: ErrorUi,
-  label?: (subject: string) => string | null,
-  noun?: string,
+  options?: ErrorOptions,
 ): string;
-export function issueLines(
-  issues: { code: string; subject?: string }[],
-  ui: Pick<ErrorUi, "issueTexts" | "fieldNouns">,
-  label?: (subject: string) => string | null,
-  noun?: string,
-): string[];
 export function issueItems(
   issues: { code: string; severity: string; subject?: string }[],
-  ui: Pick<ErrorUi, "issueTexts" | "fieldNouns"> & { issues: { unknown: string } },
-  label?: (subject: string) => string | null,
-  noun?: string,
+  ui: Pick<ErrorUi, "issueTexts"> & { issues: { unknown: string } },
+  options?: ErrorOptions,
 ): { severity: string; line: string }[];

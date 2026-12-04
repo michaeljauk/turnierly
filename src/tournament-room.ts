@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
-import { DEFAULT_FIELD_NOUN, hasSeveralFields } from "../public/js/fields.js";
+import { DEFAULT_FIELD_NOUN, type FieldNoun, hasSeveralFields } from "../public/js/fields.js";
 import { randomId, randomToken, sha256Hex } from "./auth/crypto";
 import type { Issue } from "./core/issues";
 import type { ErrorCode } from "./errors";
@@ -33,7 +33,6 @@ import {
   type PublicSnapshot,
   withoutSeed,
 } from "./room/snapshot";
-import type { FieldNoun } from "../public/js/fields.js";
 import type { Actor, RoomMeta } from "./room/types";
 
 /** Answer of the room: a status and a ready JSON body, so the Worker only passes it on. */

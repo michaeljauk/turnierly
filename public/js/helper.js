@@ -60,6 +60,9 @@ const token = location.pathname.split("/")[2];
 const commandPath = `/api/v1/helper/${token}/commands`;
 const queueKey = `turnierwand-queue-${token.slice(0, 8)}`;
 let snapshot = readData("turnierwand-snapshot");
+
+/** How a refused request names the playing areas of this tournament. */
+const errorOptions = () => ({ slots: nounSlots(t, fieldNounOf(snapshot)) });
 /**
  * Live snapshots that arrive while a command is on its way wait for its answer: the snapshot may
  * already hold the entry that the queue still counts (`snapshotGate` in optimistic.js).
@@ -490,12 +493,14 @@ async function flush() {
       } else if (answer.finishDropped) {
         // The Abpfiff confirmed with the refused shoot-out did not go: said near the thumb.
         notice("");
-        toast({ text: fmt(t.helper.finishNotSent, { message: errorText(res.body) }) });
+        toast({
+          text: fmt(t.helper.finishNotSent, { message: errorText(res.body, errorOptions()) }),
+        });
       } else {
         // A refused goal or penalty entry left the shown score: say that it is back.
         const refused = fmt(t.helper.dropped, {
           entry: describe(command),
-          message: errorText(res.body),
+          message: errorText(res.body, errorOptions()),
         });
         notice(rollsBack(command) ? `${refused} ${t.helper.rolledBack}` : refused);
       }

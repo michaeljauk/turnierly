@@ -157,8 +157,11 @@ const send = createSender({
     render();
     notice(t.errors.versionConflict);
   },
-  showProblem: (body) => notice(errorText(body, subjectLabel, fieldNounOf(snap))),
+  showProblem: (body) => notice(errorText(body, errorOptions())),
 });
+
+/** How a refused request names its subjects and the playing areas of this tournament. */
+const errorOptions = () => ({ label: subjectLabel, slots: nounSlots(t, fieldNounOf(snap)) });
 
 /** Readable name of an issue subject: a team, a group or a match. Null for anything else. */
 function subjectLabel(subject) {
@@ -187,7 +190,7 @@ function field(label, control, hint) {
 }
 
 function issueList(issues) {
-  const items = issueItems(issues, t, subjectLabel, fieldNounOf(snap)).map(({ severity, line }) =>
+  const items = issueItems(issues, t, errorOptions()).map(({ severity, line }) =>
     h(
       "li",
       { class: severity },
@@ -987,7 +990,12 @@ const chipFor = (match) =>
 function conflictText(c) {
   const match = snap.matches.find((m) => m.id === c.matchId);
   const number = (id) => snap.matches.find((m) => m.id === id)?.number ?? id;
-  return fmt(t.schedule[c.kind] ?? c.kind, {
+  // With one field the sentence has no field to name.
+  const text =
+    c.kind === "fieldOverlap" && !hasSeveralFields(snap.matches)
+      ? t.schedule.fieldOverlapOne
+      : (t.schedule[c.kind] ?? c.kind);
+  return fmt(text, {
     match: number(c.matchId),
     other: number(c.detail),
     field: match ? fieldLabel(t, fieldNounOf(snap), match.field) : "",

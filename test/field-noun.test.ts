@@ -27,9 +27,13 @@ async function updateDetails(
   slug: string,
   extra: Record<string, unknown>,
 ): Promise<number> {
+  return (await sendDetails(cookie, slug, extra)).status;
+}
+
+/** Sends `updateDetails` with the current version; answers the whole response. */
+async function sendDetails(cookie: string, slug: string, extra: Record<string, unknown>) {
   const { version } = await adminState(cookie, slug);
-  const res = await command(cookie, slug, { ...DETAILS, ...extra, expectedVersion: version });
-  return res.status;
+  return command(cookie, slug, { ...DETAILS, ...extra, expectedVersion: version });
 }
 
 /** The word in the organiser state, the public API and the helper state. */
@@ -83,7 +87,9 @@ describe("word for a playing area", () => {
     const { cookie, token } = await publicCup("noun-invalid");
     await updateDetails(cookie, "noun-invalid", { fieldNoun: "table" });
     for (const fieldNoun of ["hall", "Table", "", null]) {
-      expect(await updateDetails(cookie, "noun-invalid", { fieldNoun })).toBe(400);
+      const res = await sendDetails(cookie, "noun-invalid", { fieldNoun });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ ok: false, code: "badRequest" });
     }
     expect(await nounEverywhere(cookie, "noun-invalid", token)).toEqual(everywhere("table"));
   });
